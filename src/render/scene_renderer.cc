@@ -509,6 +509,7 @@ namespace dx {
             time = now - startTime;
         }
         currentTime = viewportTime >= 0 ? viewportTime : time;
+        secondEye = false;
         lightDelta = lastFrameTime < 0 ? 0 : std::clamp(static_cast<int32_t>((currentTime - lastFrameTime) * 768.0), 0, 255);
         lastFrameTime = currentTime;
         lightFrameCount++;
@@ -519,6 +520,20 @@ namespace dx {
         device->beginTextureFrame(currentTime);
         offscreen = false;
         device->setGamma(gammaExponent);
+        device->setViewport(0, 0, frameWidth, frameHeight);
+        device->setDepthWrite(true);
+        device->clear(true, true, 1.0f);
+        device->beginCanvas(frameWidth, frameHeight);
+    }
+
+    void SceneRenderer::beginSecondEye(int width, int height)
+    {
+        // Animated lights and textures already advanced for the first eye.
+        secondEye = true;
+        lightDelta = 0;
+        frameWidth = std::max(width, 1);
+        frameHeight = std::max(height, 1);
+        viewAspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
         device->setViewport(0, 0, frameWidth, frameHeight);
         device->setDepthWrite(true);
         device->clear(true, true, 1.0f);
@@ -587,6 +602,13 @@ namespace dx {
         float aspect = viewAspect;
         view.tanHalfWidth = std::tan(fov * Pi / 360.0f);
         view.tanHalfHeight = view.tanHalfWidth / aspect;
+        if (eyeView) {
+            // Visibility tests use a symmetrical view that contains the whole eye.
+            view.tanHalfWidth = std::max(-eyeView->tanLeft, eyeView->tanRight);
+            view.tanHalfHeight = std::max(-eyeView->tanDown, eyeView->tanUp);
+            view.viewProj = mat4Multiply(projectionMatrix(eyeView->tanLeft, eyeView->tanRight, eyeView->tanDown, eyeView->tanUp, nearPlane, sceneFarPlane), viewMatrix(location, axes));
+            return view;
+        }
         view.viewProj = mat4Multiply(projectionMatrix(fov, aspect, nearPlane, sceneFarPlane), viewMatrix(location, axes));
         return view;
     }
@@ -2707,7 +2729,8 @@ namespace dx {
                 drawMirrors(child, actors);
                 const float contentStart = batchProfiling ? profNowMs() : 0.0f;
                 bool useScissor = false;
-                if (!g.hasMoving && !g.openSpans.empty() && view.recursion == 0 && view.spanWidth > 0 && view.spanHeight > 0 && frameWidth > 0 && frameHeight > 0) {
+                // Spans map straight to pixels only when the picture is symmetrical.
+                if (!eyeView && !g.hasMoving && !g.openSpans.empty() && view.recursion == 0 && view.spanWidth > 0 && view.spanHeight > 0 && frameWidth > 0 && frameHeight > 0) {
                     int32_t minX = g.openSpans[0].x0;
                     int32_t maxX = g.openSpans[0].x1;
                     int32_t minY = g.openSpans[0].y;
@@ -3932,6 +3955,10 @@ namespace dx {
             float scale = static_cast<float>(width) * actor::DrawScale(light) * 0.2f;
             float screenX = delta3.dot(view.axes.yAxis) * projection / depth + halfWidth + static_cast<float>(x);
             float screenY = -delta3.dot(view.axes.zAxis) * projection / depth + halfHeight + static_cast<float>(y);
+            if (eyeView) {
+                screenX = (delta3.dot(view.axes.yAxis) / depth - eyeView->tanLeft) / (eyeView->tanRight - eyeView->tanLeft) * static_cast<float>(width);
+                screenY = (eyeView->tanUp - delta3.dot(view.axes.zAxis) / depth) / (eyeView->tanUp - eyeView->tanDown) * static_cast<float>(height);
+            }
             if (UTexture* spriteTexture = asTexture(sprite)) {
                 UTexture* frame = device->animated(spriteTexture);
                 actor::Skin(light) = frame ? frame : spriteTexture;
@@ -7250,6 +7277,20 @@ namespace dx {
         device->useShader();
     }
 
+    void SceneRenderer::drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor)
+    {
+        const float fov = std::atan(std::max(-eye.tanLeft, eye.tanRight)) * 360.0f / Pi;
+        eyeView = &eye;
+        device->flushCanvas();
+        // The eye image smooths edges itself, so the scene is drawn straight into it.
+        device->beginScene(frameWidth, frameHeight, 0, OcclusionQuality::Off);
+        drawSceneRect(level, actors, eye.location, Rotator {}, fov, viewActor, 0, 0, frameWidth, frameHeight);
+        device->endScene(frameWidth, frameHeight, false);
+        device->useShader();
+        device->flushCanvas();
+        eyeView = nullptr;
+    }
+
     void SceneRenderer::drawSceneRect(ULevel* level, const std::vector<UObject*>& actors, const Vector& location, const Rotator& rotation, float fov, UObject* viewActor, int x, int y, int width, int height)
     {
         device->flushCanvas();
@@ -7266,7 +7307,10 @@ namespace dx {
         if (fullFrame) {
             frameStats = {};
         }
-        sceneFrame++;
+        // Both eyes show the same moment, so the second reuses the actors prepared for the first.
+        if (!secondEye) {
+            sceneFrame++;
+        }
         cachedMatrixTexture = matrixTexture(World::current ? World::current->player() : nullptr);
         int bottom = frameHeight - y - height;
         device->setViewport(x, bottom, width, height);
@@ -7279,7 +7323,8 @@ namespace dx {
 
         viewportWidth = width;
         viewportHeight = height;
-        View view = makeView(location, rotation, fov, sceneNearPlane);
+        View view = eyeView ? makeView(location, eyeView->axes, fov, sceneNearPlane) : makeView(location, rotation, fov, sceneNearPlane);
+        const Vector& lightLocation = eyeView ? eyeView->headLocation : location;
         bool wireframe = renderMode == RenderMode::Wireframe;
         const uint8_t viewZone = wireframe ? 0 : pointZone(location);
         view.zoneMask = wireframe ? ~0ull : visibleZones(viewZone);
@@ -7307,10 +7352,10 @@ namespace dx {
         }
         if (!wireframe) {
             float lightsAsyncMs = 0.0f;
-            worker.run([this, &actors, &location, &lightsAsyncMs, &skySelection]() {
+            worker.run([this, &actors, &lightLocation, &lightsAsyncMs, &skySelection]() {
                 float tl0 = profNowMs();
                 collectLights(actors, skySelection.zoneIndex != 0 ? &skySelection : nullptr);
-                collectDynamicLights(location);
+                collectDynamicLights(lightLocation);
                 lightsAsyncMs = profNowMs() - tl0;
             });
             {
@@ -7332,7 +7377,7 @@ namespace dx {
             DX_TRACE_SCOPE("DX_Lights");
             float tl0 = nowMs();
             collectLights(actors);
-            collectDynamicLights(location);
+            collectDynamicLights(lightLocation);
             if (fullFrame) {
                 frameStats.lightsMs = nowMs() - tl0;
             }

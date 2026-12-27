@@ -54,6 +54,19 @@ namespace dx {
         };
     }
 
+    // Edges are tangents: left and down are negative when the view reaches past the centre.
+    inline Mat4 projectionMatrix(float left, float right, float down, float up, float nearPlane, float farPlane)
+    {
+        const float width = right - left;
+        const float height = up - down;
+        return {
+            2.0f / width, 0, 0, 0,
+            0, 2.0f / height, 0, 0,
+            (right + left) / width, (up + down) / height, -(farPlane + nearPlane) / (farPlane - nearPlane), -1,
+            0, 0, -2.0f * farPlane * nearPlane / (farPlane - nearPlane), 0
+        };
+    }
+
     inline Mat4 orthoMatrix(float width, float height)
     {
         return {

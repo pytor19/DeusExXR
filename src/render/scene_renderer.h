@@ -108,6 +108,19 @@ namespace dx {
         OcclusionQuality ambientOcclusion = OcclusionQuality::Off;
     };
 
+    // One headset eye: an exact camera and the four edges of its picture, which need
+    // not be symmetrical. The edges are tangents; left and down are normally negative.
+    struct EyeView {
+        Vector location;
+        Coords axes;
+        // Shared by both eyes, so that they pick the same nearby lights.
+        Vector headLocation;
+        float tanLeft = -1;
+        float tanRight = 1;
+        float tanUp = 1;
+        float tanDown = -1;
+    };
+
     class SceneRenderer {
     public:
         SceneRenderer();
@@ -120,6 +133,9 @@ namespace dx {
         void waitAsyncProcedural();
         void drawScene(ULevel* level, const std::vector<UObject*>& actors, const Vector& location, const Rotator& rotation, float fov, UObject* viewActor);
         void drawSceneRect(ULevel* level, const std::vector<UObject*>& actors, const Vector& location, const Rotator& rotation, float fov, UObject* viewActor, int x, int y, int width, int height);
+        // For VR: beginFrame() before the first eye, beginSecondEye() before the second.
+        void beginSecondEye(int width, int height);
+        void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
         void drawActorOverlay(UObject* actor, const Vector& viewLocation, const Rotator& viewRotation, float fov, bool clearZ);
         void drawScreenFlash(const Vector& flashScale, const Vector& flashFog);
         Canvas2D& canvas();
@@ -747,6 +763,8 @@ namespace dx {
         int frameWidth = 1;
         int frameHeight = 1;
         float viewAspect = 1;
+        const EyeView* eyeView = nullptr;
+        bool secondEye = false;
         double time = 0;
         bool timeSet = false;
         double viewportTime = -1;

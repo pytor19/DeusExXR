@@ -24,6 +24,9 @@
 #endif
 #include "render/lighting.h"
 #include "render/scene_renderer.h"
+#ifdef OPENDEX_HAS_VR
+#include "vr/vr_session.h"
+#endif
 
 #ifdef OPENDE_PGO_GEN
 #include <cerrno>
@@ -202,6 +205,7 @@ namespace {
         int height = 720;
         bool sizeGiven = false;
         bool noLauncher = false;
+        bool vr = false;
         std::vector<std::string> commands;
         std::vector<std::pair<int, std::string>> actions;
     };
@@ -233,6 +237,8 @@ namespace {
                 options.launcherFonts = argv[++i];
             } else if (arg == "--no-launcher") {
                 options.noLauncher = true;
+            } else if (arg == "--vr") {
+                options.vr = true;
             } else if (arg == "--exec" && i + 1 < argc) {
                 options.commands.push_back(argv[++i]);
             } else if (arg == "--at" && i + 1 < argc) {
@@ -908,6 +914,12 @@ namespace {
             render.textureRate = videoSetting("LimitTextureAnimation", 1) != 0 ? 60.0f : 0.0f;
 #endif
             render.ambientOcclusion = static_cast<dx::OcclusionQuality>(std::clamp(videoSetting("AmbientOcclusion", 0), 0, 3));
+            if (options.vr) {
+                // The eye images have their own edge smoothing, and these screen effects cost too much twice.
+                render.multisample = 0;
+                render.fxaa = false;
+                render.ambientOcclusion = dx::OcclusionQuality::Off;
+            }
             renderer->setOptions(render);
             constexpr float kUIScaleValues[] = { 0.0f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f, 3.5f, 4.0f };
             dx::extension::setUIScale(kUIScaleValues[std::clamp(videoSetting("UIScale", 0), 0, 11)]);
@@ -917,7 +929,7 @@ namespace {
             applyRumbleOptions();
             constexpr int kFrameLimits[] = { 0, 30, 60, 75, 120, 144, 165, 240 };
             appliedFrameRateLimit = kFrameLimits[std::clamp(videoSetting("FrameRateLimit", 0), 0, 7)];
-            if (browser || options.frames >= 0) {
+            if (browser || options.vr || options.frames >= 0) {
                 return;
             }
             if (appliedVSync == -1) {
@@ -942,7 +954,7 @@ namespace {
 
         void limitFrameRate()
         {
-            if (browser || options.frames >= 0 || benchFrames > 0) {
+            if (browser || options.vr || options.frames >= 0 || benchFrames > 0) {
                 frameDeadline = 0;
                 return;
             }
@@ -991,6 +1003,13 @@ namespace {
                 dx::config::system().set(videoSection(), "FieldOfViewIndex", "3");
             }
         }
+
+#ifdef OPENDEX_HAS_VR
+        void setVrSession(vr::Session* session)
+        {
+            vrSession = session;
+        }
+#endif
 
         bool start()
         {
@@ -2299,6 +2318,103 @@ namespace {
             profOvlMs = tOvl1 - tOvl0;
         }
 
+#ifdef OPENDEX_HAS_VR
+        // Where the player's eyes are, without the walking bob, which is uncomfortable in a headset.
+        dx::Vector vrBodyLocation(dx::UObject* player) const
+        {
+            if (player && !player->destroyed && !dx::pawn::bBehindView(player) && !dx::playerpawn::ViewTarget(player)) {
+                return dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
+            }
+            return viewLocation;
+        }
+
+        void renderVr(int windowWidth, int windowHeight)
+        {
+            profHudMs = 0.0f;
+            frameWidth = windowWidth;
+            frameHeight = windowHeight;
+            dx::extension::setViewportSize(static_cast<float>(windowWidth), static_cast<float>(windowHeight));
+            if (world) {
+                renderer->setTime(world->timeSeconds);
+            }
+            renderer->setViewportTime(viewportTime);
+            viewLocation = {};
+            viewRotation = {};
+            viewFov = 90;
+            const bool hasView = world && world->calcView(viewLocation, viewRotation, viewFov);
+            std::array<vr::EyePose, 2> poses;
+            if (vrSession->locateEyes(poses)) {
+                const dx::Vector head = (poses[0].position + poses[1].position) * 0.5f;
+                if (vrSession->takeRecenter()) {
+                    vrAnchor.recenter(head, poses[0].back + poses[1].back);
+                    SDL_Log("DeusExXR_VR: recentred");
+                }
+                dx::UObject* player = world ? world->player() : nullptr;
+                dx::UObject* viewActor = nullptr;
+                if (player && !dx::pawn::bBehindView(player)) {
+                    viewActor = dx::playerpawn::ViewTarget(player) ? dx::playerpawn::ViewTarget(player) : player;
+                }
+                const dx::Vector body = vrBodyLocation(player);
+                vr::EyePose centre = poses[0];
+                centre.position = head;
+                const dx::Vector headLocation = vr::composeEye(body, viewRotation.yaw, vrAnchor, centre).location;
+                for (size_t i = 0; i < poses.size(); i++) {
+                    if (vrSession->beginEye(i)) {
+                        if (i == 0) {
+                            renderer->beginFrame(vrSession->width(), vrSession->height());
+                        } else {
+                            renderer->beginSecondEye(vrSession->width(), vrSession->height());
+                        }
+                        if (hasView) {
+                            const vr::EyeCamera camera = vr::composeEye(body, viewRotation.yaw, vrAnchor, poses[i]);
+                            dx::EyeView eye;
+                            eye.location = camera.location;
+                            eye.axes = camera.axes;
+                            eye.headLocation = headLocation;
+                            eye.tanLeft = poses[i].tanLeft;
+                            eye.tanRight = poses[i].tanRight;
+                            eye.tanUp = poses[i].tanUp;
+                            eye.tanDown = poses[i].tanDown;
+                            renderer->drawEye(world->level, world->actors, eye, viewActor);
+                        }
+                        renderer->endFrame();
+                        if (!pendingShot.empty()) {
+                            std::vector<uint8_t> pixels;
+                            int shotWidth = 0;
+                            int shotHeight = 0;
+                            renderer->readPixels(pixels, shotWidth, shotHeight);
+                            saveBmp(i == 0 ? pendingShot : pendingShot + ".right.bmp", pixels, shotWidth, shotHeight);
+                        }
+                    }
+                    vrSession->endEye(i);
+                }
+                pendingShot.clear();
+            }
+            vrSession->endFrame();
+        }
+
+        void logVrFrame(float tickMs, float drawMs)
+        {
+            vrTickMs += tickMs;
+            vrDrawMs += drawMs;
+            vrWorstMs = std::max(vrWorstMs, tickMs + drawMs);
+            if (++vrFrames < 360) {
+                return;
+            }
+            const auto count = static_cast<float>(vrFrames);
+            const auto& st = renderer->stats();
+            SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
+                static_cast<double>(vrSession->refreshRate()), vrSession->takeMissedFrames(), vrFrames,
+                static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrWorstMs),
+                static_cast<double>(st.lightsMs), static_cast<double>(st.occludeMs), static_cast<double>(st.skyMs),
+                static_cast<double>(st.bspMs), static_cast<double>(st.actorsMs), st.drawCalls, st.triangles);
+            vrFrames = 0;
+            vrTickMs = 0;
+            vrDrawMs = 0;
+            vrWorstMs = 0;
+        }
+#endif
+
         std::vector<uint8_t> captureScene(int width, int height)
         {
             dx::Vector location;
@@ -2908,7 +3024,20 @@ namespace {
         void step()
         {
             processEvents();
-            if (inBackground) {
+#ifdef OPENDEX_HAS_VR
+            if (vrSession) {
+                if (!vrSession->poll()) {
+                    running = false;
+                    return;
+                }
+                if (!vrSession->running() || !vrSession->beginFrame()) {
+                    SDL_Delay(10);
+                    last = SDL_GetPerformanceCounter();
+                    return;
+                }
+            }
+#endif
+            if (inBackground && !options.vr) {
                 SDL_Delay(50);
                 return;
             }
@@ -2918,6 +3047,11 @@ namespace {
             if (options.frames >= 0) {
                 delta = 1.0f / 30.0f;
             }
+#ifdef OPENDEX_HAS_VR
+            if (vrSession) {
+                delta = vrSession->frameDelta();
+            }
+#endif
             pollGamepad(delta);
             touchOverlay.emitAxes(touchCallbacks());
             bool modal = dx::extension::isModalOpen();
@@ -3007,12 +3141,24 @@ namespace {
             uint64_t tRender0 = SDL_GetPerformanceCounter();
             {
                 DX_TRACE_SCOPE("DX_Render");
-                render(width, height);
+#ifdef OPENDEX_HAS_VR
+                if (vrSession) {
+                    renderVr(width, height);
+                } else
+#endif
+                {
+                    render(width, height);
+                }
                 DX_TRACE_SCOPE("DX_RenderBrightness");
                 renderer->applyBrightness(cachedBrightness);
             }
             uint64_t tRender1 = SDL_GetPerformanceCounter();
-            if (!pendingShot.empty()) {
+#ifdef OPENDEX_HAS_VR
+            if (vrSession) {
+                logVrFrame(static_cast<float>(static_cast<double>(tTick1 - tTick0) / perfFreqMs), static_cast<float>(static_cast<double>(tRender1 - tRender0) / perfFreqMs));
+            }
+#endif
+            if (!options.vr && !pendingShot.empty()) {
                 std::vector<uint8_t> pixels;
                 int shotWidth = 0;
                 int shotHeight = 0;
@@ -3058,7 +3204,9 @@ namespace {
             uint64_t tSwap0 = SDL_GetPerformanceCounter();
             {
                 DX_TRACE_SCOPE("DX_Swap");
-                SDL_GL_SwapWindow(window);
+                if (!options.vr) {
+                    SDL_GL_SwapWindow(window);
+                }
             }
             uint64_t tSwap1 = SDL_GetPerformanceCounter();
             audioWorker.wait();
@@ -3160,6 +3308,14 @@ namespace {
 
     private:
         SDL_Window* window;
+#ifdef OPENDEX_HAS_VR
+        vr::Session* vrSession = nullptr;
+        vr::Anchor vrAnchor;
+        int vrFrames = 0;
+        float vrTickMs = 0;
+        float vrDrawMs = 0;
+        float vrWorstMs = 0;
+#endif
         Options options;
         std::unique_ptr<dx::SceneRenderer> renderer;
         std::unique_ptr<dx::World> world;
@@ -3308,6 +3464,10 @@ int main(int argc, char** argv)
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #ifdef __ANDROID__
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    if (options.vr) {
+        // The headset session must keep answering while Android has the app paused.
+        SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
+    }
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_SENSOR)) {
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK)) {
@@ -3368,21 +3528,53 @@ int main(int argc, char** argv)
 #else
     SDL_WindowFlags gameWindowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 #endif
-    SDL_Window* window = SDL_CreateWindow("Deus Ex", options.width, options.height, gameWindowFlags);
+    SDL_Window* window = nullptr;
+#ifdef OPENDEX_HAS_VR
+    std::unique_ptr<vr::GlContext> vrContext;
+    std::unique_ptr<vr::Session> vrSession;
+    if (options.vr) {
+        SDL_PropertiesID properties = SDL_CreateProperties();
+        SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Deus Ex");
+        SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, options.width);
+        SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, options.height);
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
+        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_EXTERNAL_GRAPHICS_CONTEXT_BOOLEAN, true);
+        window = SDL_CreateWindowWithProperties(properties);
+        SDL_DestroyProperties(properties);
+    } else
+#endif
+    {
+        window = SDL_CreateWindow("Deus Ex", options.width, options.height, gameWindowFlags);
+    }
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_GLContext context = SDL_GL_CreateContext(window);
-    if (!context) {
-        std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
-        return 1;
+    SDL_GLContext context = nullptr;
+#ifdef OPENDEX_HAS_VR
+    if (options.vr) {
+        vrContext = vr::GlContext::create();
+        vrSession = vrContext ? vr::Session::create() : nullptr;
+        if (!vrSession) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: the headset view could not start");
+            return 1;
+        }
+    } else
+#endif
+    {
+        context = SDL_GL_CreateContext(window);
+        if (!context) {
+            std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
+            return 1;
+        }
     }
     if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
         std::fprintf(stderr, "failed to load OpenGL\n");
         return 1;
     }
-    SDL_GL_SetSwapInterval(options.frames >= 0 ? 0 : 1);
+    if (context) {
+        SDL_GL_SetSwapInterval(options.frames >= 0 ? 0 : 1);
+    }
 #ifndef __ANDROID__
     SDL_StartTextInput(window);
 #endif
@@ -3429,6 +3621,9 @@ int main(int argc, char** argv)
     int result = 0;
     try {
         Game game(window, options);
+#ifdef OPENDEX_HAS_VR
+        game.setVrSession(vrSession.get());
+#endif
         if (!game.start()) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "failed to start game");
             std::fprintf(stderr, "failed to start game\n");
@@ -3443,7 +3638,13 @@ int main(int argc, char** argv)
         result = 1;
     }
     dx::audio::shutdown();
-    SDL_GL_DestroyContext(context);
+#ifdef OPENDEX_HAS_VR
+    vrSession.reset();
+    vrContext.reset();
+#endif
+    if (context) {
+        SDL_GL_DestroyContext(context);
+    }
     SDL_DestroyWindow(window);
 #ifdef __ANDROID__
     if (returnToLauncher && result == 0) {
