@@ -3,6 +3,7 @@
 #include "vr/vr_math.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 
 namespace vr {
@@ -17,6 +18,42 @@ namespace vr {
 
     private:
         GlContext() = default;
+    };
+
+    enum HandButton : uint32_t {
+        BUTTON_Trigger = 0x01,
+        BUTTON_Grip = 0x02,
+        BUTTON_Stick = 0x04,
+        BUTTON_Lower = 0x08, // X on the left, A on the right
+        BUTTON_Upper = 0x10, // Y on the left, B on the right
+        BUTTON_ThumbRest = 0x20,
+        BUTTON_Menu = 0x40,
+    };
+
+    struct HandState {
+        // Where the controller points. Only valid while it is tracked.
+        bool tracked = false;
+        EyePose aim;
+        float stickX = 0;
+        float stickY = 0;
+        uint32_t buttons = 0;
+    };
+
+    // A flat picture floating in front of the player: one part of the panel sheet.
+    // Several panels can show different parts of the sheet at the same time.
+    struct Panel {
+        // Fixed to the head, or to a place in the room.
+        bool followsHead = true;
+        dx::Vector position { 0, 0, -2 };
+        float yaw = 0;
+        // Metres.
+        float width = 1;
+        float height = 1;
+        // Pixels of the sheet, from its top left corner.
+        int sheetX = 0;
+        int sheetY = 0;
+        int sheetWidth = 0;
+        int sheetHeight = 0;
     };
 
     // The headset session. Every call belongs on the thread that owns the GL context.
@@ -40,6 +77,21 @@ namespace vr {
         bool beginEye(size_t eye);
         void endEye(size_t eye);
         void endFrame();
+
+        // The controllers at the time this frame will be shown. Left, then right.
+        void readHands(std::array<HandState, 2>& hands);
+
+        // Everything flat is drawn once per frame into the panel sheet.
+        static constexpr int SheetWidth = 1280;
+        static constexpr int SheetHeight = 960;
+        bool beginSheet();
+        void endSheet();
+        // Shows part of the sheet this frame. Ignored unless the sheet was drawn.
+        void showPanel(const Panel& panel);
+
+        // An off-screen picture, for savegame images. endPicture() restores the previous target.
+        bool beginPicture(int width, int height);
+        void endPicture();
 
         // True once after starting and after each recentre from the headset.
         bool takeRecenter();

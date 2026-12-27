@@ -540,6 +540,29 @@ namespace dx {
         device->beginCanvas(frameWidth, frameHeight);
     }
 
+    void SceneRenderer::beginSheet(int width, int height)
+    {
+        secondEye = false;
+        lightDelta = 0;
+        frameWidth = std::max(width, 1);
+        frameHeight = std::max(height, 1);
+        viewAspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
+        device->setLayerAlpha(true);
+        drawingSheet = true;
+        device->setViewport(0, 0, frameWidth, frameHeight);
+        device->setDepthWrite(true);
+        device->clear(true, true, 1.0f);
+        device->beginCanvas(frameWidth, frameHeight);
+    }
+
+    void SceneRenderer::endSheet()
+    {
+        device->flushCanvas();
+        device->setLayerAlpha(false);
+        drawingSheet = false;
+        device->setBlend(BlendMode::Opaque);
+    }
+
     void SceneRenderer::endFrame()
     {
         DX_TRACE_SCOPE("DX_CanvasFlush");
@@ -7441,11 +7464,21 @@ namespace dx {
         }
         device->setCulling(false);
         device->setDepthTest(false);
+        if (drawingSheet) {
+            device->makeOpaque(x, bottom, width, height);
+        }
         if (!fullFrame) {
             device->disableScissor();
             device->setViewport(0, 0, frameWidth, frameHeight);
         }
         viewAspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
+    }
+
+    void SceneRenderer::drawEyeActor(UObject* actor, const EyeView& eye)
+    {
+        eyeView = &eye;
+        drawActorOverlay(actor, eye.location, Rotator {}, 90.0f, false);
+        eyeView = nullptr;
     }
 
     void SceneRenderer::drawActorOverlay(UObject* actor, const Vector& viewLocation, const Rotator& viewRotation, float fov, bool clearZ)
@@ -7463,7 +7496,8 @@ namespace dx {
         orderView = nullptr;
         orderLeaf = -1;
         orderReady = false;
-        View view = makeView(viewLocation, viewRotation, fov, clearZ ? overlayNearPlane : sceneNearPlane);
+        const float nearPlane = clearZ ? overlayNearPlane : sceneNearPlane;
+        View view = eyeView ? makeView(viewLocation, eyeView->axes, fov, nearPlane) : makeView(viewLocation, viewRotation, fov, nearPlane);
         device->useShader();
         device->setViewProj(view.viewProj);
         device->setPan(0, 0);

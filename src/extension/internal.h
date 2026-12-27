@@ -54,6 +54,9 @@ namespace dx::extension {
 #else
         bool touchInputActive = false;
 #endif
+        bool aimMarksHidden = false;
+        bool backdropHidden = false;
+        bool hidingCentreMarks = false;
         double time = 0;
         ViewportDrawer viewportDrawer;
         ActorDrawer actorDrawer;

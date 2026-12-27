@@ -66,6 +66,10 @@ namespace dx {
         UObject* rootWindow();
         bool wantsMouse();
         bool isModalOpen();
+        // In a headset the crosshair and accuracy marks belong at the target, not in the middle of the view.
+        void setAimMarksHidden(bool hidden);
+        // Drops the full-screen tint or snapshot behind menus, so only the panels themselves show.
+        void setBackdropHidden(bool hidden);
         bool isEditFocused();
         bool keypadScreenRect(float& outX, float& outY, float& outW, float& outH);
         bool closeKeypad();

@@ -275,6 +275,14 @@ void main()
     {
         finalRgb = pow(max(finalRgb, vec3(1e-5)), vec3(uGamma));
     }
+    if ((uFlags & 512) != 0)
+    {
+        color.a = dot(finalRgb, vec3(1.0 / 3.0));
+    }
+    else if ((uFlags & 1024) != 0)
+    {
+        color.a = 1.0 - min(dot(finalRgb, vec3(2.0 / 3.0)), 1.0);
+    }
     fragColor = vec4(finalRgb, color.a);
 }
 )";
@@ -1341,6 +1349,12 @@ void main()
         glUniform4f(locations[current].tint, r, g, b, a);
     }
 
+    void UberShader::setLayerAlpha(bool enabled)
+    {
+        layerAlpha = enabled;
+        blendInitialized = false;
+    }
+
     void UberShader::setBlend(BlendMode mode)
     {
         if (blendInitialized && mode == currentBlend) {
@@ -1363,16 +1377,25 @@ void main()
         case BlendMode::Translucent:
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+            if (layerAlpha) {
+                glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDepthMask(GL_FALSE);
             break;
         case BlendMode::Modulated:
             glEnable(GL_BLEND);
             glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);
+            if (layerAlpha) {
+                glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDepthMask(GL_FALSE);
             break;
         case BlendMode::Alpha:
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            if (layerAlpha) {
+                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDepthMask(GL_FALSE);
             break;
         case BlendMode::Highlight:

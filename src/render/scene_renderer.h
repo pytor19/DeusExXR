@@ -137,6 +137,11 @@ namespace dx {
         // For VR: beginFrame() before the first eye, beginSecondEye() before the second.
         void beginSecondEye(int width, int height);
         void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
+        // Draws a held item into the eye, in the same space as the world.
+        void drawEyeActor(UObject* actor, const EyeView& eye);
+        // A transparent picture for menus and the HUD, after both eyes.
+        void beginSheet(int width, int height);
+        void endSheet();
         void drawActorOverlay(UObject* actor, const Vector& viewLocation, const Rotator& viewRotation, float fov, bool clearZ);
         void drawScreenFlash(const Vector& flashScale, const Vector& flashFog);
         Canvas2D& canvas();
@@ -769,6 +774,7 @@ namespace dx {
         float viewAspect = 1;
         const EyeView* eyeView = nullptr;
         bool secondEye = false;
+        bool drawingSheet = false;
         // Longest side of an eye's visibility grid. Gaps narrower than a cell hide what is behind them.
         int32_t eyeSpanLimit = 640;
         // Extra model detail in VR, where objects changing shape in the distance stand out.

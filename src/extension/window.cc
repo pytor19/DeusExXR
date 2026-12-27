@@ -1384,7 +1384,7 @@ namespace dx::extension {
             return;
         }
         UObject* background = window::Background(this);
-        if (!background) {
+        if (!background || (!parent() && state().backdropHidden)) {
             return;
         }
         float x = 0;
@@ -2124,6 +2124,12 @@ namespace dx::extension {
             if (!window->visible() || window->destroyed) {
                 return;
             }
+            static const Name crosshairName("Crosshair");
+            static const Name augmentationName("AugmentationDisplayWindow");
+            const bool hideMarks = state().aimMarksHidden && window->cls;
+            if (hideMarks && window->cls->name == crosshairName) {
+                return;
+            }
             UGC* gc = sharedGC();
             offsetX += window->usedX;
             offsetY += window->usedY;
@@ -2138,7 +2144,9 @@ namespace dx::extension {
                 ? (offsetX - window->usedX)
                 : offsetX;
             gc->resetState(window, drawOffsetX, offsetY);
+            state().hidingCentreMarks = hideMarks && window->cls->name == augmentationName;
             window->drawWindow(gc);
+            state().hidingCentreMarks = false;
             UWindow* child = window->firstChild();
             while (child) {
                 UWindow* following = child->nextSibling();
@@ -2170,7 +2178,7 @@ namespace dx::extension {
             float scale = virtualScale();
             gc->resetClip(0, 0, canvas.width() / scale, canvas.height() / scale);
             UObject* raw = rootwindow::rawBackground(rootWindow);
-            if (raw && !rootwindow::bRender(rootWindow)) {
+            if (raw && !s.backdropHidden && !rootwindow::bRender(rootWindow)) {
                 gc->resetState(rootWindow, 0, 0);
                 gc->setStyle(DSTY_Normal);
                 gc::tileColor(gc) = rootwindow::rawColor(rootWindow);
@@ -4100,6 +4108,16 @@ namespace dx::extension {
     {
         State& s = state();
         return s.root && !s.root->destroyed && s.root->isModalOpen();
+    }
+
+    void setAimMarksHidden(bool hidden)
+    {
+        state().aimMarksHidden = hidden;
+    }
+
+    void setBackdropHidden(bool hidden)
+    {
+        state().backdropHidden = hidden;
     }
 
     bool isEditFocused()

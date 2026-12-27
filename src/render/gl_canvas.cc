@@ -238,6 +238,14 @@ namespace dx {
                 break;
             }
 
+            if (shader.usesLayerAlpha()) {
+                if (mode == BlendMode::Translucent) {
+                    flags |= SHADER_LayerGlow;
+                } else if (mode == BlendMode::Modulated) {
+                    flags |= SHADER_LayerTint;
+                }
+            }
+
             uint32_t wantedSampler = batch.smooth ? 0 : nearestSampler;
             if (batch.extraCount) {
                 flags |= SHADER_CanvasMulti;
@@ -282,7 +290,7 @@ namespace dx {
         for (int i = 0; i < extraUnits; ++i) {
             glBindSampler(static_cast<GLuint>(i + 2), 0);
         }
-        if (lastFlags & SHADER_CanvasMulti) shader.setFlags(SHADER_Textured);
+        if (lastFlags & (SHADER_CanvasMulti | SHADER_LayerGlow | SHADER_LayerTint)) shader.setFlags(SHADER_Textured);
         if (scissorActive) {
             glDisable(GL_SCISSOR_TEST);
         }

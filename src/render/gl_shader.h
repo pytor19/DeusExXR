@@ -46,6 +46,8 @@ namespace dx {
         void setMrtOcclusion(bool enabled);
         void setGamma(float exponent);
         void setBlend(BlendMode mode);
+        void setLayerAlpha(bool enabled);
+        bool usesLayerAlpha() const { return layerAlpha; }
         void setCulling(bool enabled);
         void setDynamicLights(const std::vector<DynamicLight>& lights);
         void bindTexture(uint32_t texture);
@@ -160,6 +162,7 @@ namespace dx {
         uint32_t boundVao = ~0u;
         BlendMode currentBlend = BlendMode::Opaque;
         bool blendInitialized = false;
+        bool layerAlpha = false;
         bool cullInitialized = false;
         bool cullEnabled = false;
         bool hasViewProj = false;

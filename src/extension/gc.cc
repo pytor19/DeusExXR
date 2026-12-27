@@ -493,11 +493,29 @@ namespace dx::extension {
         return gc::bSmoothed(this) != 0;
     }
 
+    namespace {
+        // The accuracy brackets are short, thin boxes at most 82 units from the middle.
+        // Other drawing in the same window is longer or further out.
+        bool centreMark(float x, float y, float width, float height)
+        {
+            if (!state().hidingCentreMarks) {
+                return false;
+            }
+            constexpr float longest = 9.5f;
+            constexpr float reach = 91.0f;
+            const float scale = virtualScale();
+            const float centreX = state().viewportWidth * 0.5f / scale;
+            const float centreY = state().viewportHeight * 0.5f / scale;
+            return width <= longest && height <= longest && std::min(width, height) <= 1.5f
+                && x >= centreX - reach && x + width <= centreX + reach && y >= centreY - reach && y + height <= centreY + reach;
+        }
+    }
+
     void UGC::drawTile(UObject* texture, float destX, float destY, float destWidth, float destHeight, float srcX, float srcY, float srcWidth, float srcHeight, const Color& color, BlendStyle style, bool smooth)
     {
         Canvas2D* canvas = state().canvas;
         UTexture* tex = cast<UTexture>(texture);
-        if (!canvas || !tex || destWidth <= 0 || destHeight <= 0 || !gc::bDrawEnabled(this)) {
+        if (!canvas || !tex || destWidth <= 0 || destHeight <= 0 || !gc::bDrawEnabled(this) || centreMark(destX, destY, destWidth, destHeight)) {
             return;
         }
         objects::ensureLoaded(tex);
@@ -545,7 +563,7 @@ namespace dx::extension {
     void UGC::drawRect(float destX, float destY, float destWidth, float destHeight, const Color& color, BlendStyle style)
     {
         Canvas2D* canvas = state().canvas;
-        if (!canvas || !gc::bDrawEnabled(this)) {
+        if (!canvas || !gc::bDrawEnabled(this) || centreMark(destX, destY, destWidth, destHeight)) {
             return;
         }
         float left = std::max(destX, clipLeft);

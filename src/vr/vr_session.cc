@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef GL_FRAMEBUFFER_SRGB_EXT
@@ -27,6 +28,8 @@
 namespace vr {
     namespace {
         constexpr GLsizei EyeSamples = 4;
+        // OpenXR promises at least 16 layers, and the world takes one of them.
+        constexpr size_t MaxPanels = 15;
 
         template <typename T>
         T make(XrStructureType type)
@@ -56,6 +59,15 @@ namespace vr {
                 }
             }
             return false;
+        }
+
+        void setPose(EyePose& target, const XrPosef& pose)
+        {
+            const XrQuaternionf& q = pose.orientation;
+            target.position = { pose.position.x, pose.position.y, pose.position.z };
+            target.right = rotateByQuaternion(q.x, q.y, q.z, q.w, { 1, 0, 0 });
+            target.up = rotateByQuaternion(q.x, q.y, q.z, q.w, { 0, 1, 0 });
+            target.back = rotateByQuaternion(q.x, q.y, q.z, q.w, { 0, 0, 1 });
         }
 
         EGLDisplay eglScreen = EGL_NO_DISPLAY;
@@ -122,6 +134,26 @@ namespace vr {
         XrSessionState state = XR_SESSION_STATE_UNKNOWN;
         jobject activity = nullptr;
         std::array<Eye, 2> eyes;
+        Eye sheet;
+        GLuint sheetDepth = 0;
+        bool sheetReady = false;
+        std::vector<Panel> panels;
+        XrSpace headSpace = XR_NULL_HANDLE;
+        GLuint pictureFramebuffer = 0;
+        GLuint pictureColour = 0;
+        GLuint pictureDepth = 0;
+        GLint pictureReturn = 0;
+        XrActionSet actions = XR_NULL_HANDLE;
+        XrAction aimAction = XR_NULL_HANDLE;
+        XrAction stickAction = XR_NULL_HANDLE;
+        XrAction triggerAction = XR_NULL_HANDLE;
+        XrAction gripAction = XR_NULL_HANDLE;
+        std::array<std::pair<XrAction, uint32_t>, 5> buttonActions {};
+        std::array<XrPath, 2> handPaths {};
+        std::array<XrSpace, 2> aimSpaces {};
+        std::array<uint32_t, 2> pulled {};
+        int64_t format = 0;
+        PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC textureMultisample = nullptr;
         std::array<XrView, 2> views {};
         GLuint depth = 0;
         GLsizei width = 0;
@@ -140,7 +172,12 @@ namespace vr {
 
         bool createInstance();
         bool createSession();
+        bool createActions();
         bool createEyes();
+        bool createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, bool smooth);
+        bool acquire(Eye& target);
+        bool release(Eye& target);
+        void destroyImages(Eye& target);
         void destroy();
     };
 
@@ -226,7 +263,91 @@ namespace vr {
         auto spaceInfo = make<XrReferenceSpaceCreateInfo>(XR_TYPE_REFERENCE_SPACE_CREATE_INFO);
         spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
         spaceInfo.poseInReferenceSpace.orientation.w = 1.0f;
-        return check(xrCreateReferenceSpace(session, &spaceInfo, &space), "xrCreateReferenceSpace");
+        if (!check(xrCreateReferenceSpace(session, &spaceInfo, &space), "xrCreateReferenceSpace")) {
+            return false;
+        }
+        spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+        return check(xrCreateReferenceSpace(session, &spaceInfo, &headSpace), "xrCreateReferenceSpace");
+    }
+
+    bool Session::Impl::createActions()
+    {
+        auto setInfo = make<XrActionSetCreateInfo>(XR_TYPE_ACTION_SET_CREATE_INFO);
+        SDL_strlcpy(setInfo.actionSetName, "game", sizeof(setInfo.actionSetName));
+        SDL_strlcpy(setInfo.localizedActionSetName, "Deus Ex", sizeof(setInfo.localizedActionSetName));
+        if (!check(xrCreateActionSet(instance, &setInfo, &actions), "xrCreateActionSet")) {
+            return false;
+        }
+        auto path = [this](const char* text) {
+            XrPath result = XR_NULL_PATH;
+            check(xrStringToPath(instance, text, &result), text);
+            return result;
+        };
+        handPaths = { path("/user/hand/left"), path("/user/hand/right") };
+        auto create = [this](XrActionType type, const char* name, const char* label, XrAction& action) {
+            auto info = make<XrActionCreateInfo>(XR_TYPE_ACTION_CREATE_INFO);
+            info.actionType = type;
+            info.countSubactionPaths = 2;
+            info.subactionPaths = handPaths.data();
+            SDL_strlcpy(info.actionName, name, sizeof(info.actionName));
+            SDL_strlcpy(info.localizedActionName, label, sizeof(info.localizedActionName));
+            return check(xrCreateAction(actions, &info, &action), "xrCreateAction");
+        };
+        buttonActions[0].second = BUTTON_Stick;
+        buttonActions[1].second = BUTTON_Lower;
+        buttonActions[2].second = BUTTON_Upper;
+        buttonActions[3].second = BUTTON_ThumbRest;
+        buttonActions[4].second = BUTTON_Menu;
+        if (!create(XR_ACTION_TYPE_POSE_INPUT, "aim", "Point", aimAction)
+            || !create(XR_ACTION_TYPE_VECTOR2F_INPUT, "stick", "Thumbstick", stickAction)
+            || !create(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger", triggerAction)
+            || !create(XR_ACTION_TYPE_FLOAT_INPUT, "grip", "Grip", gripAction)
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "stick_click", "Thumbstick click", buttonActions[0].first)
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "lower_button", "Lower button", buttonActions[1].first)
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "upper_button", "Upper button", buttonActions[2].first)
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "thumb_rest", "Thumb rest", buttonActions[3].first)
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "menu_button", "Menu", buttonActions[4].first)) {
+            return false;
+        }
+        const std::vector<XrActionSuggestedBinding> bindings {
+            { aimAction, path("/user/hand/left/input/aim/pose") },
+            { aimAction, path("/user/hand/right/input/aim/pose") },
+            { stickAction, path("/user/hand/left/input/thumbstick") },
+            { stickAction, path("/user/hand/right/input/thumbstick") },
+            { triggerAction, path("/user/hand/left/input/trigger/value") },
+            { triggerAction, path("/user/hand/right/input/trigger/value") },
+            { gripAction, path("/user/hand/left/input/squeeze/value") },
+            { gripAction, path("/user/hand/right/input/squeeze/value") },
+            { buttonActions[0].first, path("/user/hand/left/input/thumbstick/click") },
+            { buttonActions[0].first, path("/user/hand/right/input/thumbstick/click") },
+            { buttonActions[1].first, path("/user/hand/left/input/x/click") },
+            { buttonActions[1].first, path("/user/hand/right/input/a/click") },
+            { buttonActions[2].first, path("/user/hand/left/input/y/click") },
+            { buttonActions[2].first, path("/user/hand/right/input/b/click") },
+            { buttonActions[3].first, path("/user/hand/left/input/thumbrest/touch") },
+            { buttonActions[3].first, path("/user/hand/right/input/thumbrest/touch") },
+            { buttonActions[4].first, path("/user/hand/left/input/menu/click") },
+        };
+        auto suggested = make<XrInteractionProfileSuggestedBinding>(XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING);
+        suggested.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
+        suggested.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
+        suggested.suggestedBindings = bindings.data();
+        if (!check(xrSuggestInteractionProfileBindings(instance, &suggested), "suggesting the controls")) {
+            return false;
+        }
+        for (size_t i = 0; i < 2; i++) {
+            auto spaceInfo = make<XrActionSpaceCreateInfo>(XR_TYPE_ACTION_SPACE_CREATE_INFO);
+            spaceInfo.action = aimAction;
+            spaceInfo.subactionPath = handPaths[i];
+            spaceInfo.poseInActionSpace.orientation.w = 1.0f;
+            if (!check(xrCreateActionSpace(session, &spaceInfo, &aimSpaces[i]), "xrCreateActionSpace")) {
+                return false;
+            }
+        }
+        auto attach = make<XrSessionActionSetsAttachInfo>(XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO);
+        attach.countActionSets = 1;
+        attach.actionSets = &actions;
+        return check(xrAttachSessionActionSets(session, &attach), "xrAttachSessionActionSets");
     }
 
     bool Session::Impl::createEyes()
@@ -256,7 +377,8 @@ namespace vr {
             return false;
         }
 
-        auto textureMultisample = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
+        format = wanted;
+        textureMultisample = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
         auto storageMultisample = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
         const bool smooth = hasGlExtension("GL_EXT_multisampled_render_to_texture") && textureMultisample && storageMultisample;
 
@@ -269,63 +391,130 @@ namespace vr {
         }
 
         for (Eye& eye : eyes) {
-            auto info = make<XrSwapchainCreateInfo>(XR_TYPE_SWAPCHAIN_CREATE_INFO);
-            info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-            info.format = wanted;
-            info.sampleCount = 1;
-            info.width = static_cast<uint32_t>(width);
-            info.height = static_cast<uint32_t>(height);
-            info.faceCount = 1;
-            info.arraySize = 1;
-            info.mipCount = 1;
-            if (!check(xrCreateSwapchain(session, &info, &eye.swapchain), "xrCreateSwapchain")
-                || !check(xrEnumerateSwapchainImages(eye.swapchain, 0, &count, nullptr), "listing eye images")) {
+            if (!createImages(eye, width, height, depth, smooth)) {
                 return false;
             }
-            std::vector<XrSwapchainImageOpenGLESKHR> images(count, make<XrSwapchainImageOpenGLESKHR>(XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR));
-            if (!check(xrEnumerateSwapchainImages(eye.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())), "listing eye images")) {
-                return false;
-            }
-            eye.framebuffers.resize(images.size());
-            glGenFramebuffers(static_cast<GLsizei>(images.size()), eye.framebuffers.data());
-            for (size_t i = 0; i < images.size(); i++) {
-                glBindTexture(GL_TEXTURE_2D, images[i].image);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glBindTexture(GL_TEXTURE_2D, 0);
-                glBindFramebuffer(GL_FRAMEBUFFER, eye.framebuffers[i]);
-                if (smooth) {
-                    textureMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0, EyeSamples);
-                } else {
-                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0);
-                }
-                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
-                const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-                if (status != GL_FRAMEBUFFER_COMPLETE) {
-                    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: eye image %d cannot be drawn to (0x%x)", static_cast<int>(i), status);
-                    return false;
-                }
-            }
+        }
+        glGenRenderbuffers(1, &sheetDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, sheetDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, SheetWidth, SheetHeight);
+        if (!createImages(sheet, SheetWidth, SheetHeight, sheetDepth, false)) {
+            return false;
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         SDL_Log("DeusExXR_VR: ready, %dx%d per eye, smoothing=%d, srgbControl=%d", width, height, smooth ? EyeSamples : 1, srgbControl ? 1 : 0);
         return true;
     }
 
+    bool Session::Impl::createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, bool smooth)
+    {
+        auto info = make<XrSwapchainCreateInfo>(XR_TYPE_SWAPCHAIN_CREATE_INFO);
+        info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        info.format = format;
+        info.sampleCount = 1;
+        info.width = static_cast<uint32_t>(imageWidth);
+        info.height = static_cast<uint32_t>(imageHeight);
+        info.faceCount = 1;
+        info.arraySize = 1;
+        info.mipCount = 1;
+        uint32_t count = 0;
+        if (!check(xrCreateSwapchain(session, &info, &target.swapchain), "xrCreateSwapchain")
+            || !check(xrEnumerateSwapchainImages(target.swapchain, 0, &count, nullptr), "listing images")) {
+            return false;
+        }
+        std::vector<XrSwapchainImageOpenGLESKHR> images(count, make<XrSwapchainImageOpenGLESKHR>(XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR));
+        if (!check(xrEnumerateSwapchainImages(target.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())), "listing images")) {
+            return false;
+        }
+        target.framebuffers.resize(images.size());
+        glGenFramebuffers(static_cast<GLsizei>(images.size()), target.framebuffers.data());
+        for (size_t i = 0; i < images.size(); i++) {
+            glBindTexture(GL_TEXTURE_2D, images[i].image);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffers[i]);
+            if (smooth) {
+                textureMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0, EyeSamples);
+            } else {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0);
+            }
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthBuffer);
+            const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: image %d cannot be drawn to (0x%x)", static_cast<int>(i), status);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool Session::Impl::acquire(Eye& target)
+    {
+        uint32_t image = 0;
+        if (!check(xrAcquireSwapchainImage(target.swapchain, nullptr, &image), "xrAcquireSwapchainImage")) {
+            return false;
+        }
+        target.acquired = true;
+        auto wait = make<XrSwapchainImageWaitInfo>(XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO);
+        wait.timeout = XR_INFINITE_DURATION;
+        if (!check(xrWaitSwapchainImage(target.swapchain, &wait), "xrWaitSwapchainImage")) {
+            return false;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffers[image]);
+        if (srgbControl) {
+            glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        return true;
+    }
+
+    bool Session::Impl::release(Eye& target)
+    {
+        if (!target.acquired) {
+            return false;
+        }
+        target.acquired = false;
+        const GLenum unused[] = { GL_DEPTH_STENCIL_ATTACHMENT };
+        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, unused);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return check(xrReleaseSwapchainImage(target.swapchain, nullptr), "xrReleaseSwapchainImage");
+    }
+
+    void Session::Impl::destroyImages(Eye& target)
+    {
+        if (!target.framebuffers.empty()) {
+            glDeleteFramebuffers(static_cast<GLsizei>(target.framebuffers.size()), target.framebuffers.data());
+        }
+        if (target.swapchain != XR_NULL_HANDLE) {
+            xrDestroySwapchain(target.swapchain);
+        }
+    }
+
     void Session::Impl::destroy()
     {
         for (Eye& eye : eyes) {
-            if (!eye.framebuffers.empty()) {
-                glDeleteFramebuffers(static_cast<GLsizei>(eye.framebuffers.size()), eye.framebuffers.data());
-            }
-            if (eye.swapchain != XR_NULL_HANDLE) {
-                xrDestroySwapchain(eye.swapchain);
+            destroyImages(eye);
+        }
+        destroyImages(sheet);
+        glDeleteRenderbuffers(1, &depth);
+        glDeleteRenderbuffers(1, &sheetDepth);
+        glDeleteRenderbuffers(1, &pictureDepth);
+        glDeleteRenderbuffers(1, &pictureColour);
+        glDeleteFramebuffers(1, &pictureFramebuffer);
+        for (XrSpace aimSpace : aimSpaces) {
+            if (aimSpace != XR_NULL_HANDLE) {
+                xrDestroySpace(aimSpace);
             }
         }
-        if (depth) {
-            glDeleteRenderbuffers(1, &depth);
+        if (actions != XR_NULL_HANDLE) {
+            xrDestroyActionSet(actions);
+        }
+        if (headSpace != XR_NULL_HANDLE) {
+            xrDestroySpace(headSpace);
         }
         if (space != XR_NULL_HANDLE) {
             xrDestroySpace(space);
@@ -356,7 +545,7 @@ namespace vr {
     std::unique_ptr<Session> Session::create()
     {
         std::unique_ptr<Session> result(new Session());
-        if (!result->impl->createInstance() || !result->impl->createSession() || !result->impl->createEyes()) {
+        if (!result->impl->createInstance() || !result->impl->createSession() || !result->impl->createActions() || !result->impl->createEyes()) {
             return nullptr;
         }
         return result;
@@ -417,6 +606,8 @@ namespace vr {
     {
         Impl& s = *impl;
         s.layerReady = false;
+        s.sheetReady = false;
+        s.panels.clear();
         s.frame = make<XrFrameState>(XR_TYPE_FRAME_STATE);
         if (!check(xrWaitFrame(s.session, nullptr, &s.frame), "xrWaitFrame") || !check(xrBeginFrame(s.session, nullptr), "xrBeginFrame")) {
             return false;
@@ -441,6 +632,7 @@ namespace vr {
     bool Session::locateEyes(std::array<EyePose, 2>& eyes)
     {
         Impl& s = *impl;
+        s.layerReady = false;
         if (!s.framePending || !s.frame.shouldRender) {
             return false;
         }
@@ -456,13 +648,8 @@ namespace vr {
             return false;
         }
         for (size_t i = 0; i < 2; i++) {
-            const XrPosef& pose = s.views[i].pose;
-            const XrQuaternionf& q = pose.orientation;
             EyePose& eye = eyes[i];
-            eye.position = { pose.position.x, pose.position.y, pose.position.z };
-            eye.right = rotateByQuaternion(q.x, q.y, q.z, q.w, { 1, 0, 0 });
-            eye.up = rotateByQuaternion(q.x, q.y, q.z, q.w, { 0, 1, 0 });
-            eye.back = rotateByQuaternion(q.x, q.y, q.z, q.w, { 0, 0, 1 });
+            setPose(eye, s.views[i].pose);
             eye.tanLeft = std::tan(s.views[i].fov.angleLeft);
             eye.tanRight = std::tan(s.views[i].fov.angleRight);
             eye.tanUp = std::tan(s.views[i].fov.angleUp);
@@ -475,41 +662,125 @@ namespace vr {
     bool Session::beginEye(size_t index)
     {
         Impl& s = *impl;
-        Impl::Eye& eye = s.eyes[index];
-        uint32_t image = 0;
-        if (!check(xrAcquireSwapchainImage(eye.swapchain, nullptr, &image), "xrAcquireSwapchainImage")) {
+        if (!s.acquire(s.eyes[index])) {
             s.layerReady = false;
             return false;
         }
-        eye.acquired = true;
-        auto wait = make<XrSwapchainImageWaitInfo>(XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO);
-        wait.timeout = XR_INFINITE_DURATION;
-        if (!check(xrWaitSwapchainImage(eye.swapchain, &wait), "xrWaitSwapchainImage")) {
-            s.layerReady = false;
-            return false;
-        }
-        glBindFramebuffer(GL_FRAMEBUFFER, eye.framebuffers[image]);
-        if (s.srgbControl) {
-            glDisable(GL_FRAMEBUFFER_SRGB_EXT);
-        }
-        glDisable(GL_SCISSOR_TEST);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         return true;
     }
 
     void Session::endEye(size_t index)
     {
-        Impl::Eye& eye = impl->eyes[index];
-        if (!eye.acquired) {
-            return;
-        }
-        eye.acquired = false;
-        const GLenum unused[] = { GL_DEPTH_STENCIL_ATTACHMENT };
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, unused);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        if (!check(xrReleaseSwapchainImage(eye.swapchain, nullptr), "xrReleaseSwapchainImage")) {
+        if (!impl->release(impl->eyes[index])) {
             impl->layerReady = false;
         }
+    }
+
+    void Session::readHands(std::array<HandState, 2>& hands)
+    {
+        Impl& s = *impl;
+        hands = {};
+        if (!s.framePending) {
+            return;
+        }
+        const XrActiveActionSet active { s.actions, XR_NULL_PATH };
+        auto sync = make<XrActionsSyncInfo>(XR_TYPE_ACTIONS_SYNC_INFO);
+        sync.countActiveActionSets = 1;
+        sync.activeActionSets = &active;
+        // Without focus, for example while the headset's own menu is open, nothing is held.
+        if (xrSyncActions(s.session, &sync) != XR_SUCCESS) {
+            s.pulled = {};
+            return;
+        }
+        for (size_t i = 0; i < 2; i++) {
+            HandState& hand = hands[i];
+            auto get = make<XrActionStateGetInfo>(XR_TYPE_ACTION_STATE_GET_INFO);
+            get.subactionPath = s.handPaths[i];
+
+            get.action = s.stickAction;
+            auto stick = make<XrActionStateVector2f>(XR_TYPE_ACTION_STATE_VECTOR2F);
+            if (XR_SUCCEEDED(xrGetActionStateVector2f(s.session, &get, &stick)) && stick.isActive) {
+                hand.stickX = stick.currentState.x;
+                hand.stickY = stick.currentState.y;
+            }
+            // A pull counts from 55% and ends below 40%, so it cannot flicker in between.
+            auto pull = [&](XrAction action, uint32_t button) {
+                get.action = action;
+                auto value = make<XrActionStateFloat>(XR_TYPE_ACTION_STATE_FLOAT);
+                const bool known = XR_SUCCEEDED(xrGetActionStateFloat(s.session, &get, &value)) && value.isActive;
+                const float limit = (s.pulled[i] & button) ? 0.4f : 0.55f;
+                if (known && value.currentState > limit) {
+                    s.pulled[i] |= button;
+                } else {
+                    s.pulled[i] &= ~button;
+                }
+            };
+            pull(s.triggerAction, BUTTON_Trigger);
+            pull(s.gripAction, BUTTON_Grip);
+            hand.buttons = s.pulled[i];
+            for (const auto& [action, button] : s.buttonActions) {
+                get.action = action;
+                auto value = make<XrActionStateBoolean>(XR_TYPE_ACTION_STATE_BOOLEAN);
+                if (XR_SUCCEEDED(xrGetActionStateBoolean(s.session, &get, &value)) && value.isActive && value.currentState) {
+                    hand.buttons |= button;
+                }
+            }
+            auto place = make<XrSpaceLocation>(XR_TYPE_SPACE_LOCATION);
+            constexpr XrSpaceLocationFlags needed = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+            if (XR_SUCCEEDED(xrLocateSpace(s.aimSpaces[i], s.space, s.frame.predictedDisplayTime, &place)) && (place.locationFlags & needed) == needed) {
+                setPose(hand.aim, place.pose);
+                hand.tracked = true;
+            }
+        }
+    }
+
+    bool Session::beginSheet()
+    {
+        if (!impl->framePending || !impl->acquire(impl->sheet)) {
+            impl->release(impl->sheet);
+            return false;
+        }
+        return true;
+    }
+
+    void Session::endSheet()
+    {
+        impl->sheetReady = impl->release(impl->sheet);
+    }
+
+    void Session::showPanel(const Panel& panel)
+    {
+        if (impl->panels.size() < MaxPanels && panel.sheetWidth > 0 && panel.sheetHeight > 0) {
+            impl->panels.push_back(panel);
+        }
+    }
+
+    bool Session::beginPicture(int pictureWidth, int pictureHeight)
+    {
+        Impl& s = *impl;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &s.pictureReturn);
+        if (!s.pictureFramebuffer) {
+            glGenFramebuffers(1, &s.pictureFramebuffer);
+            glGenRenderbuffers(1, &s.pictureColour);
+            glGenRenderbuffers(1, &s.pictureDepth);
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, s.pictureColour);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, pictureWidth, pictureHeight);
+        glBindRenderbuffer(GL_RENDERBUFFER, s.pictureDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, pictureWidth, pictureHeight);
+        glBindFramebuffer(GL_FRAMEBUFFER, s.pictureFramebuffer);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, s.pictureColour);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s.pictureDepth);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            endPicture();
+            return false;
+        }
+        return true;
+    }
+
+    void Session::endPicture()
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(impl->pictureReturn));
     }
 
     void Session::endFrame()
@@ -531,12 +802,35 @@ namespace vr {
         layer.space = s.space;
         layer.viewCount = 2;
         layer.views = projected.data();
-        const XrCompositionLayerBaseHeader* layers[] = { reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer) };
+        std::vector<const XrCompositionLayerBaseHeader*> layers;
+        if (s.layerReady) {
+            layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer));
+        }
+        std::vector<XrCompositionLayerQuad> quads;
+        quads.reserve(s.panels.size());
+        for (const Panel& panel : s.panels) {
+            if (!s.sheetReady) {
+                break;
+            }
+            auto quad = make<XrCompositionLayerQuad>(XR_TYPE_COMPOSITION_LAYER_QUAD);
+            quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+            quad.space = panel.followsHead ? s.headSpace : s.space;
+            quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+            quad.subImage.swapchain = s.sheet.swapchain;
+            // OpenGL counts rows from the bottom.
+            quad.subImage.imageRect.offset = { panel.sheetX, SheetHeight - panel.sheetY - panel.sheetHeight };
+            quad.subImage.imageRect.extent = { panel.sheetWidth, panel.sheetHeight };
+            quad.pose.orientation = { 0, std::sin(panel.yaw * 0.5f), 0, std::cos(panel.yaw * 0.5f) };
+            quad.pose.position = { panel.position.x, panel.position.y, panel.position.z };
+            quad.size = { panel.width, panel.height };
+            quads.push_back(quad);
+            layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads.back()));
+        }
         auto info = make<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
         info.displayTime = s.frame.predictedDisplayTime;
         info.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-        info.layerCount = s.layerReady ? 1 : 0;
-        info.layers = s.layerReady ? layers : nullptr;
+        info.layerCount = static_cast<uint32_t>(layers.size());
+        info.layers = layers.empty() ? nullptr : layers.data();
         check(xrEndFrame(s.session, &info), "xrEndFrame");
     }
 

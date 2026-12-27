@@ -82,4 +82,78 @@ namespace vr {
         camera.axes.zAxis = world(eye.up);
         return camera;
     }
+
+    struct PanelHit {
+        bool hit = false;
+        // From the top left corner, 0 to 1.
+        float u = 0;
+        float v = 0;
+    };
+
+    // Where a pointer meets an upright panel that is turned around the vertical axis by yaw.
+    inline PanelHit pointAtPanel(const dx::Vector& origin, const dx::Vector& direction, const dx::Vector& centre, float yaw, float width, float height)
+    {
+        const dx::Vector right { std::cos(yaw), 0, -std::sin(yaw) };
+        const dx::Vector back { std::sin(yaw), 0, std::cos(yaw) };
+        const float towards = direction.dot(back);
+        if (towards >= -0.0001f || width <= 0 || height <= 0) {
+            return {};
+        }
+        const float distance = (centre - origin).dot(back) / towards;
+        if (distance <= 0) {
+            return {};
+        }
+        const dx::Vector place = origin + direction * distance - centre;
+        const float u = 0.5f + place.dot(right) / width;
+        const float v = 0.5f - place.y / height;
+        if (u < 0 || u > 1 || v < 0 || v > 1) {
+            return {};
+        }
+        return { true, u, v };
+    }
+
+    struct Stick {
+        float x = 0;
+        float y = 0;
+    };
+
+    inline Stick shapeMoveStick(float x, float y, float deadzone = 0.2f)
+    {
+        const float magnitude = std::sqrt(x * x + y * y);
+        if (magnitude <= deadzone) {
+            return {};
+        }
+        const float scale = (std::fmin(1.0f, magnitude) - deadzone) / ((1.0f - deadzone) * magnitude);
+        return { x * scale, y * scale };
+    }
+
+    // Yaw change in game units (65536 per turn). The squared response keeps small pushes precise.
+    inline float smoothTurn(float axis, float delta, float degreesPerSecond, float deadzone = 0.25f)
+    {
+        if (delta <= 0 || std::fabs(axis) < deadzone) {
+            return 0;
+        }
+        return axis * std::fabs(axis) * std::fmin(delta, 0.05f) * degreesPerSecond * 65536.0f / 360.0f;
+    }
+
+    // One step per stick push: 1 for up, -1 for down. Mostly sideways pushes are turns.
+    // Reaching the side limit makes the whole push a turn until the stick recentres.
+    inline int stickStep(bool& armed, float x, float y, float push, float side)
+    {
+        if (std::fabs(x) >= side) {
+            armed = false;
+            return 0;
+        }
+        if (std::fabs(y) < 0.35f) {
+            if (side > 1 || std::fabs(x) < 0.25f) {
+                armed = true;
+            }
+            return 0;
+        }
+        if (!armed || std::fabs(y) < push || std::fabs(y) < 1.5f * std::fabs(x)) {
+            return 0;
+        }
+        armed = false;
+        return y > 0 ? 1 : -1;
+    }
 }
