@@ -157,6 +157,12 @@ public class OpenDEActivity extends SDLActivity {
         }
     }
 
+    /** Called by the launcher, which offers headset settings only where they apply. */
+    public static boolean isHeadset() {
+        Activity activity = getContext() instanceof Activity ? (Activity) getContext() : null;
+        return activity != null && isHeadset(activity);
+    }
+
     private static boolean isHeadset(Activity activity) {
         PackageManager packages = activity.getPackageManager();
         // Quest reports its own feature rather than Android's.

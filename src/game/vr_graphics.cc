@@ -1,0 +1,92 @@
+#include "game/vr_graphics.h"
+
+#include "core/config.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+
+namespace game::vrgraphics {
+    namespace {
+        struct Setting {
+            const char* key;
+            int value;
+            bool isSwitch;
+        };
+
+        // Multisampling 2x, anisotropic filtering 4x. Ambient occlusion and FXAA are flat-screen
+        // effects that the headset view doesn't draw.
+        constexpr Setting Settings[] = {
+            { "Multisampling", 1, false },
+            { "Anisotropy", 2, false },
+            { "UseTrilinear", 1, true },
+            { "FXAA", 0, true },
+            { "SmoothLightmaps", 0, true },
+            { "AmbientOcclusion", 0, false },
+            { "DetailDistance", 1, false },
+        };
+
+        std::string videoSection()
+        {
+            return dx::config::system().get("Engine.Engine", "ViewportManager").value_or("WinDrv.WindowsClient");
+        }
+
+        std::string renderSection()
+        {
+            return dx::config::system().get("Engine.Engine", "GameRenderDevice").value_or("OpenGLDrv.OpenGLRenderDevice");
+        }
+
+        int read(const char* key, int fallback)
+        {
+            const std::string text = dx::config::system().get(videoSection(), key).value_or(std::to_string(fallback));
+            if (text == "True" || text == "true" || text == "Verdadeiro" || text == "verdadeiro") {
+                return 1;
+            }
+            return std::atoi(text.c_str());
+        }
+    }
+
+    int resolution()
+    {
+        return std::clamp(read("VRResolution", StandardResolution), 0, static_cast<int>(ResolutionPercent.size()) - 1);
+    }
+
+    void setResolution(int choice)
+    {
+        dx::config::system().set(videoSection(), "VRResolution", std::to_string(choice));
+    }
+
+    bool selected()
+    {
+        return resolution() == VrResolution
+            && std::all_of(std::begin(Settings), std::end(Settings), [](const Setting& setting) { return read(setting.key, 0) == setting.value; });
+    }
+
+    void select()
+    {
+        dx::Ini& ini = dx::config::system();
+        for (const Setting& setting : Settings) {
+            ini.set(videoSection(), setting.key, setting.isSwitch ? (setting.value ? "True" : "False") : std::to_string(setting.value));
+        }
+        ini.set(renderSection(), "UseTrilinear", "True");
+        ini.set(renderSection(), "DetailTextures", "True");
+        setResolution(VrResolution);
+    }
+
+    void selectOnFirstRun()
+    {
+        dx::Ini& ini = dx::config::system();
+        const char* marker = "VRGraphicsOffered";
+        if (ini.get(videoSection(), marker)) {
+            return;
+        }
+        const bool untouched = std::all_of(std::begin(Settings), std::end(Settings), [](const Setting& setting) {
+            return std::string(setting.key) == "DetailDistance" || read(setting.key, 0) == 0;
+        });
+        if (untouched) {
+            select();
+        }
+        ini.set(videoSection(), marker, "True");
+        ini.save();
+    }
+}

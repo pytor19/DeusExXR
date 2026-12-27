@@ -64,6 +64,10 @@ namespace vr {
         Session(const Session&) = delete;
         Session& operator=(const Session&) = delete;
 
+        // Edge smoothing samples (1, 2 or 4) and picture size relative to the headset's recommendation.
+        // Call between frames. The old settings stay if the headset refuses the new ones.
+        void setEyeQuality(int samples, float scale);
+
         // Handles headset events. Returns false once the app should close.
         bool poll();
         bool running() const;

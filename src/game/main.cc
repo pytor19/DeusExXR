@@ -20,6 +20,7 @@
 #include "game/perf_overlay.h"
 #include "game/rumble.h"
 #include "game/touch_overlay.h"
+#include "game/vr_graphics.h"
 #ifdef OPENDEX_HAS_DXLAUNCHER
 #include "launcher/opende_launcher.h"
 #endif
@@ -586,6 +587,10 @@ namespace {
                   "Waits for the display refresh. Adaptive skips the wait when a frame is late.",
                   "Aguarda a atualização da tela. Adaptativo evita a espera quando um quadro atrasa.",
                   { "Off", "On", "Adaptive" }, { "Desl.", "Lig.", "Adaptativo" } },
+                { "DeusEx.MenuChoice_VRResolution", "Headset |&Resolution", "|&Resolução do Visor",
+                  "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.",
+                  "Tamanho da imagem de cada olho em relação ao recomendado pelo visor. Valores maiores são mais nítidos e reduzem o desempenho.",
+                  { "80%", "90%", "100%", "110%", "120%", "130%" }, { "80%", "90%", "100%", "110%", "120%", "130%" } },
                 { "DeusEx.MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "L|&imite de Quadros",
                   "Caps the frame rate to save power and reduce heat.",
                   "Limita a taxa de quadros para economizar bateria e reduzir o aquecimento.",
@@ -693,15 +698,21 @@ namespace {
             extraGraphicsScreen = screen;
             std::string trilinearStr = dx::config::system().get("OpenGLDrv.OpenGLRenderDevice", "UseTrilinear").value_or("False");
             bool trilinear = trilinearStr == "True" || trilinearStr == "true" || trilinearStr == "Verdadeiro" || trilinearStr == "verdadeiro";
-            addEnumChoice(screen, 0, "MenuChoice_Anisotropy", "|&Anisotropic Filtering", "Sharpens textures seen at a steep angle, such as floors in the distance.", "Anisotropy", { "Off", "2x", "4x", "8x", "16x" }, 0);
-            addSwitchChoice(screen, 1, "MenuChoice_Trilinear", "|&Trilinear Filtering", "Blends between texture detail levels to remove visible bands on floors and walls.", "UseTrilinear", trilinear);
-            addEnumChoice(screen, 2, "MenuChoice_Multisampling", "Multi|&sample AA", "Smooths the edges of world geometry. Higher values cost more performance.", "Multisampling", { "Off", "2x", "4x", "8x" }, 0);
+            // In a headset, Restore Defaults returns to the VR preset.
+            addEnumChoice(screen, 0, "MenuChoice_Anisotropy", "|&Anisotropic Filtering", "Sharpens textures seen at a steep angle, such as floors in the distance.", "Anisotropy", { "Off", "2x", "4x", "8x", "16x" }, options.vr ? 2 : 0);
+            addSwitchChoice(screen, 1, "MenuChoice_Trilinear", "|&Trilinear Filtering", "Blends between texture detail levels to remove visible bands on floors and walls.", "UseTrilinear", options.vr || trilinear);
+            addEnumChoice(screen, 2, "MenuChoice_Multisampling", "Multi|&sample AA", "Smooths the edges of world geometry. Higher values cost more performance.", "Multisampling", { "Off", "2x", "4x", "8x" }, options.vr ? 1 : 0);
             addSwitchChoice(screen, 3, "MenuChoice_FXAA", "|&FXAA", "Fast edge smoothing of the 3D view that also covers masked textures such as fences.", "FXAA", false);
             addSwitchChoice(screen, 4, "MenuChoice_SmoothLighting", "Smooth |&Lighting", "Filters lightmaps with a bicubic filter to soften blocky shadow edges.", "SmoothLightmaps", false);
-            addEnumChoice(screen, 5, "MenuChoice_DetailDistance", "|&Detail Distance", "How far away detail textures stay visible. Normal matches the original game.", "DetailDistance", { "Normal", "Far", "Very Far" }, 0);
+            addEnumChoice(screen, 5, "MenuChoice_DetailDistance", "|&Detail Distance", "How far away detail textures stay visible. Normal matches the original game.", "DetailDistance", { "Normal", "Far", "Very Far" }, options.vr ? 1 : 0);
             int next = 6;
             if (!browser) {
-                addEnumChoice(screen, 6, "MenuChoice_VSync", "|&Vertical Sync", "Waits for the display refresh. Adaptive skips the wait when a frame is late.", "VSync", { "Off", "On", "Adaptive" }, 1);
+                if (options.vr) {
+                    // The headset sets the pace itself, so its resolution takes the place of vertical sync.
+                    addEnumChoice(screen, 6, "MenuChoice_VRResolution", "Headset |&Resolution", "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.", "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, game::vrgraphics::VrResolution);
+                } else {
+                    addEnumChoice(screen, 6, "MenuChoice_VSync", "|&Vertical Sync", "Waits for the display refresh. Adaptive skips the wait when a frame is late.", "VSync", { "Off", "On", "Adaptive" }, 1);
+                }
                 addEnumChoice(screen, 7, "MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "Caps the frame rate to save power and reduce heat.", "FrameRateLimit", { "Off", "30", "60", "75", "120", "144", "165", "240" }, 0);
                 next = 8;
             }
@@ -946,6 +957,12 @@ namespace {
             render.ambientOcclusion = static_cast<dx::OcclusionQuality>(std::clamp(videoSetting("AmbientOcclusion", 0), 0, 3));
             if (options.vr) {
                 // The eye images have their own edge smoothing, and these screen effects cost too much twice.
+#ifdef OPENDEX_HAS_VR
+                if (vrSession) {
+                    const int percent = game::vrgraphics::ResolutionPercent[static_cast<size_t>(game::vrgraphics::resolution())];
+                    vrSession->setEyeQuality(1 << multisample, static_cast<float>(percent) / 100.0f);
+                }
+#endif
                 render.multisample = 0;
                 render.fxaa = false;
                 render.ambientOcclusion = dx::OcclusionQuality::Off;
@@ -1055,6 +1072,9 @@ namespace {
                 dx::config::useMod(mod);
             }
             dx::engine::initialize(root.string(), options.ini, options.userIni);
+            if (options.vr) {
+                game::vrgraphics::selectOnFirstRun();
+            }
             dx::audio::initialize();
             dx::audio::setLightRandom(dx::lightRandomBase);
             renderer = std::make_unique<dx::SceneRenderer>();
@@ -3147,6 +3167,11 @@ namespace {
                 std::string output = dx::console::execute(world ? world->player() : nullptr, rest);
                 if (!output.empty()) {
                     std::printf("%s\n", output.c_str());
+                }
+            } else if (verb == "video") {
+                const size_t gap = rest.find(' ');
+                if (gap != std::string::npos) {
+                    dx::config::system().set(videoSection(), rest.substr(0, gap), rest.substr(gap + 1));
                 }
             } else if (verb == "shot") {
                 pendingShot = rest;

@@ -27,7 +27,7 @@
 
 namespace vr {
     namespace {
-        constexpr GLsizei EyeSamples = 4;
+        constexpr int MaxEyeSamples = 4;
         // OpenXR promises at least 16 layers, and the world takes one of them.
         constexpr size_t MaxPanels = 15;
 
@@ -158,6 +158,13 @@ namespace vr {
         GLuint depth = 0;
         GLsizei width = 0;
         GLsizei height = 0;
+        GLsizei recommendedWidth = 0;
+        GLsizei recommendedHeight = 0;
+        GLsizei largestWidth = 0;
+        GLsizei largestHeight = 0;
+        int samples = MaxEyeSamples;
+        float scale = 1;
+        PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC storageMultisample = nullptr;
         bool active = false;
         bool srgbControl = false;
         bool performanceSettings = false;
@@ -174,7 +181,8 @@ namespace vr {
         bool createSession();
         bool createActions();
         bool createEyes();
-        bool createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, bool smooth);
+        bool createEyeImages();
+        bool createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, int smoothing);
         bool acquire(Eye& target);
         bool release(Eye& target);
         void destroyImages(Eye& target);
@@ -358,8 +366,10 @@ namespace vr {
         if (!check(xrEnumerateViewConfigurationViews(instance, system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &count, config.data()), "reading the eye size") || count != 2) {
             return false;
         }
-        width = static_cast<GLsizei>(config[0].recommendedImageRectWidth);
-        height = static_cast<GLsizei>(config[0].recommendedImageRectHeight);
+        recommendedWidth = static_cast<GLsizei>(config[0].recommendedImageRectWidth);
+        recommendedHeight = static_cast<GLsizei>(config[0].recommendedImageRectHeight);
+        largestWidth = static_cast<GLsizei>(config[0].maxImageRectWidth);
+        largestHeight = static_cast<GLsizei>(config[0].maxImageRectHeight);
 
         // The game's shaders already write display-ready colours. Storing them unchanged
         // in an sRGB image lets the headset read them correctly.
@@ -379,34 +389,76 @@ namespace vr {
 
         format = wanted;
         textureMultisample = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
-        auto storageMultisample = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
-        const bool smooth = hasGlExtension("GL_EXT_multisampled_render_to_texture") && textureMultisample && storageMultisample;
-
-        glGenRenderbuffers(1, &depth);
-        glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        if (smooth) {
-            storageMultisample(GL_RENDERBUFFER, EyeSamples, GL_DEPTH24_STENCIL8, width, height);
-        } else {
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+        storageMultisample = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
+        if (!hasGlExtension("GL_EXT_multisampled_render_to_texture") || !textureMultisample) {
+            storageMultisample = nullptr;
         }
-
-        for (Eye& eye : eyes) {
-            if (!createImages(eye, width, height, depth, smooth)) {
-                return false;
-            }
+        if (!createEyeImages()) {
+            return false;
         }
         glGenRenderbuffers(1, &sheetDepth);
         glBindRenderbuffer(GL_RENDERBUFFER, sheetDepth);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, SheetWidth, SheetHeight);
-        if (!createImages(sheet, SheetWidth, SheetHeight, sheetDepth, false)) {
+        if (!createImages(sheet, SheetWidth, SheetHeight, sheetDepth, 1)) {
             return false;
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        SDL_Log("DeusExXR_VR: ready, %dx%d per eye, smoothing=%d, srgbControl=%d", width, height, smooth ? EyeSamples : 1, srgbControl ? 1 : 0);
+        SDL_Log("DeusExXR_VR: ready, srgbControl=%d", srgbControl ? 1 : 0);
         return true;
     }
 
-    bool Session::Impl::createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, bool smooth)
+    bool Session::Impl::createEyeImages()
+    {
+        // Whole blocks of 16 pixels suit the graphics chip's tiles.
+        auto sized = [this](GLsizei recommended, GLsizei largest) {
+            const GLsizei wanted = static_cast<GLsizei>(std::lround(static_cast<float>(recommended) * scale / 16.0f)) * 16;
+            return std::min(wanted, largest);
+        };
+        width = sized(recommendedWidth, largestWidth);
+        height = sized(recommendedHeight, largestHeight);
+        const int smoothing = storageMultisample ? samples : 1;
+        glGenRenderbuffers(1, &depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth);
+        if (smoothing > 1) {
+            storageMultisample(GL_RENDERBUFFER, smoothing, GL_DEPTH24_STENCIL8, width, height);
+        } else {
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+        }
+        for (Eye& eye : eyes) {
+            if (!createImages(eye, width, height, depth, smoothing)) {
+                return false;
+            }
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        SDL_Log("DeusExXR_VR: %dx%d per eye, smoothing=%d", width, height, smoothing);
+        return true;
+    }
+
+    void Session::setEyeQuality(int samples, float scale)
+    {
+        Impl& s = *impl;
+        samples = std::clamp(samples, 1, MaxEyeSamples);
+        if (samples == s.samples && scale == s.scale) {
+            return;
+        }
+        const int oldSamples = std::exchange(s.samples, samples);
+        const float oldScale = std::exchange(s.scale, scale);
+        auto rebuild = [&s] {
+            for (Impl::Eye& eye : s.eyes) {
+                s.destroyImages(eye);
+            }
+            glDeleteRenderbuffers(1, &s.depth);
+            s.depth = 0;
+            return s.createEyeImages();
+        };
+        if (!rebuild()) {
+            s.samples = oldSamples;
+            s.scale = oldScale;
+            rebuild();
+        }
+    }
+
+    bool Session::Impl::createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, int smoothing)
     {
         auto info = make<XrSwapchainCreateInfo>(XR_TYPE_SWAPCHAIN_CREATE_INFO);
         info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
@@ -436,8 +488,8 @@ namespace vr {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             glBindTexture(GL_TEXTURE_2D, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffers[i]);
-            if (smooth) {
-                textureMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0, EyeSamples);
+            if (smoothing > 1) {
+                textureMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0, smoothing);
             } else {
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0);
             }
@@ -492,6 +544,7 @@ namespace vr {
         if (target.swapchain != XR_NULL_HANDLE) {
             xrDestroySwapchain(target.swapchain);
         }
+        target = {};
     }
 
     void Session::Impl::destroy()
