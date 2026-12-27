@@ -66,7 +66,11 @@ namespace dx {
         UObject* rootWindow();
         bool wantsMouse();
         bool isModalOpen();
+        // The colour of the accuracy marks left out since the last call: green for a friend, red for an enemy.
+        // False if the game drew none, because nothing in range is being aimed at.
+        bool takeAimMarkColor(Color& color);
         // In a headset the crosshair and accuracy marks belong at the target, not in the middle of the view.
+        // The scope's black screen goes too, since the magnified view is a picture of its own there.
         void setAimMarksHidden(bool hidden);
         // Drops the full-screen tint or snapshot behind menus, so only the panels themselves show.
         void setBackdropHidden(bool hidden);

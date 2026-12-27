@@ -2143,8 +2143,9 @@ namespace dx::extension {
             }
             static const Name crosshairName("Crosshair");
             static const Name augmentationName("AugmentationDisplayWindow");
+            static const Name scopeName("DeusExScopeView");
             const bool hideMarks = state().aimMarksHidden && window->cls;
-            if (hideMarks && window->cls->name == crosshairName) {
+            if (hideMarks && (window->cls->name == crosshairName || window->cls->name == scopeName)) {
                 return;
             }
             UGC* gc = sharedGC();
@@ -2172,7 +2173,9 @@ namespace dx::extension {
             }
             if (!window->destroyed) {
                 gc->resetState(window, offsetX, offsetY);
+                state().hidingCentreMarks = hideMarks && window->cls->name == augmentationName;
                 window->postDrawWindow(gc);
+                state().hidingCentreMarks = false;
             }
             if (clipped) {
                 gc->popClip();
@@ -4186,6 +4189,14 @@ namespace dx::extension {
     {
         State& s = state();
         return s.root && !s.root->destroyed && s.root->isModalOpen();
+    }
+
+    bool takeAimMarkColor(Color& color)
+    {
+        color = state().aimMarkColor;
+        const bool seen = state().aimMarkSeen;
+        state().aimMarkSeen = false;
+        return seen;
     }
 
     void setAimMarksHidden(bool hidden)

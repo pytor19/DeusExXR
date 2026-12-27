@@ -1874,7 +1874,18 @@ namespace {
         {
             const vr::EyePose& pointer = vrHands[1].tracked ? vrHands[1].aim : vrHead;
             const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
-            const vr::EyeCamera ray = vr::composeEye(eyes, vrViewYaw(player), vrAnchor, pointer);
+            const vr::EyeCamera ray = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, pointer);
+            if (vrScopeView(player)) {
+                // The step from hand to eye changes with the distance to whatever is hit, which jumps around
+                // when magnified. The direction of the hand alone is steady.
+                const dx::Rotator wanted = dx::vectorRotation(ray.axes.xAxis);
+                dx::Rotator& aim = dx::pawn::ViewRotation(player);
+                aim.yaw = (aim.yaw + vr::steadyAim(aim.yaw, wanted.yaw, vrSession->frameDelta())) & 65535;
+                aim.pitch = (aim.pitch + vr::steadyAim(aim.pitch, wanted.pitch, vrSession->frameDelta())) & 65535;
+                vrAimYaw = aim.yaw;
+                vrAimed = true;
+                return;
+            }
             dx::Vector target = ray.location + ray.axes.xAxis * 8192.0f;
             dx::CheckResult hit;
             if (world->lineCheck(hit, ray.location, target, {}, player, dx::TRACE_AllColliding | dx::TRACE_OnlyProjActor)) {
@@ -1886,6 +1897,75 @@ namespace {
                 vrAimYaw = dx::pawn::ViewRotation(player).yaw;
                 vrAimed = true;
             }
+        }
+
+        // The game's scope window while it is open, for a weapon's scope or binoculars.
+        dx::UObject* vrScopeView(dx::UObject* player) const
+        {
+            dx::UObject** view = vrField<dx::UObject*>(dx::extension::rootWindow(), "scopeView");
+            const uint32_t* open = view ? vrField<uint32_t>(*view, "bViewVisible") : nullptr;
+            return open && *open && vrPlaying(player) ? *view : nullptr;
+        }
+
+        void vrToggleScope(dx::UObject* player)
+        {
+            dx::UObject* held = dx::deusexplayer::inHand(player);
+            dx::UClass* binoculars = dx::objects::findClass("DeusEx.Binoculars");
+            if (held && !held->destroyed && held->cls && binoculars && held->cls->isChildOf(binoculars)) {
+                dx::vm::Call(held, dx::Name("Activate")).run();
+            } else {
+                vrCommand("ToggleScope");
+            }
+        }
+
+        // Keeps track of how far leaning has moved the character. The game undoes a lean along the way the
+        // character faces by then, so the movement has to be added up instead of worked out afterwards.
+        void vrTrackLean(dx::UObject* player)
+        {
+            const float lean = dx::deusexplayer::curLeanDist(player);
+            vrLeanShift = vrLeanShift + vrLeanSide * (lean - vrLeanLast);
+            vrLeanLast = lean;
+        }
+
+        // Leaning or tilting the head sideways makes the character lean, so that it can really look and
+        // shoot around a corner. The game decides whether there is room.
+        void vrLean(dx::UObject* player, float delta, bool playing)
+        {
+            vrTrackLean(player);
+            const float lean = vrLeanLast;
+            if (lean == 0) {
+                vrLeanShift = vrLeanShift * std::exp(-delta / 0.15f);
+            }
+            // The game also makes a leaning character shorter. A head does not sink like that, so the view stays up.
+            float rise = 0;
+            if (lean == 0) {
+                vrLeanEyes = dx::pawn::EyeHeight(player);
+            } else if (!vrCrouch) {
+                rise = std::clamp(vrLeanEyes - dx::pawn::EyeHeight(player) + std::fabs(lean) / 3.0f, 0.0f, 12.0f);
+            }
+            vrLeanRise += (rise - vrLeanRise) * (1.0f - std::exp(-delta / 0.05f));
+            vrLeanSide = dx::rotationAxes({ 0, dx::actor::Rotation(player).yaw, 0 }).yAxis;
+            const dx::Vector neck = vr::neckOf(vrHead);
+            if (vrLeanStart || vrMove.x != 0 || vrMove.y != 0) {
+                vrLeanRest = neck;
+                vrLeanStart = false;
+            }
+            dx::UObject** carried = vrField<dx::UObject*>(player, "CarriedDecoration");
+            if (!playing || vrMove.x != 0 || vrMove.y != 0 || (carried && *carried)) {
+                return;
+            }
+            const vr::EyeCamera moved = vr::composeEye({}, vrViewYaw(player), { vrLeanRest, vrAnchor.yaw }, { .position = neck });
+            const float sideways = moved.location.dot(vrLeanSide);
+            const float target = vr::leanTarget(sideways, vr::headTilt(vrHead));
+            if (target == 0) {
+                return;
+            }
+            // Head movement already shows in the headset. Only what the character moves beyond that is new.
+            const float share = lean * sideways > 0 ? std::fmin(1.0f, std::fabs(sideways / lean)) : 0.0f;
+            vrLeanShare += (share - vrLeanShare) * (1.0f - std::exp(-delta / 0.1f));
+            const float axis = std::clamp((target - lean) / (80.0f * delta), -1.0f, 1.0f);
+            // Zero would let go of the lean.
+            dx::playerpawn::aExtra0(player) = std::fabs(axis) < 0.0001f ? 0.0001f : axis;
         }
 
         void vrReload(dx::UObject* player)
@@ -2043,6 +2123,17 @@ namespace {
             if (!vrSession->locateEyes(eyes)) {
                 return false;
             }
+            if (vrTestSide != 0 || vrTestTilt != 0) {
+                const dx::Vector side { std::cos(vrAnchor.yaw), 0, -std::sin(vrAnchor.yaw) };
+                const float c = std::cos(vrTestTilt);
+                const float s = std::sin(vrTestTilt);
+                for (vr::EyePose& eye : eyes) {
+                    eye.position = eye.position + side * vrTestSide;
+                    const dx::Vector right = eye.right;
+                    eye.right = right * c - eye.up * s;
+                    eye.up = eye.up * c + right * s;
+                }
+            }
             if (vrTestTurn != 0) {
                 const dx::Vector middle = (eyes[0].position + eyes[1].position) * 0.5f;
                 const float c = std::cos(vrTestTurn);
@@ -2073,6 +2164,7 @@ namespace {
                     vrStartFacing = false;
                     vrMenuPlaced = false;
                     vrShot = {};
+                    vrLeanStart = true;
                     SDL_Log("DeusExXR_VR: recentred");
                 }
             }
@@ -2087,6 +2179,10 @@ namespace {
                 vrWalk = false;
                 vrStartFacing = true;
                 vrAimed = false;
+                vrLeanShift = {};
+                vrLeanLast = player ? dx::deusexplayer::curLeanDist(player) : 0.0f;
+                vrLeanShare = 0;
+                vrLeanRise = 0;
             }
             // Teleporters and scripts turn the character. The view then turns by the same amount.
             if (player && vrAimed) {
@@ -2242,6 +2338,14 @@ namespace {
                     vrRestTime = viewportTime;
                 }
             }
+            if (vrPressed(1, vr::BUTTON_ThumbRest)) {
+                if (viewportTime - vrScopeTime < 0.4) {
+                    vrToggleScope(player);
+                    vrScopeTime = -1;
+                } else {
+                    vrScopeTime = viewportTime;
+                }
+            }
             if (vrPressed(0, vr::BUTTON_Menu)) {
                 vrTapKey(dx::IK_Escape);
             } else if (vrPressed(0, vr::BUTTON_Lower)) {
@@ -2258,6 +2362,7 @@ namespace {
                 return;
             }
             const bool playing = vrPlaying(player);
+            vrLean(player, delta, playing);
             if (playing && vrCrouch) {
                 dx::pawn::bDuck(player) = 1;
                 vrDuckSet = true;
@@ -2287,6 +2392,9 @@ namespace {
 
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
+        // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
+        // "vrlook UNATCOTroop" points the right hand at the nearest such character.
+        // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
         // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
         bool vrTestCommand(const std::string& verb, const std::string& rest)
         {
@@ -2307,13 +2415,72 @@ namespace {
                 }
                 return nearest != nullptr;
             }
+            if (verb == "vrgive") {
+                dx::UObject* player = vrPlayer();
+                dx::UClass* wanted = dx::objects::findClass("DeusEx." + rest);
+                dx::UObject* item = player && wanted ? world->spawn(wanted, player, {}, dx::actor::Location(player), {}, nullptr, true) : nullptr;
+                if (item) {
+                    dx::vm::Call(item, dx::Name("GiveTo")).obj(player).run();
+                    dx::vm::Call(player, dx::Name("PutInHand")).obj(item).run();
+                }
+                return item != nullptr;
+            }
+            if (verb == "vrheld") {
+                dx::UObject* player = vrPlayer();
+                if (player) {
+                    const dx::Vector side = dx::rotationAxes({ 0, vrViewYaw(player), 0 }).yAxis;
+                    const dx::Vector& stand = dx::actor::Location(player);
+                    SDL_Log("DeusExXR_VR: spread %.3f, marks seen %d, colour %.1f %.1f %.1f", static_cast<double>(vrSpread(player)), vrMarkSeen ? 1 : 0,
+                        static_cast<double>(vrMarkColour.r), static_cast<double>(vrMarkColour.g), static_cast<double>(vrMarkColour.b));
+                    SDL_Log("DeusExXR_VR: lean %.1f, character at %.1f sideways and %.1f high, view at %.1f sideways and %.1f high",
+                        static_cast<double>(dx::deusexplayer::curLeanDist(player)), static_cast<double>(stand.dot(side)), static_cast<double>(stand.z),
+                        static_cast<double>(vrHeadCamera.location.dot(side)), static_cast<double>(vrHeadCamera.location.z));
+                }
+                dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
+                const uint32_t* scope = vrField<uint32_t>(item, "bHasScope");
+                const uint32_t* zoomed = vrField<uint32_t>(item, "bZoomed");
+                if (item) {
+                    SDL_Log("DeusExXR_VR: holding %s in state %s, scope %d, zoomed %d, view %.1f", item->cls->name.str().c_str(), dx::vm::stateName(item).c_str(),
+                        scope && *scope, zoomed && *zoomed, static_cast<double>(dx::pawn::FovAngle(player)));
+                }
+                return item != nullptr;
+            }
             if (verb == "vrhead") {
                 vrTestTurn = std::strtof(rest.c_str(), nullptr) * dx::Pi / 180.0f;
+                return true;
+            }
+            if (verb == "vrlook") {
+                dx::UObject* player = vrPlayer();
+                dx::UObject* nearest = nullptr;
+                for (dx::UObject* actor : world->actors) {
+                    if (player && actor && !actor->destroyed && actor->data && dx::isPawn(actor) && actor->cls->name == dx::Name(rest)
+                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
+                        nearest = actor;
+                    }
+                }
+                if (nearest) {
+                    const dx::Vector way = dx::actor::Location(nearest) + dx::Vector { 0, 0, 20 } - vrBodyLocation(player);
+                    vrTest[1].used = true;
+                    vrTest[1].placed = true;
+                    vrTest[1].since = viewportTime;
+                    vrTest[1].position = {};
+                    vrTest[1].yaw = std::atan2(way.y, way.x) - dx::unrToRad(vrViewYaw(player));
+                    vrTest[1].pitch = std::atan2(way.z, way.size2D());
+                    SDL_Log("DeusExXR_VR: looking at %s, %.0f m away", rest.c_str(), static_cast<double>(way.size2D() / VrMetre));
+                }
+                return nearest != nullptr;
+            }
+            if (verb == "vrlean") {
+                float tilt = 0;
+                std::sscanf(rest.c_str(), "%f %f", &vrTestSide, &tilt);
+                vrTestTilt = tilt * dx::Pi / 180.0f;
                 return true;
             }
             if (verb == "vrtest") {
                 vrTest = {};
                 vrTestTurn = 0;
+                vrTestSide = 0;
+                vrTestTilt = 0;
                 return true;
             }
             unsigned hand = 0;
@@ -3002,6 +3169,17 @@ namespace {
             dx::actor::Rotation(actor) = rotation;
         }
 
+        // Zero is a perfect aim. It shrinks while standing still.
+        float vrSpread(dx::UObject* player) const
+        {
+            dx::UObject* held = dx::deusexplayer::inHand(player);
+            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+            if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)) {
+                return std::clamp(dx::deusexweapon::currentAccuracy(held), 0.0f, 1.0f);
+            }
+            return 0;
+        }
+
         // Where a shot would land, drawn into each eye so that it sits at the target's distance.
         void drawVrCrosshair(dx::UObject* player, const dx::EyeView& eye)
         {
@@ -3015,23 +3193,74 @@ namespace {
             const float x = std::round((place.y / place.x - eye.tanLeft) * scale);
             const float y = std::round((eye.tanUp - place.z / place.x) * height / (eye.tanUp - eye.tanDown));
             // The gap shows the current accuracy, like the brackets of the flat game.
-            float gap = 0.008f;
-            dx::UObject* held = dx::deusexplayer::inHand(player);
-            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)) {
-                gap += std::clamp(dx::deusexweapon::currentAccuracy(held), 0.0f, 1.0f) * 0.12f;
-            }
-            const float inner = std::round(gap * scale);
-            const float length = std::round(0.014f * scale);
+            const float gap = 0.008f + vrSpread(player) * 0.12f;
+            drawVrMark(x, y, std::round(gap * scale), std::round(0.014f * scale));
+        }
+
+        // The one crosshair, in the colour that the game gives to friends and enemies.
+        void drawVrMark(float x, float y, float inner, float length)
+        {
             dx::Canvas2D& target = renderer->canvas();
             auto bar = [&](float left, float top, float w, float h) {
                 target.drawRect(left - 1, top - 1, w + 2, h + 2, { 0, 0, 0, 0.6f }, dx::BlendStyle::Normal);
-                target.drawRect(left, top, w, h, { 1, 1, 1, 0.9f }, dx::BlendStyle::Normal);
+                target.drawRect(left, top, w, h, vrMarkColour, dx::BlendStyle::Normal);
             };
             bar(x - inner - length, y - 1, length, 3);
             bar(x + inner, y - 1, length, 3);
             bar(x - 1, y - inner - length, 3, length);
             bar(x - 1, y + inner, 3, length);
+        }
+
+        // Where the weapon points, magnified as much as the game's scope would.
+        void drawVrScope(dx::UObject* player, dx::UObject* view, dx::UObject* viewActor)
+        {
+            if (!vrSession->beginScope()) {
+                return;
+            }
+            constexpr int size = vr::Session::ScopeSize;
+            renderer->beginSecondEye(size, size);
+            const float edge = vr::Session::ScopeTangent / vr::scopeZoom(dx::pawn::FovAngle(player));
+            dx::EyeView eye;
+            // Shots leave from here, so the middle of the picture is the point of aim.
+            eye.location = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::BaseEyeHeight(player) };
+            eye.headLocation = eye.location;
+            eye.axes = dx::rotationAxes({ dx::pawn::ViewRotation(player).pitch, dx::pawn::ViewRotation(player).yaw, 0 });
+            eye.tanLeft = -edge;
+            eye.tanRight = edge;
+            eye.tanUp = edge;
+            eye.tanDown = -edge;
+            renderer->drawEye(world->level, world->actors, eye, viewActor);
+            const uint32_t* binoculars = vrField<uint32_t>(view, "bBinocs");
+            const dx::Color* lines = vrField<dx::Color>(view, "colLines");
+            dx::LinearColor colour { 1, 1, 1, 1 };
+            if (lines) {
+                colour = { static_cast<float>(lines->r) / 255.0f, static_cast<float>(lines->g) / 255.0f, static_cast<float>(lines->b) / 255.0f, 1 };
+            }
+            auto marks = [&](const char* name, float x, float y, float width) {
+                auto* texture = dx::cast<dx::UTexture>(dx::objects::loadObject(std::string("DeusExUI.UserInterface.") + name, dx::objects::findClass("Engine.Texture")));
+                if (texture) {
+                    renderer->canvas().drawTile(texture, x, y, width, width, 0, 0, 256, 256, colour, dx::BlendStyle::Masked, true);
+                }
+            };
+            constexpr auto whole = static_cast<float>(size);
+            if (binoculars && *binoculars) {
+                marks("HUDBinocularCrosshair_1", 0, whole / 4, whole / 2);
+                marks("HUDBinocularCrosshair_2", whole / 2, whole / 4, whole / 2);
+            } else {
+                marks("HUDScopeCrosshair", 0, 0, whole);
+                // The scope has marks of its own. The game's coloured ones join them over a target.
+                if (vrMarkSeen) {
+                    // As in the flat game: nine units long, and closer together the better the aim.
+                    constexpr float unit = 2.4f;
+                    const float spread = vrSpread(player);
+                    const float inner = spread > 0 ? std::fmax(spread * 80.0f, 13.0f) - 9.0f : 0.0f;
+                    drawVrMark(whole / 2, whole / 2, std::round(inner * unit), std::round(9 * unit));
+                }
+            }
+            renderer->endFrame();
+            vrSession->roundScope();
+            saveVrShot(".scope.bmp");
+            vrSession->endScope();
         }
 
         // Everything flat, drawn once per frame.
@@ -3094,7 +3323,7 @@ namespace {
         dx::Vector vrBodyLocation(dx::UObject* player) const
         {
             if (player && !player->destroyed && !dx::pawn::bBehindView(player) && !dx::playerpawn::ViewTarget(player)) {
-                return dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
+                return dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) + vrLeanRise } - vrLeanShift * vrLeanShare;
             }
             return viewLocation;
         }
@@ -3208,6 +3437,12 @@ namespace {
             frameHeight = vr::Session::SheetHeight;
             dx::extension::setViewportSize(static_cast<float>(frameWidth), static_cast<float>(frameHeight));
             dx::extension::setAimMarksHidden(true);
+            dx::Color mark;
+            vrMarkSeen = dx::extension::takeAimMarkColor(mark);
+            vrMarkColour = { 1, 1, 1, 0.9f };
+            if (vrMarkSeen) {
+                vrMarkColour = { static_cast<float>(mark.r) / 255.0f, static_cast<float>(mark.g) / 255.0f, static_cast<float>(mark.b) / 255.0f, 0.9f };
+            }
             dx::extension::setBackdropHidden(true);
             dx::extension::setDialogueOnTop(true);
             if (world) {
@@ -3234,11 +3469,15 @@ namespace {
                 if (hasView) {
                     vrFollowShot(hero);
                 }
+                if (hero) {
+                    vrTrackLean(hero);
+                }
                 const int32_t yaw = vrViewYaw(hero);
                 const dx::Vector body = vrBodyLocation(player) - dx::rotationVector({ 0, yaw, 0 }) * vrShot.moved;
                 const vr::Anchor& anchor = vrShot.active ? vrShot.anchor : vrAnchor;
                 vrHeadCamera = vr::composeEye(body, yaw, anchor, vrHead);
                 const bool aiming = hasView && vrPlaying(hero);
+                dx::UObject* scope = aiming ? vrScopeView(hero) : nullptr;
                 if (aiming) {
                     const dx::Vector start = dx::actor::Location(hero) + dx::Vector { 0, 0, dx::pawn::EyeHeight(hero) };
                     vrTarget = start + dx::rotationVector(dx::pawn::ViewRotation(hero)) * 8192.0f;
@@ -3284,7 +3523,7 @@ namespace {
                                 vrEye = nullptr;
                                 hooks.target = &renderer->canvas();
                             }
-                            if (aiming && dx::deusexplayer::bCrosshairVisible(hero)) {
+                            if (aiming && !scope && dx::deusexplayer::bCrosshairVisible(hero)) {
                                 drawVrCrosshair(hero, eye);
                             }
                             if (player && player->hasClassBit(dx::CLS_PlayerPawn)) {
@@ -3298,6 +3537,9 @@ namespace {
                 }
                 for (dx::UObject* actor : vrShotHidden) {
                     dx::actor::bHidden(actor) = 0;
+                }
+                if (scope) {
+                    drawVrScope(hero, scope, viewActor);
                 }
                 const float hudStart = dx::profNowMs();
                 drawVrSheet(player, canvasActor);
@@ -4323,6 +4565,8 @@ namespace {
         };
         std::array<VrTestHand, 2> vrTest {};
         float vrTestTurn = 0;
+        float vrTestSide = 0;
+        float vrTestTilt = 0;
         std::array<vr::HandState, 2> vrHands {};
         std::array<uint32_t, 2> vrHeld {};
         std::array<uint32_t, 2> vrWasHeld {};
@@ -4344,6 +4588,18 @@ namespace {
         float vrScrollWait = 0;
         float vrAmmoTime = 0;
         double vrRestTime = -1;
+        double vrScopeTime = -1;
+        dx::LinearColor vrMarkColour { 1, 1, 1, 0.9f };
+        bool vrMarkSeen = false;
+        // Where the neck was before leaning, which way the character leans, and how far that moved it.
+        dx::Vector vrLeanRest;
+        dx::Vector vrLeanSide;
+        dx::Vector vrLeanShift;
+        float vrLeanLast = 0;
+        float vrLeanShare = 0;
+        float vrLeanEyes = 0;
+        float vrLeanRise = 0;
+        bool vrLeanStart = true;
         bool vrAmmoPending = false;
         bool vrStartFacing = true;
         bool vrAimed = false;

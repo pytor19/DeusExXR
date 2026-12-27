@@ -93,6 +93,16 @@ namespace vr {
         // Shows part of the sheet this frame. Ignored unless the sheet was drawn.
         void showPanel(const Panel& panel);
 
+        // The magnified view of a scope or binoculars. It is shown as a round picture straight ahead,
+        // behind the panels, in every frame that draws it.
+        static constexpr int ScopeSize = 1024;
+        // Half of its width as a tangent: about 35 degrees across.
+        static constexpr float ScopeTangent = 0.32f;
+        bool beginScope();
+        // Cuts the finished picture to a round glass with a dark rim.
+        void roundScope();
+        void endScope();
+
         // An off-screen picture, for savegame images. endPicture() restores the previous target.
         bool beginPicture(int width, int height);
         void endPicture();

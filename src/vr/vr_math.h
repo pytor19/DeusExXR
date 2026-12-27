@@ -127,6 +127,52 @@ namespace vr {
         return { x * scale, y * scale };
     }
 
+    // Magnification relative to the game's normal 75 degree view.
+    inline float scopeZoom(float fov)
+    {
+        constexpr float half = dx::Pi / 360.0f;
+        if (!std::isfinite(fov) || fov < 1.0f || fov >= 75.0f) {
+            return 1.0f;
+        }
+        return std::tan(75.0f * half) / std::tan(fov * half);
+    }
+
+    // Steadies a magnified aim: small hand tremor is damped, larger movement follows quickly.
+    // Angles are game units. The result is the change to apply this frame.
+    inline int32_t steadyAim(int32_t current, int32_t target, float delta)
+    {
+        const auto difference = static_cast<float>(static_cast<int16_t>(target - current));
+        const float degrees = std::fabs(difference) * 360.0f / 65536.0f;
+        const float follow = 1.0f - std::exp(-std::fmax(0.0f, std::fmin(delta, 0.05f)) * (1.0f + degrees * 2.0f) / 0.12f);
+        return static_cast<int32_t>(std::lround(difference * follow));
+    }
+
+    // How far the head is tilted to the right, in degrees, wherever it is looking.
+    inline float headTilt(const EyePose& head)
+    {
+        return std::atan2(-head.right.y, head.up.y) * 180.0f / dx::Pi;
+    }
+
+    // The eyes move sideways when the head only turns. The neck does not.
+    inline dx::Vector neckOf(const EyePose& head)
+    {
+        return head.position + head.back * 0.09f - head.up * 0.08f;
+    }
+
+    constexpr float LeanLimit = 12.0f;
+
+    // How far the character should lean to the right, in game units, for a head that has moved
+    // sideways by that many units and is tilted by that many degrees. The stronger one counts.
+    inline float leanTarget(float sideways, float tilt)
+    {
+        constexpr float sidewaysStart = 0.05f * UnitsPerMetre;
+        constexpr float tiltStart = 8.0f;
+        const float moved = std::fabs(sideways) > sidewaysStart ? sideways : 0.0f;
+        const float tilted = std::fabs(tilt) > tiltStart ? (tilt - std::copysign(tiltStart, tilt)) * 0.75f : 0.0f;
+        const float lean = std::fabs(moved) >= std::fabs(tilted) ? moved : tilted;
+        return std::fmax(-LeanLimit, std::fmin(LeanLimit, lean));
+    }
+
     // Yaw change in game units (65536 per turn). The squared response keeps small pushes precise.
     inline float smoothTurn(float axis, float delta, float degreesPerSecond, float deadzone = 0.25f)
     {

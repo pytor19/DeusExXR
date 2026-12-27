@@ -28,8 +28,8 @@
 namespace vr {
     namespace {
         constexpr int MaxEyeSamples = 4;
-        // OpenXR promises at least 16 layers, and the world takes one of them.
-        constexpr size_t MaxPanels = 15;
+        // OpenXR promises at least 16 layers. The world and the scope each take one of them.
+        constexpr size_t MaxPanels = 14;
 
         template <typename T>
         T make(XrStructureType type)
@@ -137,6 +137,11 @@ namespace vr {
         Eye sheet;
         GLuint sheetDepth = 0;
         bool sheetReady = false;
+        Eye scope;
+        GLuint scopeDepth = 0;
+        bool scopeReady = false;
+        GLuint maskProgram = 0;
+        GLuint maskArray = 0;
         std::vector<Panel> panels;
         XrSpace headSpace = XR_NULL_HANDLE;
         GLuint pictureFramebuffer = 0;
@@ -186,6 +191,8 @@ namespace vr {
         bool acquire(Eye& target);
         bool release(Eye& target);
         void destroyImages(Eye& target);
+        void createMask();
+        void drawMask();
         void destroy();
     };
 
@@ -402,6 +409,18 @@ namespace vr {
         if (!createImages(sheet, SheetWidth, SheetHeight, sheetDepth, 1)) {
             return false;
         }
+        const int smoothing = storageMultisample ? MaxEyeSamples : 1;
+        glGenRenderbuffers(1, &scopeDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, scopeDepth);
+        if (smoothing > 1) {
+            storageMultisample(GL_RENDERBUFFER, smoothing, GL_DEPTH24_STENCIL8, ScopeSize, ScopeSize);
+        } else {
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, ScopeSize, ScopeSize);
+        }
+        if (!createImages(scope, ScopeSize, ScopeSize, scopeDepth, smoothing)) {
+            return false;
+        }
+        createMask();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         SDL_Log("DeusExXR_VR: ready, srgbControl=%d", srgbControl ? 1 : 0);
         return true;
@@ -547,12 +566,97 @@ namespace vr {
         target = {};
     }
 
+    void Session::Impl::createMask()
+    {
+        const char* corners = R"(#version 300 es
+out vec2 place;
+void main()
+{
+    place = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+    gl_Position = vec4(place, 0.0, 1.0);
+})";
+        // Multiplies the colour already there, and replaces its opacity: a dark rim around the glass,
+        // and nothing outside it.
+        const char* round = R"(#version 300 es
+precision highp float;
+in vec2 place;
+out vec4 value;
+void main()
+{
+    float radius = length(place);
+    float glass = 1.0 - smoothstep(0.925, 0.94, radius);
+    value = vec4(vec3(glass), 1.0 - smoothstep(0.985, 0.998, radius));
+})";
+        maskProgram = glCreateProgram();
+        for (const auto& [kind, text] : { std::pair { GL_VERTEX_SHADER, corners }, std::pair { GL_FRAGMENT_SHADER, round } }) {
+            const GLuint shader = glCreateShader(static_cast<GLenum>(kind));
+            glShaderSource(shader, 1, &text, nullptr);
+            glCompileShader(shader);
+            glAttachShader(maskProgram, shader);
+            glDeleteShader(shader);
+        }
+        glLinkProgram(maskProgram);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(maskProgram, GL_LINK_STATUS, &linked);
+        if (!linked) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: the scope mask does not compile");
+        }
+        glGenVertexArrays(1, &maskArray);
+    }
+
+    // The renderer keeps track of its own GL state, so everything changed here is put back.
+    void Session::Impl::drawMask()
+    {
+        GLint program = 0;
+        GLint array = 0;
+        GLint source = 0;
+        GLint target = 0;
+        GLint sourceAlpha = 0;
+        GLint targetAlpha = 0;
+        GLboolean depthWrite = GL_TRUE;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &array);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &source);
+        glGetIntegerv(GL_BLEND_DST_RGB, &target);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &sourceAlpha);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &targetAlpha);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+        std::array<std::pair<GLenum, GLboolean>, 5> switches { { { GL_BLEND, GL_TRUE }, { GL_DEPTH_TEST, GL_TRUE }, { GL_CULL_FACE, GL_TRUE }, { GL_SCISSOR_TEST, GL_TRUE }, { GL_STENCIL_TEST, GL_TRUE } } };
+        for (auto& [name, on] : switches) {
+            on = glIsEnabled(name);
+            glDisable(name);
+        }
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ZERO, GL_SRC_COLOR, GL_ONE, GL_ZERO);
+        glDepthMask(GL_FALSE);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glViewport(0, 0, ScopeSize, ScopeSize);
+        glUseProgram(maskProgram);
+        glBindVertexArray(maskArray);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(static_cast<GLuint>(array));
+        glUseProgram(static_cast<GLuint>(program));
+        glDepthMask(depthWrite);
+        glBlendFuncSeparate(static_cast<GLenum>(source), static_cast<GLenum>(target), static_cast<GLenum>(sourceAlpha), static_cast<GLenum>(targetAlpha));
+        for (const auto& [name, on] : switches) {
+            if (on) {
+                glEnable(name);
+            } else {
+                glDisable(name);
+            }
+        }
+    }
+
     void Session::Impl::destroy()
     {
         for (Eye& eye : eyes) {
             destroyImages(eye);
         }
         destroyImages(sheet);
+        destroyImages(scope);
+        glDeleteRenderbuffers(1, &scopeDepth);
+        glDeleteProgram(maskProgram);
+        glDeleteVertexArrays(1, &maskArray);
         glDeleteRenderbuffers(1, &depth);
         glDeleteRenderbuffers(1, &sheetDepth);
         glDeleteRenderbuffers(1, &pictureDepth);
@@ -660,6 +764,7 @@ namespace vr {
         Impl& s = *impl;
         s.layerReady = false;
         s.sheetReady = false;
+        s.scopeReady = false;
         s.panels.clear();
         s.frame = make<XrFrameState>(XR_TYPE_FRAME_STATE);
         if (!check(xrWaitFrame(s.session, nullptr, &s.frame), "xrWaitFrame") || !check(xrBeginFrame(s.session, nullptr), "xrBeginFrame")) {
@@ -801,6 +906,25 @@ namespace vr {
         impl->sheetReady = impl->release(impl->sheet);
     }
 
+    bool Session::beginScope()
+    {
+        if (!impl->framePending || !impl->acquire(impl->scope)) {
+            impl->release(impl->scope);
+            return false;
+        }
+        return true;
+    }
+
+    void Session::roundScope()
+    {
+        impl->drawMask();
+    }
+
+    void Session::endScope()
+    {
+        impl->scopeReady = impl->release(impl->scope);
+    }
+
     void Session::showPanel(const Panel& panel)
     {
         if (impl->panels.size() < MaxPanels && panel.sheetWidth > 0 && panel.sheetHeight > 0) {
@@ -860,7 +984,21 @@ namespace vr {
             layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer));
         }
         std::vector<XrCompositionLayerQuad> quads;
-        quads.reserve(s.panels.size());
+        quads.reserve(s.panels.size() + 1);
+        if (s.scopeReady) {
+            constexpr float distance = 2.0f;
+            auto quad = make<XrCompositionLayerQuad>(XR_TYPE_COMPOSITION_LAYER_QUAD);
+            quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+            quad.space = s.headSpace;
+            quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+            quad.subImage.swapchain = s.scope.swapchain;
+            quad.subImage.imageRect.extent = { ScopeSize, ScopeSize };
+            quad.pose.orientation = { 0, 0, 0, 1 };
+            quad.pose.position = { 0, 0, -distance };
+            quad.size = { 2 * ScopeTangent * distance, 2 * ScopeTangent * distance };
+            quads.push_back(quad);
+            layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads.back()));
+        }
         for (const Panel& panel : s.panels) {
             if (!s.sheetReady) {
                 break;

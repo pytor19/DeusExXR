@@ -59,6 +59,8 @@ namespace dx::extension {
         bool dialogueOnTop = false;
         bool choosingAnswer = false;
         bool hidingCentreMarks = false;
+        bool aimMarkSeen = false;
+        Color aimMarkColor {};
         double time = 0;
         ViewportDrawer viewportDrawer;
         ActorDrawer actorDrawer;

@@ -515,7 +515,7 @@ namespace dx::extension {
     {
         Canvas2D* canvas = state().canvas;
         UTexture* tex = cast<UTexture>(texture);
-        if (!canvas || !tex || destWidth <= 0 || destHeight <= 0 || !gc::bDrawEnabled(this) || centreMark(destX, destY, destWidth, destHeight)) {
+        if (!canvas || !tex || destWidth <= 0 || destHeight <= 0 || !gc::bDrawEnabled(this)) {
             return;
         }
         objects::ensureLoaded(tex);
@@ -563,7 +563,7 @@ namespace dx::extension {
     void UGC::drawRect(float destX, float destY, float destWidth, float destHeight, const Color& color, BlendStyle style)
     {
         Canvas2D* canvas = state().canvas;
-        if (!canvas || !gc::bDrawEnabled(this) || centreMark(destX, destY, destWidth, destHeight)) {
+        if (!canvas || !gc::bDrawEnabled(this)) {
             return;
         }
         float left = std::max(destX, clipLeft);
@@ -708,6 +708,14 @@ namespace dx::extension {
         BlendStyle style = tileStyle();
         float x = offsetX + destX;
         float y = offsetY + destY;
+        if (centreMark(x, y, destWidth, destHeight)) {
+            // The black ones are shadows.
+            if (color.r || color.g || color.b) {
+                state().aimMarkColor = color;
+                state().aimMarkSeen = true;
+            }
+            return;
+        }
         if (!texture) {
             drawRect(x, y, destWidth, thickness, color, style);
             drawRect(x, y + destHeight - thickness, destWidth, thickness, color, style);
