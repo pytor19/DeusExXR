@@ -1630,29 +1630,35 @@ namespace {
                     }
                 },
                 [this](bool softDrop) {
-                    if (!world || !world->player()) {
-                        return;
-                    }
-                    dx::UObject* player = world->player();
-                    dx::UObject* carried = (dx::offsets_pawn.carriedDecoration != 0)
-                        ? dx::pawn::carriedDecoration(player)
-                        : nullptr;
-                    if (carried && !carried->destroyed) {
-                        dx::console::execute(player, "DropItem");
-                        if (softDrop && !carried->destroyed && dx::offsets_actor.Velocity != 0) {
-                            dx::UObject* stillCarried = dx::pawn::carriedDecoration(player);
-                            if (!stillCarried) {
-                                dx::actor::Velocity(carried) = dx::Vector { 0.0f, 0.0f, 0.0f };
-                            }
-                        }
-                        return;
-                    }
-                    dx::console::execute(player, softDrop ? "DropItem None True" : "DropItem");
+                    dropHeld(softDrop);
                 },
                 [this]() {
                     rumble.playTouchButton();
                 },
             };
+        }
+
+        // Throws the held item or carried object, or lets it fall.
+        void dropHeld(bool softDrop)
+        {
+            if (!world || !world->player()) {
+                return;
+            }
+            dx::UObject* player = world->player();
+            dx::UObject* carried = (dx::offsets_pawn.carriedDecoration != 0)
+                ? dx::pawn::carriedDecoration(player)
+                : nullptr;
+            if (carried && !carried->destroyed) {
+                dx::console::execute(player, "DropItem");
+                if (softDrop && !carried->destroyed && dx::offsets_actor.Velocity != 0) {
+                    dx::UObject* stillCarried = dx::pawn::carriedDecoration(player);
+                    if (!stillCarried) {
+                        dx::actor::Velocity(carried) = dx::Vector { 0.0f, 0.0f, 0.0f };
+                    }
+                }
+                return;
+            }
+            dx::console::execute(player, softDrop ? "DropItem None True" : "DropItem");
         }
 
         void applyTouchOptions()
@@ -1907,6 +1913,42 @@ namespace {
             return open && *open && vrPlaying(player) ? *view : nullptr;
         }
 
+        // Right stick up throws what is held, down lets it fall. It takes a short, nearly straight push, and the
+        // stick has to come back to the middle before the next one, also after it was used on a wheel.
+        void vrDropOrThrow(dx::UObject* player, int push, float delta)
+        {
+            const vr::HandState& right = vrHands[1];
+            if (vrWheelHand >= 0) {
+                vrPushDone = true;
+            } else if (std::hypot(right.stickX, right.stickY) < 0.3f) {
+                vrPushDone = false;
+            }
+            if (push == 0 || push != vrPushWay) {
+                vrPushWay = push;
+                vrPushTime = 0;
+            }
+            if (push == 0 || vrPushDone) {
+                return;
+            }
+            vrPushTime += delta;
+            if (vrPushTime < 0.2f) {
+                return;
+            }
+            vrPushDone = true;
+            dx::UObject* object = dx::pawn::carriedDecoration(player);
+            if (!object) {
+                object = dx::deusexplayer::inHand(player);
+            }
+            if (!object || object->destroyed || !object->cls) {
+                return;
+            }
+            const std::string name = object->cls->name.str();
+            dropHeld(push < 0);
+            const bool gone = dx::pawn::carriedDecoration(player) != object && dx::deusexplayer::inHand(player) != object;
+            SDL_Log("DeusExXR_VR: %s %s, let go %d, speed %.0f", push < 0 ? "drop" : "throw", name.c_str(), gone ? 1 : 0,
+                object->destroyed ? 0.0 : static_cast<double>(std::sqrt(dx::actor::Velocity(object).sizeSquared())));
+        }
+
         void vrToggleScope(dx::UObject* player)
         {
             dx::UObject* held = dx::deusexplayer::inHand(player);
@@ -2110,6 +2152,7 @@ namespace {
         {
             vrGripHold = {};
             vrAmmoPending = false;
+            vrPushDone = true;
             if (vrWheelHand >= 0) {
                 vrWheelHand = -1;
                 if (dx::UObject* radial = vrRadial()) {
@@ -2298,7 +2341,8 @@ namespace {
             const vr::HandState& right = vrHands[1];
             vrMove = vr::shapeMoveStick(left.stickX, left.stickY);
             // The view and the hands turn together with the body.
-            if (vrWheelHand < 0) {
+            const int push = vr::verticalPush(right.stickX, right.stickY);
+            if (vrWheelHand < 0 && push == 0) {
                 vrBodyYaw += vr::smoothTurn(right.stickX, delta, VrTurnSpeed);
             }
             vrAim(player);
@@ -2310,6 +2354,7 @@ namespace {
             if (vrPressed(1, vr::BUTTON_Upper)) {
                 vrCommand("Jump");
             }
+            vrDropOrThrow(player, push, delta);
             // Stick click: a tap changes ammunition, holding it switches the laser sight.
             if (vrPressed(1, vr::BUTTON_Stick)) {
                 vrAmmoTime = 0;
@@ -2393,6 +2438,7 @@ namespace {
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
         // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
+        // "vrcarry" picks up the nearest object that can be carried, with empty hands.
         // "vrlook UNATCOTroop" points the right hand at the nearest such character.
         // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
         // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
@@ -2448,6 +2494,29 @@ namespace {
             if (verb == "vrhead") {
                 vrTestTurn = std::strtof(rest.c_str(), nullptr) * dx::Pi / 180.0f;
                 return true;
+            }
+            if (verb == "vrcarry") {
+                dx::UObject* player = vrPlayer();
+                dx::UClass* kind = dx::objects::findClass("DeusEx.DeusExDecoration");
+                dx::UObject* nearest = nullptr;
+                for (dx::UObject* actor : world->actors) {
+                    if (!player || !kind || !actor || actor->destroyed || !actor->data || !actor->cls->isChildOf(kind) || dx::actor::Mass(actor) > 40.0f) {
+                        continue;
+                    }
+                    const uint32_t* pushable = vrField<uint32_t>(actor, "bPushable");
+                    if (pushable && *pushable
+                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
+                        nearest = actor;
+                    }
+                }
+                dx::UObject** target = vrField<dx::UObject*>(player, "FrobTarget");
+                if (nearest && target) {
+                    *target = nearest;
+                    dx::vm::Call(player, dx::Name("GrabDecoration")).run();
+                    *target = nullptr;
+                    SDL_Log("DeusExXR_VR: carrying %s: %d", nearest->cls->name.str().c_str(), dx::pawn::carriedDecoration(player) == nearest ? 1 : 0);
+                }
+                return nearest != nullptr;
             }
             if (verb == "vrlook") {
                 dx::UObject* player = vrPlayer();
@@ -4634,6 +4703,9 @@ namespace {
         float vrAmmoTime = 0;
         double vrRestTime = -1;
         double vrScopeTime = -1;
+        int vrPushWay = 0;
+        float vrPushTime = 0;
+        bool vrPushDone = true;
         // In a headset the crosshair looks larger than on a monitor, so it is drawn smaller.
         static constexpr float VrMarkSize = 0.7f;
         dx::LinearColor vrMarkColour { 1, 1, 1, 0.9f };

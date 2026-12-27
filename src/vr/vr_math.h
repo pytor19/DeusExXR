@@ -173,6 +173,15 @@ namespace vr {
         return std::fmax(-LeanLimit, std::fmin(LeanLimit, lean));
     }
 
+    // 1 for a stick pushed nearly straight up, -1 for down, otherwise 0. Turning does not count.
+    inline int verticalPush(float x, float y)
+    {
+        if (std::fabs(y) < 0.8f || std::fabs(x) > std::fabs(y) * 0.45f) {
+            return 0;
+        }
+        return y > 0 ? 1 : -1;
+    }
+
     // Yaw change in game units (65536 per turn). The squared response keeps small pushes precise.
     inline float smoothTurn(float axis, float delta, float degreesPerSecond, float deadzone = 0.25f)
     {
