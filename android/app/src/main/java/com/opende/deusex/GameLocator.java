@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -25,6 +26,7 @@ final class GameLocator {
     private static final String TAG = "OpenDE";
     private static final String PREFS_NAME = "opende_prefs";
     private static final String KEY_GAME_ROOT = "game_root";
+    private static final String KEY_ASKED_STORAGE = "asked_storage";
     private static final String CACHE_FILE = "opende_game_root.txt";
     private static final int MAX_SCAN_DEPTH = 5;
 
@@ -125,6 +127,45 @@ final class GameLocator {
             }
         }
         return null;
+    }
+
+    /** The folder that game files are copied into over USB. */
+    static File sharedGameDir() {
+        return new File(Environment.getExternalStorageDirectory(), "OpenDE");
+    }
+
+    /** Creates the shared folder, so there is a place to copy the game files after the first run. */
+    static void createSharedGameDir(Context context) {
+        File dir = sharedGameDir();
+        if (dir.isDirectory()) {
+            return;
+        }
+        if (!dir.mkdirs()) {
+            Log.w(TAG, "Failed to create " + dir.getAbsolutePath());
+            return;
+        }
+        Log.i(TAG, "Created " + dir.getAbsolutePath());
+        // A connected computer lists only what the media scanner has seen.
+        MediaScannerConnection.scanFile(context.getApplicationContext(), new String[] { dir.getAbsolutePath() }, null, null);
+    }
+
+    /** True once every game folder is there, so that a copy still in progress is not taken for the game. */
+    static boolean isCompleteGameRoot(File dir) {
+        return isValidGameRoot(dir)
+            && findSubdir(dir, "Maps") != null
+            && findSubdir(dir, "Textures") != null
+            && findSubdir(dir, "Sounds") != null
+            && findSubdir(dir, "Music") != null;
+    }
+
+    /** True the first time only, so that declining is respected. The launcher keeps its own button. */
+    static boolean shouldAskForStorage(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_ASKED_STORAGE, false)) {
+            return false;
+        }
+        prefs.edit().putBoolean(KEY_ASKED_STORAGE, true).apply();
+        return true;
     }
 
     static File findPrivateGameRoot(Context context) {

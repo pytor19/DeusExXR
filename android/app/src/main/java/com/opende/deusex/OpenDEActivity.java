@@ -1,6 +1,7 @@
 package com.opende.deusex;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -163,8 +164,8 @@ public class OpenDEActivity extends SDLActivity {
         return activity != null && isHeadset(activity);
     }
 
-    private static boolean isHeadset(Activity activity) {
-        PackageManager packages = activity.getPackageManager();
+    static boolean isHeadset(Context context) {
+        PackageManager packages = context.getPackageManager();
         // Quest reports its own feature rather than Android's.
         return packages.hasSystemFeature(PackageManager.FEATURE_VR_HEADTRACKING)
             || packages.hasSystemFeature("oculus.hardware.standalone_vr");
