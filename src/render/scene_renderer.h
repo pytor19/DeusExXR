@@ -9,6 +9,7 @@
 #include "render/span_buffer.h"
 #include "render/view_modes.h"
 
+#include <algorithm>
 #include <array>
 #include <condition_variable>
 #include <cstdint>
@@ -155,6 +156,8 @@ namespace dx {
         void setMoverMirrorSpans(bool enabled) { moverMirrorSpans = enabled; }
         void setParallelGather(bool enabled) { parallelGather = enabled; }
         void setFastCull(bool enabled) { fastCull = enabled; }
+        void setEyeSpanLimit(int32_t limit) { eyeSpanLimit = std::max(limit, 64); }
+        void setEyeMeshDetail(float detail) { eyeMeshDetail = std::max(detail, 0.1f); }
         void setFastPrewarm(bool enabled) { fastPrewarm = enabled; }
         void setFastTick(bool enabled) { fastTick = enabled; }
         void setParallelSkyActors(bool enabled) { parallelSkyActors = enabled; }
@@ -566,6 +569,7 @@ namespace dx {
         bool sphereOutsideView(const View& view, const Vector& location, float radius) const;
         bool sphereReachesLeaf(const Vector& center, float radius, int32_t leaf) const;
         float actorRadius(UObject* actor) const;
+        float meshDetail() const;
         Vector actorLight(UObject* actor, const Vector& point, const Vector& normal, const Vector& ambient, float scaleGlow, bool unlit, const Vector* eye);
         void collectLights(const std::vector<UObject*>& actors, SkyActorSelection* sky = nullptr);
         void collectDynamicLights(const Vector& viewLocation);
@@ -765,6 +769,10 @@ namespace dx {
         float viewAspect = 1;
         const EyeView* eyeView = nullptr;
         bool secondEye = false;
+        // Longest side of an eye's visibility grid. Gaps narrower than a cell hide what is behind them.
+        int32_t eyeSpanLimit = 640;
+        // Extra model detail in VR, where objects changing shape in the distance stand out.
+        float eyeMeshDetail = 2.0f;
         double time = 0;
         bool timeSet = false;
         double viewportTime = -1;

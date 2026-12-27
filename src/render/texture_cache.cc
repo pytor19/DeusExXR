@@ -293,6 +293,13 @@ namespace dx {
                 size_t count = std::min(level.data.size(), pixels.size() / 4);
                 for (size_t i = 0; i < count; i++) {
                     pixels[i * 4 + 3] = level.data[i] == 0 ? 0 : 255;
+                    // Some palettes store black as 1,0,0. Brightness correction would lift that into a
+                    // visible box around art meant to sit on a black sky, such as the moon.
+                    if (pixels[i * 4 + 0] <= 1 && pixels[i * 4 + 1] <= 1 && pixels[i * 4 + 2] <= 1) {
+                        pixels[i * 4 + 0] = 0;
+                        pixels[i * 4 + 1] = 0;
+                        pixels[i * 4 + 2] = 0;
+                    }
                     if (info.masked && level.data[i] == 0) {
                         pixels[i * 4 + 0] = 0;
                         pixels[i * 4 + 1] = 0;

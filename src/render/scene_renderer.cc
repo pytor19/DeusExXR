@@ -735,8 +735,10 @@ namespace dx {
         int32_t spanWidth = viewportWidth;
         int32_t spanHeight = viewportHeight;
 #ifdef __ANDROID__
-        if (spanWidth > 256 || spanHeight > 128) {
-            float scale = std::min(256.0f / static_cast<float>(spanWidth), 128.0f / static_cast<float>(spanHeight));
+        const int32_t maxSpanWidth = eyeView ? eyeSpanLimit : 256;
+        const int32_t maxSpanHeight = eyeView ? eyeSpanLimit : 128;
+        if (spanWidth > maxSpanWidth || spanHeight > maxSpanHeight) {
+            float scale = std::min(static_cast<float>(maxSpanWidth) / static_cast<float>(spanWidth), static_cast<float>(maxSpanHeight) / static_cast<float>(spanHeight));
             spanWidth = std::max(64, static_cast<int32_t>(std::round(static_cast<float>(spanWidth) * scale)));
             spanHeight = std::max(48, static_cast<int32_t>(std::round(static_cast<float>(spanHeight) * scale)));
         }
@@ -1368,6 +1370,12 @@ namespace dx {
             }
         }
         return true;
+    }
+
+    float SceneRenderer::meshDetail() const
+    {
+        const float detail = static_cast<float>(static_cast<double>(frameWidth) * 0.00109375 + 0.3);
+        return eyeView ? detail * eyeMeshDetail : detail;
     }
 
     float SceneRenderer::actorRadius(UObject* actor) const
@@ -4773,7 +4781,7 @@ namespace dx {
             }
             float fovBias = cachedFovBias;
             float meshVertLod = static_cast<float>(lodMesh->modelVerts) * 0.003f + 0.25f;
-            float resFactor = static_cast<float>(static_cast<double>(frameWidth) * 0.00109375 + 0.3);
+            float resFactor = meshDetail();
             float z = (actor::Location(actor) - view.location).dot(view.axes.xAxis);
             float dist = std::max(z - lodMesh->lodZDisplace, 1.0f);
             float den = 0.25f * lodMesh->lodStrength * dist * meshVertLod * fovBias;
@@ -6126,7 +6134,7 @@ namespace dx {
             doMorph = lodMesh->lodMorph > 0.0f;
             float fovBias = static_cast<float>(std::tan(static_cast<double>(view.fov) * 0.008726646259971648));
             float meshVertLod = static_cast<float>(lodMesh->modelVerts) * 0.003f + 0.25f;
-            float resFactor = static_cast<float>(static_cast<double>(frameWidth) * 0.00109375 + 0.3);
+            float resFactor = meshDetail();
             float z = (actor::Location(actor) - view.location).dot(view.axes.xAxis);
             float dist = std::max(z - lodMesh->lodZDisplace, 1.0f);
             float den = 0.25f * lodMesh->lodStrength * dist * meshVertLod * fovBias;
@@ -6432,7 +6440,7 @@ namespace dx {
             };
 
             const float fovBias = static_cast<float>(std::tan(static_cast<double>(view.fov) * 0.008726646259971648));
-            const float resFactor = static_cast<float>(static_cast<double>(frameWidth) * 0.00109375 + 0.3);
+            const float resFactor = meshDetail();
 
             for (UObject* actor : scratchCandidates) {
                 if (!actor || actor->destroyed || actor->hasClassBit(CLS_Decal)) {

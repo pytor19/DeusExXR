@@ -2575,6 +2575,10 @@ namespace {
                     dx::World::useCyclePawnIndex = value != 0;
                 } else if (std::strcmp(key, "uiminimalscale") == 0) {
                     dx::extension::setSkipModalScaleAtMinimum(value != 0);
+                } else if (std::strcmp(key, "eyespanlimit") == 0) {
+                    renderer->setEyeSpanLimit(value);
+                } else if (std::strcmp(key, "eyemeshdetail") == 0) {
+                    renderer->setEyeMeshDetail(static_cast<float>(value) * 0.01f);
                 } else if (std::strcmp(key, "decalclip") == 0) {
                     renderer->setDecalClipCache(value != 0);
                 } else if (std::strcmp(key, "mirrorworker") == 0) {
