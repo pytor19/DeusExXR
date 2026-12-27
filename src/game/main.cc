@@ -3367,7 +3367,7 @@ namespace {
                 marks("HUDScopeCrosshair", 0, 0, whole);
                 // The scope has marks of its own. The game's coloured ones join them over a target.
                 if (vrMarkSeen) {
-                    drawVrBrackets(player, whole / 2, whole / 2, 2.4f);
+                    drawVrBrackets(player, whole / 2, whole / 2, 3.0f);
                 }
             }
             renderer->endFrame();

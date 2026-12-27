@@ -96,8 +96,8 @@ namespace vr {
         // The magnified view of a scope or binoculars. It is shown as a round picture straight ahead,
         // behind the panels, in every frame that draws it.
         static constexpr int ScopeSize = 1024;
-        // Half of its width as a tangent: about 35 degrees across.
-        static constexpr float ScopeTangent = 0.32f;
+        // Half of its width as a tangent: 28 degrees across, which ends just above the item bar.
+        static constexpr float ScopeTangent = 0.25f;
         bool beginScope();
         // Cuts the finished picture to a round glass with a dark rim.
         void roundScope();
