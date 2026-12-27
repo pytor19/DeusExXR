@@ -1913,12 +1913,14 @@ namespace {
             return open && *open && vrPlaying(player) ? *view : nullptr;
         }
 
-        // Right stick up throws what is held, down lets it fall. It takes a short, nearly straight push, and the
-        // stick has to come back to the middle before the next one, also after it was used on a wheel.
+        // Right stick up throws what is held, down lets it fall. Losing a weapon in a fight is costly, so it takes
+        // a full, straight push of half a second. Turning, firing or using a wheel calls it off until the stick
+        // has been back in the middle.
         void vrDropOrThrow(dx::UObject* player, int push, float delta)
         {
             const vr::HandState& right = vrHands[1];
-            if (vrWheelHand >= 0) {
+            const bool firing = (vrHeld[1] & vr::BUTTON_Trigger) != 0;
+            if (vrWheelHand >= 0 || firing || std::fabs(right.stickX) > 0.4f) {
                 vrPushDone = true;
             } else if (std::hypot(right.stickX, right.stickY) < 0.3f) {
                 vrPushDone = false;
@@ -1931,7 +1933,7 @@ namespace {
                 return;
             }
             vrPushTime += delta;
-            if (vrPushTime < 0.2f) {
+            if (vrPushTime < 0.5f) {
                 return;
             }
             vrPushDone = true;

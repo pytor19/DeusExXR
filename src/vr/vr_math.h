@@ -173,10 +173,10 @@ namespace vr {
         return std::fmax(-LeanLimit, std::fmin(LeanLimit, lean));
     }
 
-    // 1 for a stick pushed nearly straight up, -1 for down, otherwise 0. Turning does not count.
+    // 1 for a stick pushed fully and nearly straight up, -1 for down, otherwise 0.
     inline int verticalPush(float x, float y)
     {
-        if (std::fabs(y) < 0.8f || std::fabs(x) > std::fabs(y) * 0.45f) {
+        if (std::fabs(y) < 0.9f || std::fabs(x) > std::fabs(y) * 0.27f) {
             return 0;
         }
         return y > 0 ? 1 : -1;
