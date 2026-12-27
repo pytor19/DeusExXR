@@ -135,25 +135,4 @@ namespace vr {
         }
         return axis * std::fabs(axis) * std::fmin(delta, 0.05f) * degreesPerSecond * 65536.0f / 360.0f;
     }
-
-    // One step per stick push: 1 for up, -1 for down. Mostly sideways pushes are turns.
-    // Reaching the side limit makes the whole push a turn until the stick recentres.
-    inline int stickStep(bool& armed, float x, float y, float push, float side)
-    {
-        if (std::fabs(x) >= side) {
-            armed = false;
-            return 0;
-        }
-        if (std::fabs(y) < 0.35f) {
-            if (side > 1 || std::fabs(x) < 0.25f) {
-                armed = true;
-            }
-            return 0;
-        }
-        if (!armed || std::fabs(y) < push || std::fabs(y) < 1.5f * std::fabs(x)) {
-            return 0;
-        }
-        armed = false;
-        return y > 0 ? 1 : -1;
-    }
 }

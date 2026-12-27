@@ -1888,19 +1888,160 @@ namespace {
             }
         }
 
-        void vrUse(dx::UObject* player)
+        void vrReload(dx::UObject* player)
         {
-            // With a gun out and nothing highlighted, Use reloads instead of putting the gun away.
             dx::UObject* held = dx::deusexplayer::inHand(player);
             dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexplayer::FrobTarget(player)
-                && !dx::pawn::carriedDecoration(player) && !dx::deusexweapon::bHandToHand(held) && dx::weapon::ReloadCount(held) > 0) {
-                if (dx::deusexweapon::ClipCount(held) > 0) {
-                    vrCommand("ReloadWeapon");
-                }
+            if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)
+                && dx::weapon::ReloadCount(held) > 0 && dx::deusexweapon::ClipCount(held) > 0) {
+                vrCommand("ReloadWeapon");
+            }
+        }
+
+        struct VrHold {
+            bool pending = false;
+            float time = 0;
+        };
+
+        enum class VrPress { None, Tap, Hold };
+
+        // A tap is known when the button comes up, a hold after a quarter of a second.
+        VrPress vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta)
+        {
+            if (vrPressed(hand, button)) {
+                hold = { true, 0 };
+            }
+            if (!hold.pending) {
+                return VrPress::None;
+            }
+            hold.time += delta;
+            if (!(vrHeld[hand] & button)) {
+                hold.pending = false;
+                return VrPress::Tap;
+            }
+            if (hold.time > 0.25f) {
+                hold.pending = false;
+                return VrPress::Hold;
+            }
+            return VrPress::None;
+        }
+
+        template <typename T>
+        static T* vrField(dx::UObject* object, const char* name)
+        {
+            dx::UProperty* property = object && !object->destroyed && object->cls && object->data ? object->cls->findProperty(dx::Name(name)) : nullptr;
+            return property ? reinterpret_cast<T*>(object->data + property->offset) : nullptr;
+        }
+
+        // The item and augmentation wheels come with OpenDE's gamepad support.
+        dx::UObject* vrRadial() const
+        {
+            dx::UObject** radial = vrField<dx::UObject*>(dx::extension::rootWindow(), "radial");
+            return radial && *radial && !(*radial)->destroyed ? *radial : nullptr;
+        }
+
+        // Right grip: a tap reloads, holding it opens the item wheel.
+        // Left trigger: a tap switches the selected augmentation, holding it opens the augmentation wheel.
+        void vrWheels(dx::UObject* player, float delta)
+        {
+            const VrPress items = vrTapOrHold(vrGripHold, 1, vr::BUTTON_Grip, delta);
+            const VrPress augs = vrTapOrHold(vrAugHold, 0, vr::BUTTON_Trigger, delta);
+            if (vrWheelHand >= 0) {
+                vrTurnWheel();
                 return;
             }
-            vrMouse(dx::IK_RightMouse, vrUseHeld, true, false);
+            if (items == VrPress::Tap) {
+                vrReload(player);
+            } else if (items == VrPress::Hold) {
+                vrOpenWheel(1);
+            }
+            if (augs == VrPress::Tap) {
+                vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
+            } else if (augs == VrPress::Hold && vrWheelHand < 0) {
+                vrOpenWheel(0);
+            }
+        }
+
+        void vrOpenWheel(int hand)
+        {
+            dx::UObject* radial = vrRadial();
+            if (!radial) {
+                return;
+            }
+            constexpr int32_t itemWheel = 1;
+            constexpr int32_t augWheel = 2;
+            dx::vm::Call(radial, dx::Name("Open")).i(hand == 1 ? itemWheel : augWheel).run();
+            vrWheelHand = hand;
+            vrWheelAim = vrHands[static_cast<size_t>(hand)].aim;
+            SDL_Log("DeusExXR_VR: %s wheel opened", hand == 1 ? "item" : "augmentation");
+        }
+
+        // The hand that opened the wheel tilts towards an entry, or the right stick points at it.
+        void vrTurnWheel()
+        {
+            dx::UObject* radial = vrRadial();
+            const auto hand = static_cast<size_t>(vrWheelHand);
+            const uint32_t* open = vrField<uint32_t>(radial, "bOpen");
+            if (!open || !*open) {
+                vrWheelHand = -1;
+                return;
+            }
+            const vr::HandState& state = vrHands[hand];
+            dx::Vector push { vrHands[1].stickX, vrHands[1].stickY, 0 };
+            if (push.size2D() < 0.5f) {
+                push = {};
+                if (state.tracked) {
+                    // Sideways and up relative to the way the hand pointed when the wheel opened, without its roll.
+                    const dx::Vector from = -vrWheelAim.back;
+                    const dx::Vector to = -state.aim.back;
+                    const dx::Vector angle {
+                        std::remainder(std::atan2(to.x, -to.z) - std::atan2(from.x, -from.z), 2 * dx::Pi),
+                        std::asin(std::clamp(to.y, -1.0f, 1.0f)) - std::asin(std::clamp(from.y, -1.0f, 1.0f)), 0
+                    };
+                    if (angle.size2D() > VrWheelTilt) {
+                        push = angle * (1.0f / angle.size2D());
+                    }
+                }
+            }
+            dx::vm::Call(radial, dx::Name("UpdateStick")).f(push.x * 1000.0f).f(push.y * 1000.0f).run();
+            if (vrHeld[hand] & (hand == 1 ? vr::BUTTON_Grip : vr::BUTTON_Trigger)) {
+                return;
+            }
+            vrWheelHand = -1;
+            const int32_t* slot = vrField<int32_t>(radial, "highlightedSlot");
+            const int32_t chosen = slot ? *slot : -1;
+            SDL_Log("DeusExXR_VR: wheel closed on %d", chosen);
+            if (hand == 1) {
+                dx::vm::Call(radial, dx::Name("Close")).b(chosen >= 0).run();
+                return;
+            }
+            // Picking an augmentation selects it and always leaves it on. The wheel itself would switch it.
+            dx::UObject** augs = vrField<dx::UObject*>(radial, "augSlots");
+            dx::UObject* aug = augs && chosen >= 0 && chosen < 10 ? augs[chosen] : nullptr;
+            dx::vm::Call(radial, dx::Name("Close")).b(false).run();
+            if (aug && !aug->destroyed) {
+                vrAugSlot = chosen;
+                dx::vm::Call active(aug, dx::Name("IsActive"));
+                active.run();
+                const uint8_t* result = active.returnValue();
+                if (!result || !*reinterpret_cast<const uint32_t*>(result)) {
+                    vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
+                }
+            }
+        }
+
+        // A menu, a conversation or a cutscene ends any choice in progress.
+        void vrDropWheel()
+        {
+            vrGripHold = {};
+            vrAugHold = {};
+            vrAmmoPending = false;
+            if (vrWheelHand >= 0) {
+                vrWheelHand = -1;
+                if (dx::UObject* radial = vrRadial()) {
+                    dx::vm::Call(radial, dx::Name("Close")).b(false).run();
+                }
+            }
         }
 
         bool vrLocateEyes(std::array<vr::EyePose, 2>& eyes) const
@@ -1971,7 +2112,6 @@ namespace {
                 vrIgnored = raw;
                 vrGui = gui;
                 vrMenuPlaced = false;
-                vrStickArmed = false;
             }
             for (size_t i = 0; i < 2; i++) {
                 vrIgnored[i] &= raw[i];
@@ -1988,6 +2128,7 @@ namespace {
                 vrSceneInput(player);
             }
             if (!playing) {
+                vrDropWheel();
                 vrMouse(dx::IK_RightMouse, vrUseHeld, gui && (vrHeld[1] & vr::BUTTON_Grip), gui);
             }
         }
@@ -2034,7 +2175,6 @@ namespace {
         // Title sequence, cutscenes and conversations without choices.
         void vrSceneInput(dx::UObject* player)
         {
-            vrStickArmed = false;
             if (vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower)) {
                 vrTapKey(dx::IK_Escape);
                 return;
@@ -2068,32 +2208,26 @@ namespace {
             const vr::HandState& right = vrHands[1];
             vrMove = vr::shapeMoveStick(left.stickX, left.stickY);
             // The view and the hands turn together with the body.
-            vrBodyYaw += vr::smoothTurn(right.stickX, delta, VrTurnSpeed);
-            if (const int step = vr::stickStep(vrStickArmed, right.stickX, right.stickY, 0.85f, 0.35f)) {
-                vrCommand(step > 0 ? "NextBeltItem" : "PrevBeltItem");
+            if (vrWheelHand < 0) {
+                vrBodyYaw += vr::smoothTurn(right.stickX, delta, VrTurnSpeed);
             }
             vrAim(player);
 
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, (vrHeld[1] & vr::BUTTON_Trigger) != 0, false);
-            if (vrPressed(1, vr::BUTTON_Grip)) {
-                vrUse(player);
-            } else if (!(vrHeld[1] & vr::BUTTON_Grip)) {
-                vrMouse(dx::IK_RightMouse, vrUseHeld, false, false);
-            }
+            vrWheels(player, delta);
+            vrMouse(dx::IK_LeftMouse, vrFireHeld, vrWheelHand != 1 && (vrHeld[1] & vr::BUTTON_Trigger), false);
+            // Use acts on what is highlighted. With nothing there, it puts the held item away.
+            vrMouse(dx::IK_RightMouse, vrUseHeld, (vrHeld[1] & vr::BUTTON_Upper) != 0, false);
             if (vrPressed(1, vr::BUTTON_Lower)) {
                 vrCommand("Jump");
             }
+            // Stick click: a tap changes ammunition, holding it switches the laser sight.
             if (vrPressed(1, vr::BUTTON_Stick)) {
-                vrCommand("PutInHand");
-            }
-            // B: a tap changes ammunition, holding it switches the laser sight.
-            if (vrPressed(1, vr::BUTTON_Upper)) {
                 vrAmmoTime = 0;
                 vrAmmoPending = true;
             }
             if (vrAmmoPending) {
                 vrAmmoTime += delta;
-                if (!(vrHeld[1] & vr::BUTTON_Upper)) {
+                if (!(vrHeld[1] & vr::BUTTON_Stick)) {
                     vrAmmoPending = false;
                     vrCommand("SwitchAmmo");
                 } else if (vrAmmoTime > 0.35f) {
@@ -2114,11 +2248,14 @@ namespace {
                     vrRestTime = viewportTime;
                 }
             }
-            if (vrPressed(0, vr::BUTTON_Trigger)) {
-                vrCommand("ActivateAugmentation 9");
-            }
-            if (vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower)) {
+            if (vrPressed(0, vr::BUTTON_Menu)) {
                 vrTapKey(dx::IK_Escape);
+            } else if (vrPressed(0, vr::BUTTON_Lower)) {
+                dx::UObject* root = dx::extension::rootWindow();
+                dx::UClass* settings = dx::objects::findClass("DeusEx.MenuSettings");
+                if (root && settings) {
+                    dx::vm::Call(root, dx::Name("InvokeMenu")).obj(settings).run();
+                }
             } else if (vrPressed(0, vr::BUTTON_Upper)) {
                 vrCommand("ShowGoalsWindow");
             } else if (vrPressed(0, vr::BUTTON_Grip)) {
@@ -4226,8 +4363,15 @@ namespace {
         bool vrMenuPlaced = false;
         bool vrPanelFollows = false;
         size_t vrPointerHand = 1;
-        bool vrStickArmed = false;
         bool vrFireHeld = false;
+        VrHold vrGripHold;
+        VrHold vrAugHold;
+        // The hand that opened a wheel, or -1.
+        int vrWheelHand = -1;
+        vr::EyePose vrWheelAim;
+        static constexpr float VrWheelTilt = 0.12f;
+        // Counts from zero for F3. The light is on F12.
+        int32_t vrAugSlot = 9;
         bool vrUseHeld = false;
         bool vrCrouch = false;
         bool vrWalk = false;
