@@ -3151,7 +3151,26 @@ namespace {
             dx::UObject* player = vrPlayer();
             const dx::Vector location = dx::actor::Location(actor);
             const dx::Rotator rotation = dx::actor::Rotation(actor);
-            if (player && vrHands[1].tracked && vrOwnsView(player)) {
+            const float size = dx::actor::DrawScale(actor);
+            // Weapons and tools are drawn with a hand and follow the controller. Everything else, such as a
+            // medkit or the gas mask, stays in the middle and low, in front of the chest.
+            dx::UClass* pickup = dx::objects::findClass("DeusEx.DeusExPickup");
+            dx::UClass* tool = dx::objects::findClass("DeusEx.SkilledTool");
+            if (player && vrOwnsView(player) && pickup && tool && actor->cls->isChildOf(pickup) && !actor->cls->isChildOf(tool)) {
+                if (vrScopeView(player)) {
+                    return;
+                }
+                const dx::Vector& side = vrHeadCamera.axes.yAxis;
+                const dx::Coords front = dx::rotationAxes({ 0, dx::vectorRotation({ side.y, -side.x, 0 }).yaw, 0 });
+                const dx::Coords aim = dx::rotationAxes(dx::pawn::ViewRotation(player));
+                const dx::Coords item = dx::rotationAxes(rotation);
+                auto turn = [&](const dx::Vector& v) {
+                    return dx::untransformVector(front, dx::transformVector(aim, v));
+                };
+                dx::actor::Location(actor) = vrHeadCamera.location + dx::untransformVector(front, VrBareItem);
+                dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes({ {}, turn(item.xAxis), turn(item.yAxis), turn(item.zAxis) });
+                dx::actor::DrawScale(actor) = size * VrBareScale;
+            } else if (player && vrHands[1].tracked && vrOwnsView(player)) {
                 const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
                 const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
                 const dx::Coords aim = dx::rotationAxes(dx::pawn::ViewRotation(player));
@@ -3167,6 +3186,7 @@ namespace {
             renderer->drawEyeActor(actor, eye);
             dx::actor::Location(actor) = location;
             dx::actor::Rotation(actor) = rotation;
+            dx::actor::DrawScale(actor) = size;
         }
 
         // Zero is a perfect aim. It shrinks while standing still.
@@ -3192,23 +3212,49 @@ namespace {
             const float scale = width / (eye.tanRight - eye.tanLeft);
             const float x = std::round((place.y / place.x - eye.tanLeft) * scale);
             const float y = std::round((eye.tanUp - place.z / place.x) * height / (eye.tanUp - eye.tanDown));
-            // The gap shows the current accuracy, like the brackets of the flat game.
-            const float gap = 0.008f + vrSpread(player) * 0.12f;
-            drawVrMark(x, y, std::round(gap * scale), std::round(0.014f * scale));
+            if (vrMarkSeen) {
+                // The flat screen is 640 units and 75 degrees wide.
+                drawVrBrackets(player, x, y, 0.0024f * VrMarkSize * scale);
+                return;
+            }
+            // The gap shows the current accuracy here too.
+            const float inner = std::round((0.008f + vrSpread(player) * 0.12f) * VrMarkSize * scale);
+            const float length = std::round(0.014f * VrMarkSize * scale);
+            const std::array<std::array<float, 4>, 4> bars { { { x - inner - length, y - 1, length, 3 }, { x + inner, y - 1, length, 3 }, { x - 1, y - inner - length, 3, length }, { x - 1, y + inner, 3, length } } };
+            drawVrBars(bars);
         }
 
-        // The one crosshair, in the colour that the game gives to friends and enemies.
-        void drawVrMark(float x, float y, float inner, float length)
+        // The game's own brackets, in the colour it gives to friends and enemies. They replace the plain
+        // crosshair over a target, and close in as the aim gets better.
+        void drawVrBrackets(dx::UObject* player, float x, float y, float unit)
+        {
+            const float spread = vrSpread(player);
+            const float outer = std::round((spread > 0 ? std::fmax(spread * 80.0f, 13.0f) : 9.0f) * unit);
+            const float length = std::round(9 * unit);
+            const float half = std::round(length / 2);
+            const std::array<std::array<float, 4>, 8> bars { {
+                { x - outer, y - 1, length, 3 },
+                { x + outer - length, y - 1, length, 3 },
+                { x - 1, y - outer, 3, length },
+                { x - 1, y + outer - length, 3, length },
+                { x - outer - 1, y - half, 3, half * 2 },
+                { x + outer - 1, y - half, 3, half * 2 },
+                { x - half, y - outer - 1, half * 2, 3 },
+                { x - half, y + outer - 1, half * 2, 3 },
+            } };
+            drawVrBars(bars);
+        }
+
+        template <size_t Count>
+        void drawVrBars(const std::array<std::array<float, 4>, Count>& bars)
         {
             dx::Canvas2D& target = renderer->canvas();
-            auto bar = [&](float left, float top, float w, float h) {
+            for (const auto& [left, top, w, h] : bars) {
                 target.drawRect(left - 1, top - 1, w + 2, h + 2, { 0, 0, 0, 0.6f }, dx::BlendStyle::Normal);
+            }
+            for (const auto& [left, top, w, h] : bars) {
                 target.drawRect(left, top, w, h, vrMarkColour, dx::BlendStyle::Normal);
-            };
-            bar(x - inner - length, y - 1, length, 3);
-            bar(x + inner, y - 1, length, 3);
-            bar(x - 1, y - inner - length, 3, length);
-            bar(x - 1, y + inner, 3, length);
+            }
         }
 
         // Where the weapon points, magnified as much as the game's scope would.
@@ -3250,11 +3296,7 @@ namespace {
                 marks("HUDScopeCrosshair", 0, 0, whole);
                 // The scope has marks of its own. The game's coloured ones join them over a target.
                 if (vrMarkSeen) {
-                    // As in the flat game: nine units long, and closer together the better the aim.
-                    constexpr float unit = 2.4f;
-                    const float spread = vrSpread(player);
-                    const float inner = spread > 0 ? std::fmax(spread * 80.0f, 13.0f) - 9.0f : 0.0f;
-                    drawVrMark(whole / 2, whole / 2, std::round(inner * unit), std::round(9 * unit));
+                    drawVrBrackets(player, whole / 2, whole / 2, 2.4f);
                 }
             }
             renderer->endFrame();
@@ -4581,6 +4623,9 @@ namespace {
         dx::Vector vrTarget;
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };
+        // Where items without a hand sit, seen from the head: 28 degrees below eye level.
+        static constexpr dx::Vector VrBareItem { 22, 0, -11.7f };
+        static constexpr float VrBareScale = 0.6f;
         vr::Stick vrMove;
         dx::Vector vrMenuPosition;
         bool vrMenuIsAnswers = false;
@@ -4589,6 +4634,8 @@ namespace {
         float vrAmmoTime = 0;
         double vrRestTime = -1;
         double vrScopeTime = -1;
+        // In a headset the crosshair looks larger than on a monitor, so it is drawn smaller.
+        static constexpr float VrMarkSize = 0.7f;
         dx::LinearColor vrMarkColour { 1, 1, 1, 0.9f };
         bool vrMarkSeen = false;
         // Where the neck was before leaning, which way the character leans, and how far that moved it.
