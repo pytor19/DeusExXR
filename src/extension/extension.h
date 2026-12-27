@@ -70,6 +70,13 @@ namespace dx {
         void setAimMarksHidden(bool hidden);
         // Drops the full-screen tint or snapshot behind menus, so only the panels themselves show.
         void setBackdropHidden(bool hidden);
+        // For headsets: shows conversation text in a box at the top centre instead of a bar across the
+        // bottom, and the cursor only while there is something to click.
+        void setDialogueOnTop(bool onTop);
+        // True while there is something to click: a menu, or a conversation with answers to pick.
+        // The game also counts a conversation without answers as a modal window.
+        bool isPointerNeeded();
+        bool isChoosingAnswer();
         bool isEditFocused();
         bool keypadScreenRect(float& outX, float& outY, float& outW, float& outH);
         bool closeKeypad();

@@ -183,6 +183,18 @@ namespace dx::extension {
             gc::HAlign(gc) = textwindow::HAlign(this);
             gc::VAlign(gc) = textwindow::VAlign(this);
             gc::bWordWrap(gc) = textwindow::bWordWrap(this);
+            if (isOutlined(this)) {
+                const Color color = gc::TextColor(gc);
+                const float edge = 2.0f / virtualScale();
+                gc::TextColor(gc) = { 0, 0, 0, 255 };
+                for (int i = 0; i < 9; i++) {
+                    if (i != 4) {
+                        gc->drawText(hMargin + static_cast<float>(i % 3 - 1) * edge, vMargin + static_cast<float>(i / 3 - 1) * edge,
+                            width() - hMargin * 2.0f, height() - vMargin * 2.0f, text());
+                    }
+                }
+                gc::TextColor(gc) = color;
+            }
             gc->drawText(hMargin, vMargin, width() - hMargin * 2.0f, height() - vMargin * 2.0f, text());
             gc->resetState(this, gc->offsetX, gc->offsetY);
         }

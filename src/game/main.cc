@@ -1808,23 +1808,18 @@ namespace {
         bool vrOwnsView(dx::UObject* player) const
         {
             return player && !dx::pawn::bBehindView(player) && !dx::playerpawn::ViewTarget(player)
-                && dx::vm::stateName(player) != dx::Name("Interpolating");
+                && dx::vm::stateName(player) != dx::Name("Interpolating") && dx::vm::stateName(player) != dx::Name("Paralyzed");
         }
 
-        // The title sequence shows a cursor without any window, so the cursor alone only counts in conversations.
-        bool vrWindowOpen(dx::UObject* player) const
-        {
-            return dx::extension::isModalOpen() || (dx::extension::wantsMouse() && player && dx::deusexplayer::ConPlay(player));
-        }
 
         bool vrPlaying(dx::UObject* player) const
         {
-            if (!vrOwnsView(player) || !world || world->paused || vrWindowOpen(player)
+            if (!vrOwnsView(player) || !world || world->paused || dx::extension::isPointerNeeded()
                 || dx::deusexplayer::ConPlay(player) || dx::pawn::Health(player) <= 0) {
                 return false;
             }
             const dx::Name state = dx::vm::stateName(player);
-            return state != dx::Name("Paralyzed") && state != dx::Name("Conversation") && state != dx::Name("Dying");
+            return state != dx::Name("Conversation") && state != dx::Name("Dying");
         }
 
         int32_t vrViewYaw(dx::UObject* player) const
@@ -1866,6 +1861,10 @@ namespace {
         {
             vrMenuYaw = std::atan2(vrHead.back.x, vrHead.back.z);
             vrMenuPosition = vrHead.position + dx::Vector { -std::sin(vrMenuYaw), 0, -std::cos(vrMenuYaw) } * VrPanelDistance;
+            if (dx::extension::isChoosingAnswer()) {
+                // Answers appear where the spoken lines were.
+                vrMenuPosition.y -= VrHudDrop;
+            }
         }
 
         // The aim belongs to the character. The hand finds a target, and the character then
@@ -1903,18 +1902,41 @@ namespace {
             vrMouse(dx::IK_RightMouse, vrUseHeld, true, false);
         }
 
+        bool vrLocateEyes(std::array<vr::EyePose, 2>& eyes) const
+        {
+            if (!vrSession->locateEyes(eyes)) {
+                return false;
+            }
+            if (vrTestTurn != 0) {
+                const dx::Vector middle = (eyes[0].position + eyes[1].position) * 0.5f;
+                const float c = std::cos(vrTestTurn);
+                const float s = std::sin(vrTestTurn);
+                auto turn = [&](const dx::Vector& v) {
+                    return dx::Vector { c * v.x + s * v.z, v.y, -s * v.x + c * v.z };
+                };
+                for (vr::EyePose& eye : eyes) {
+                    eye.position = middle + turn(eye.position - middle);
+                    eye.right = turn(eye.right);
+                    eye.up = turn(eye.up);
+                    eye.back = turn(eye.back);
+                }
+            }
+            return true;
+        }
+
         void pollVrInput(float delta)
         {
             lastInputWasGamepad = true;
             dx::extension::setTouchInputActive(false);
             std::array<vr::EyePose, 2> eyes;
-            if (vrSession->locateEyes(eyes)) {
+            if (vrLocateEyes(eyes)) {
                 vrHead = eyes[0];
                 vrHead.position = (eyes[0].position + eyes[1].position) * 0.5f;
                 if (vrSession->takeRecenter() || vrStartFacing) {
                     vrAnchor.recenter(vrHead.position, vrHead.back);
                     vrStartFacing = false;
                     vrMenuPlaced = false;
+                    vrShot = {};
                     SDL_Log("DeusExXR_VR: recentred");
                 }
             }
@@ -1939,7 +1961,7 @@ namespace {
             }
             vrAimed = false;
 
-            const bool gui = vrWindowOpen(player);
+            const bool gui = dx::extension::isPointerNeeded();
             const std::array<uint32_t, 2> raw { vrHands[0].buttons, vrHands[1].buttons };
             if (gui != vrGui) {
                 // A press that opened or closed a window must end before it can do anything else.
@@ -1975,6 +1997,7 @@ namespace {
                 vrPlaceMenu();
                 vrMenuPlaced = true;
             }
+            // Either trigger picks, and the hand that pulled last does the pointing.
             for (size_t i = 0; i < 2; i++) {
                 if (vrPressed(i, vr::BUTTON_Trigger)) {
                     vrPointerHand = i;
@@ -2019,7 +2042,13 @@ namespace {
                 vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
                 return;
             }
-            const bool talking = player && dx::deusexplayer::ConPlay(player);
+            // Answers may follow, so the same hand is ready to point at them.
+            if (vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Trigger)) {
+                vrPointerHand = vrPressed(1, vr::BUTTON_Trigger) ? 1 : 0;
+            }
+            // The intro and the endings can only be skipped as a whole.
+            const bool talking = player && dx::deusexplayer::ConPlay(player) && dx::vm::stateName(player) != dx::Name("Paralyzed")
+                && dx::vm::stateName(player) != dx::Name("Interpolating");
             const bool dead = player && dx::pawn::Health(player) <= 0;
             if (talking) {
                 vrTapKey(dx::IK_Enter);
@@ -2131,10 +2160,33 @@ namespace {
 
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
+        // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
         bool vrTestCommand(const std::string& verb, const std::string& rest)
         {
+            if (verb == "vrtalk") {
+                dx::UObject* player = vrPlayer();
+                dx::UObject* nearest = nullptr;
+                for (dx::UObject* actor : world->actors) {
+                    if (player && actor && !actor->destroyed && actor->data && dx::isPawn(actor) && actor->cls->name == dx::Name(rest)
+                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
+                        nearest = actor;
+                    }
+                }
+                if (nearest) {
+                    const dx::Vector facing = dx::rotationVector({ 0, dx::actor::Rotation(nearest).yaw, 0 });
+                    world->farMoveActor(player, dx::actor::Location(nearest) + facing * 64.0f, false, false);
+                    constexpr uint8_t frobbed = 1;
+                    dx::vm::Call(player, dx::Name("StartConversation")).obj(nearest).byte(frobbed).run();
+                }
+                return nearest != nullptr;
+            }
+            if (verb == "vrhead") {
+                vrTestTurn = std::strtof(rest.c_str(), nullptr) * dx::Pi / 180.0f;
+                return true;
+            }
             if (verb == "vrtest") {
                 vrTest = {};
+                vrTestTurn = 0;
                 return true;
             }
             unsigned hand = 0;
@@ -2149,6 +2201,7 @@ namespace {
             }
             VrTestHand& test = vrTest[hand];
             test.used = true;
+            test.since = viewportTime;
             if (verb == "vrhand" && count == 6) {
                 test.placed = true;
                 test.position = { a, b, c };
@@ -2167,11 +2220,16 @@ namespace {
         void applyVrTestInput()
         {
             for (size_t i = 0; i < 2; i++) {
-                const VrTestHand& test = vrTest[i];
+                VrTestHand& test = vrTest[i];
+                vr::HandState& hand = vrHands[i];
+                // A real button press, or half a minute without test commands, gives the hand back to the player.
+                if (test.used && ((hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || viewportTime - test.since > 30)) {
+                    test = {};
+                    SDL_Log("DeusExXR_VR: hand %d is real again", static_cast<int>(i));
+                }
                 if (!test.used) {
                     continue;
                 }
-                vr::HandState& hand = vrHands[i];
                 hand.buttons = test.buttons;
                 hand.stickX = test.stick.x;
                 hand.stickY = test.stick.y;
@@ -2883,7 +2941,11 @@ namespace {
                 panel.position = vrMenuPosition;
                 panel.yaw = vrMenuYaw;
             } else {
-                panel.position = { 0, 0, -VrPanelDistance };
+                panel.position = { 0, -VrHudDrop, -VrPanelDistance };
+            }
+            if (panel.followsHead != vrPanelFollows) {
+                vrPanelFollows = panel.followsHead;
+                SDL_Log("DeusExXR_VR: panel %s", vrPanelFollows ? "follows the head" : "stays in place");
             }
             vrSession->showPanel(panel);
         }
@@ -2909,6 +2971,108 @@ namespace {
             return viewLocation;
         }
 
+        // Distance from the camera to a body or object, and how far ahead and to the side it is.
+        // Game characters fill only the middle of their collision cylinder.
+        float vrGapTo(dx::UObject* actor, const dx::Vector& from, const dx::Vector& forward, float& ahead, float& aside) const
+        {
+            const dx::Vector offset = dx::actor::Location(actor) - from;
+            const float radius = dx::isPawn(actor) ? 8.0f : dx::actor::CollisionRadius(actor);
+            ahead = offset.x * forward.x + offset.y * forward.y;
+            aside = std::max(std::fabs(offset.y * forward.x - offset.x * forward.y) - radius, 0.0f);
+            const float level = std::max(std::hypot(offset.x, offset.y) - radius, 0.0f);
+            const float height = std::max(std::fabs(offset.z) - dx::actor::CollisionHeight(actor), 0.0f);
+            return std::hypot(level, height);
+        }
+
+        bool vrSolid(dx::UObject* actor, dx::UObject* player) const
+        {
+            if (!actor || actor->destroyed || !actor->data || dx::actor::bHidden(actor) || dx::actor::DrawType(actor) != dx::DT_Mesh) {
+                return false;
+            }
+            if (actor == player) {
+                return dx::pawn::bBehindView(player) != 0;
+            }
+            static const dx::Name decorationName("Engine.Decoration");
+            return dx::isPawn(actor) || (actor->cls && actor->cls->isChildOf(dx::objects::findClass(decorationName.str())));
+        }
+
+        // Cutscenes choose their own camera. Each new shot starts straight ahead of wherever the
+        // player is facing, and steps back when somebody would stand in the player's face.
+        void vrFollowShot(dx::UObject* player)
+        {
+            vrShotHidden.clear();
+            if (!player || !world || vrOwnsView(player)) {
+                vrShot = {};
+                return;
+            }
+            const auto turned = static_cast<int16_t>(viewRotation.yaw - vrShot.yaw);
+            const bool cut = !vrShot.active || (viewLocation - vrShot.camera).sizeSquared() > VrMetre * VrMetre || std::abs(static_cast<int>(turned)) > 2731;
+            vrShot.camera = viewLocation;
+            vrShot.yaw = viewRotation.yaw;
+            if (cut) {
+                vrShot.active = true;
+                vrShot.back = 0;
+                vrShot.anchor.recenter(vrHead.position, vrHead.back);
+                vrMenuPlaced = false;
+            }
+            // Security cameras and other remote views stay where they are.
+            const bool staged = dx::deusexplayer::ConPlay(player) || !dx::playerpawn::ViewTarget(player);
+            if (!staged || dx::pawn::Health(player) <= 0) {
+                vrShot.moved = 0;
+                return;
+            }
+            const dx::Vector forward = dx::rotationVector({ 0, viewRotation.yaw, 0 });
+            float ahead = 0;
+            float aside = 0;
+            if (vrShot.back < VrStepBack) {
+                bool close = false;
+                for (dx::UObject* actor : world->actors) {
+                    // Objects only count when a shot starts, so a moving camera glides past them.
+                    if (vrSolid(actor, player) && (cut || dx::isPawn(actor)) && vrGapTo(actor, viewLocation, forward, ahead, aside) < VrPersonalSpace
+                        && ahead > 0 && aside < ahead) {
+                        close = true;
+                        break;
+                    }
+                }
+                if (close) {
+                    vrShot.back = cut ? VrStepBack : std::min(vrShot.back + VrStepBack * std::min(vrSession->frameDelta(), 0.05f), VrStepBack);
+                }
+            }
+            vrShot.moved = vrShot.back;
+            if (vrShot.back > 0) {
+                // Stop short of walls.
+                constexpr float margin = 10.0f;
+                const float reach = vrShot.back + margin;
+                dx::CheckResult hit;
+                if (world->lineCheck(hit, viewLocation, viewLocation - forward * reach, { 6, 6, 6 }, player, dx::TRACE_World)) {
+                    vrShot.moved = std::clamp(hit.time * reach - margin, 0.0f, vrShot.back);
+                }
+                // Close-ups are taken from between two people. Whoever was behind the camera and is
+                // now around it is left out of the picture.
+                const dx::Vector place = viewLocation - forward * vrShot.moved;
+                for (dx::UObject* actor : world->actors) {
+                    if (vrSolid(actor, player) && dx::isPawn(actor)) {
+                        vrGapTo(actor, viewLocation, forward, ahead, aside);
+                        if (ahead <= 0 && vrGapTo(actor, place, forward, ahead, aside) < VrPersonalSpace) {
+                            vrShotHidden.push_back(actor);
+                        }
+                    }
+                }
+                const size_t people = vrShotHidden.size();
+                for (dx::UObject* actor : world->actors) {
+                    if (people && actor && !actor->destroyed && actor->data && !dx::actor::bHidden(actor)
+                        && std::find(vrShotHidden.begin(), vrShotHidden.begin() + static_cast<std::ptrdiff_t>(people), dx::actor::Owner(actor)) != vrShotHidden.begin() + static_cast<std::ptrdiff_t>(people)) {
+                        vrShotHidden.push_back(actor);
+                    }
+                }
+            }
+            if (cut) {
+                SDL_Log("DeusExXR_VR: shot at %.0f %.0f %.0f yaw %d, back %.0f of %.0f, left out %d", static_cast<double>(viewLocation.x),
+                    static_cast<double>(viewLocation.y), static_cast<double>(viewLocation.z), viewRotation.yaw & 65535,
+                    static_cast<double>(vrShot.moved), static_cast<double>(vrShot.back), static_cast<int>(vrShotHidden.size()));
+            }
+        }
+
         void renderVr()
         {
             profHudMs = 0.0f;
@@ -2917,6 +3081,7 @@ namespace {
             dx::extension::setViewportSize(static_cast<float>(frameWidth), static_cast<float>(frameHeight));
             dx::extension::setAimMarksHidden(true);
             dx::extension::setBackdropHidden(true);
+            dx::extension::setDialogueOnTop(true);
             if (world) {
                 renderer->setTime(world->timeSeconds);
             }
@@ -2926,7 +3091,7 @@ namespace {
             viewFov = 90;
             const bool hasView = world && world->calcView(viewLocation, viewRotation, viewFov);
             std::array<vr::EyePose, 2> poses;
-            if (vrSession->locateEyes(poses)) {
+            if (vrLocateEyes(poses)) {
                 vrHead = poses[0];
                 vrHead.position = (poses[0].position + poses[1].position) * 0.5f;
                 dx::UObject* player = world ? world->player() : nullptr;
@@ -2938,9 +3103,13 @@ namespace {
                     viewActor = dx::playerpawn::ViewTarget(player) ? dx::playerpawn::ViewTarget(player) : player;
                 }
                 dx::UObject* hero = vrPlayer();
-                const dx::Vector body = vrBodyLocation(player);
+                if (hasView) {
+                    vrFollowShot(hero);
+                }
                 const int32_t yaw = vrViewYaw(hero);
-                vrHeadCamera = vr::composeEye(body, yaw, vrAnchor, vrHead);
+                const dx::Vector body = vrBodyLocation(player) - dx::rotationVector({ 0, yaw, 0 }) * vrShot.moved;
+                const vr::Anchor& anchor = vrShot.active ? vrShot.anchor : vrAnchor;
+                vrHeadCamera = vr::composeEye(body, yaw, anchor, vrHead);
                 const bool aiming = hasView && vrPlaying(hero);
                 if (aiming) {
                     const dx::Vector start = dx::actor::Location(hero) + dx::Vector { 0, 0, dx::pawn::EyeHeight(hero) };
@@ -2955,6 +3124,9 @@ namespace {
                     static const dx::Name namePreRender("PreRender");
                     dx::vm::Call(player, namePreRender).obj(canvasActor).run();
                 }
+                for (dx::UObject* actor : vrShotHidden) {
+                    dx::actor::bHidden(actor) = 1;
+                }
                 for (size_t i = 0; i < poses.size(); i++) {
                     if (vrSession->beginEye(i)) {
                         if (i == 0) {
@@ -2963,7 +3135,7 @@ namespace {
                             renderer->beginSecondEye(vrSession->width(), vrSession->height());
                         }
                         if (hasView) {
-                            const vr::EyeCamera camera = vr::composeEye(body, yaw, vrAnchor, poses[i]);
+                            const vr::EyeCamera camera = vr::composeEye(body, yaw, anchor, poses[i]);
                             dx::EyeView eye;
                             eye.location = camera.location;
                             eye.axes = camera.axes;
@@ -2995,6 +3167,9 @@ namespace {
                         saveVrShot(i == 0 ? "" : ".right.bmp");
                     }
                     vrSession->endEye(i);
+                }
+                for (dx::UObject* actor : vrShotHidden) {
+                    dx::actor::bHidden(actor) = 0;
                 }
                 const float hudStart = dx::profNowMs();
                 drawVrSheet(player, canvasActor);
@@ -3989,7 +4164,23 @@ namespace {
         static constexpr float VrPanelDistance = 2.0f;
         static constexpr float VrPanelWidth = 2.4f;
         static constexpr float VrPanelHeight = 1.8f;
+        // The HUD and dialogue hang lower than menus, so that their top edge is 17 degrees above eye level.
+        static constexpr float VrHudDrop = 0.29f;
         static constexpr float VrTurnSpeed = 180.0f;
+        // Anybody closer than three feet makes a cutscene camera step back by three feet.
+        static constexpr float VrMetre = vr::UnitsPerMetre;
+        static constexpr float VrPersonalSpace = 0.91f * VrMetre;
+        static constexpr float VrStepBack = 0.91f * VrMetre;
+        struct VrShot {
+            bool active = false;
+            dx::Vector camera;
+            int32_t yaw = 0;
+            vr::Anchor anchor;
+            float back = 0;
+            float moved = 0;
+        };
+        VrShot vrShot;
+        std::vector<dx::UObject*> vrShotHidden;
         struct VrTestHand {
             bool used = false;
             bool placed = false;
@@ -3998,8 +4189,10 @@ namespace {
             float pitch = 0;
             vr::Stick stick;
             uint32_t buttons = 0;
+            double since = 0;
         };
         std::array<VrTestHand, 2> vrTest {};
+        float vrTestTurn = 0;
         std::array<vr::HandState, 2> vrHands {};
         std::array<uint32_t, 2> vrHeld {};
         std::array<uint32_t, 2> vrWasHeld {};
@@ -4017,7 +4210,6 @@ namespace {
         vr::Stick vrMove;
         dx::Vector vrMenuPosition;
         float vrMenuYaw = 0;
-        size_t vrPointerHand = 1;
         float vrScrollWait = 0;
         float vrAmmoTime = 0;
         double vrRestTime = -1;
@@ -4026,6 +4218,8 @@ namespace {
         bool vrAimed = false;
         bool vrGui = false;
         bool vrMenuPlaced = false;
+        bool vrPanelFollows = false;
+        size_t vrPointerHand = 1;
         bool vrStickArmed = false;
         bool vrFireHeld = false;
         bool vrUseHeld = false;

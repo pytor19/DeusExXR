@@ -56,6 +56,8 @@ namespace dx::extension {
 #endif
         bool aimMarksHidden = false;
         bool backdropHidden = false;
+        bool dialogueOnTop = false;
+        bool choosingAnswer = false;
         bool hidingCentreMarks = false;
         double time = 0;
         ViewportDrawer viewportDrawer;
@@ -65,6 +67,9 @@ namespace dx::extension {
     };
 
     State& state();
+
+    // Conversation text in a headset has an outline instead of a background.
+    bool isOutlined(UWindow* window);
 
     float virtualScale();
     float virtualHeight();

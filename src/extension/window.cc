@@ -1714,6 +1714,23 @@ namespace dx::extension {
         UModalWindow::tick(deltaSeconds);
     }
 
+    bool isOutlined(UWindow* window)
+    {
+        static const Name speechName("ConWindowSpeech");
+        return state().dialogueOnTop && window && window->parent() && window->parent()->cls && window->parent()->cls->name == speechName;
+    }
+
+    static bool pointerNeeded(URootWindow* rootWindow)
+    {
+        static const Name conversationName("ConWindowActive");
+        for (UWindow* child = rootWindow->lastChild(); child; child = child->prevSibling()) {
+            if (child->visible() && cast<UModalWindow>(child) && (state().choosingAnswer || !child->cls || child->cls->name != conversationName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool URootWindow::isModalOpen()
     {
         for (UWindow* child = lastChild(); child; child = child->prevSibling()) {
@@ -1751,7 +1768,7 @@ namespace dx::extension {
     void URootWindow::postDrawWindow(UGC* gc)
     {
         UModalWindow::postDrawWindow(gc);
-        if (!isCursorVisible()) {
+        if (!isCursorVisible() || (state().dialogueOnTop && !pointerNeeded(this))) {
             return;
         }
         const bool touchActive = state().touchInputActive;
@@ -2133,7 +2150,7 @@ namespace dx::extension {
             UGC* gc = sharedGC();
             offsetX += window->usedX;
             offsetY += window->usedY;
-            bool clipped = window->parent() != nullptr;
+            bool clipped = window->parent() != nullptr && !isOutlined(window) && !isOutlined(window->firstChild());
             if (clipped && spansSafeArea(window, offsetX)) {
                 gc->pushClip(0, offsetY, state().viewportWidth / virtualScale(), window->height());
             } else if (clipped) {
@@ -2162,6 +2179,64 @@ namespace dx::extension {
             }
         }
 
+        void placeWindow(UWindow* window, float x, float y, float w, float h)
+        {
+            if (window->x() != x || window->y() != y || window->width() != w || window->height() != h) {
+                window->configureChild(x, y, w, h);
+            }
+        }
+
+        // The conversation window holds, in this order, the text bar, the bar along the top of the
+        // picture and the list of received items.
+        void raiseDialogue(URootWindow* rootWindow)
+        {
+            static const Name conversationName("ConWindowActive");
+            static const Name receivedName("HUDReceivedDisplay");
+            static const Name choiceName("ConChoiceWindow");
+            state().choosingAnswer = false;
+            for (UWindow* window = rootWindow->firstChild(); window; window = window->nextSibling()) {
+                if (window->destroyed || !window->visible() || !window->cls || window->cls->name != conversationName) {
+                    continue;
+                }
+                UWindow* bar = nullptr;
+                UWindow* upper = nullptr;
+                UWindow* received = nullptr;
+                for (UWindow* child = window->firstChild(); child; child = child->nextSibling()) {
+                    if (child->cls && child->cls->name == receivedName) {
+                        received = child;
+                    } else if (!bar) {
+                        bar = child;
+                    } else if (!upper) {
+                        upper = child;
+                    }
+                }
+                if (!bar || !upper) {
+                    continue;
+                }
+                for (UWindow* child = bar->firstChild(); child; child = child->nextSibling()) {
+                    state().choosingAnswer |= child->cls && child->cls->name == choiceName;
+                }
+                // Level with the top of the HUD.
+                const float top = std::round(window->height() * 0.01f);
+                float w = 0;
+                float h = 0;
+                if (bar->firstChild()) {
+                    bar->queryPreferredSize(w, h);
+                    w = std::ceil(std::min(w + 2.0f, window->width() * 0.62f));
+                    h = std::ceil(bar->queryPreferredHeight(w));
+                }
+                // The answers are dark blue and need the original black behind them.
+                window::bDrawRawBackground(bar) = state().choosingAnswer ? 1 : 0;
+                window::backgroundStyle(bar) = DSTY_Modulated;
+                placeWindow(bar, std::round((window->width() - w) * 0.5f), top, w, h);
+                placeWindow(upper, 0, 0, 0, 0);
+                if (received && received->visible()) {
+                    placeWindow(received, std::round((window->width() - received->width()) * 0.5f), top + h + 10.0f, received->width(), received->height());
+                }
+                window->updateLayout();
+            }
+        }
+
         void drawRoot(Canvas2D& canvas)
         {
             State& s = state();
@@ -2175,6 +2250,9 @@ namespace dx::extension {
             Canvas2D* previous = s.canvas;
             s.canvas = &canvas;
             rootWindow->updateLayout();
+            if (s.dialogueOnTop) {
+                raiseDialogue(rootWindow);
+            }
             float scale = virtualScale();
             gc->resetClip(0, 0, canvas.width() / scale, canvas.height() / scale);
             UObject* raw = rootwindow::rawBackground(rootWindow);
@@ -4118,6 +4196,22 @@ namespace dx::extension {
     void setBackdropHidden(bool hidden)
     {
         state().backdropHidden = hidden;
+    }
+
+    bool isPointerNeeded()
+    {
+        State& s = state();
+        return s.root && !s.root->destroyed && pointerNeeded(s.root);
+    }
+
+    bool isChoosingAnswer()
+    {
+        return state().choosingAnswer;
+    }
+
+    void setDialogueOnTop(bool onTop)
+    {
+        state().dialogueOnTop = onTop;
     }
 
     bool isEditFocused()
