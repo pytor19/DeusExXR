@@ -1861,7 +1861,8 @@ namespace {
         {
             vrMenuYaw = std::atan2(vrHead.back.x, vrHead.back.z);
             vrMenuPosition = vrHead.position + dx::Vector { -std::sin(vrMenuYaw), 0, -std::cos(vrMenuYaw) } * VrPanelDistance;
-            if (dx::extension::isChoosingAnswer()) {
+            vrMenuIsAnswers = dx::extension::isChoosingAnswer();
+            if (vrMenuIsAnswers) {
                 // Answers appear where the spoken lines were.
                 vrMenuPosition.y -= VrHudDrop;
             }
@@ -1993,7 +1994,7 @@ namespace {
 
         void vrMenuInput(float delta)
         {
-            if (!vrMenuPlaced) {
+            if (!vrMenuPlaced || vrMenuIsAnswers != dx::extension::isChoosingAnswer()) {
                 vrPlaceMenu();
                 vrMenuPlaced = true;
             }
@@ -2005,7 +2006,8 @@ namespace {
             }
             const vr::HandState& hand = vrHands[vrPointerHand];
             if (hand.tracked) {
-                const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw, VrPanelWidth, VrPanelHeight);
+                const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
+                    vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
                 if (hit.hit) {
                     dx::extension::mouseMove(hit.u * static_cast<float>(vr::Session::SheetWidth), hit.v * static_cast<float>(vr::Session::SheetHeight));
                 }
@@ -2843,8 +2845,8 @@ namespace {
             if (place.x <= 1.0f) {
                 return false;
             }
-            pixelX = (0.5f + place.y / place.x * VrPanelDistance / VrPanelWidth) * static_cast<float>(vr::Session::SheetWidth);
-            pixelY = (0.5f - place.z / place.x * VrPanelDistance / VrPanelHeight) * static_cast<float>(vr::Session::SheetHeight);
+            pixelX = (0.5f + place.y / place.x * VrPanelDistance / VrHudWidth) * static_cast<float>(vr::Session::SheetWidth);
+            pixelY = (0.5f - (place.z / place.x * VrPanelDistance + VrHudDrop) / VrHudHeight) * static_cast<float>(vr::Session::SheetHeight);
             return true;
         }
 
@@ -2934,9 +2936,10 @@ namespace {
             vr::Panel panel;
             panel.sheetWidth = vr::Session::SheetWidth;
             panel.sheetHeight = vr::Session::SheetHeight;
-            panel.width = VrPanelWidth;
-            panel.height = VrPanelHeight;
-            if (vrGui && vrMenuPlaced) {
+            const bool menu = vrGui && vrMenuPlaced;
+            panel.width = menu && !vrMenuIsAnswers ? VrPanelWidth : VrHudWidth;
+            panel.height = menu && !vrMenuIsAnswers ? VrPanelHeight : VrHudHeight;
+            if (menu) {
                 panel.followsHead = false;
                 panel.position = vrMenuPosition;
                 panel.yaw = vrMenuYaw;
@@ -4160,12 +4163,14 @@ namespace {
 #ifdef OPENDEX_HAS_VR
         vr::Session* vrSession = nullptr;
         vr::Anchor vrAnchor;
-        // Two metres away and 62 degrees wide, like the PC mod.
+        // Two metres away. Menus are 62 degrees wide, like the PC mod.
         static constexpr float VrPanelDistance = 2.0f;
         static constexpr float VrPanelWidth = 2.4f;
         static constexpr float VrPanelHeight = 1.8f;
-        // The HUD and dialogue hang lower than menus, so that their top edge is 17 degrees above eye level.
-        static constexpr float VrHudDrop = 0.29f;
+        // The HUD and dialogue are 48 degrees wide, and their top edge is 17 degrees above eye level.
+        static constexpr float VrHudWidth = 1.78f;
+        static constexpr float VrHudHeight = VrHudWidth * 0.75f;
+        static constexpr float VrHudDrop = VrHudHeight / 2 - 0.61f;
         static constexpr float VrTurnSpeed = 180.0f;
         // Anybody closer than three feet makes a cutscene camera step back by three feet.
         static constexpr float VrMetre = vr::UnitsPerMetre;
@@ -4209,6 +4214,7 @@ namespace {
         dx::Vector vrGrip { 14, 6, -9 };
         vr::Stick vrMove;
         dx::Vector vrMenuPosition;
+        bool vrMenuIsAnswers = false;
         float vrMenuYaw = 0;
         float vrScrollWait = 0;
         float vrAmmoTime = 0;
