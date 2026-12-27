@@ -61,7 +61,7 @@ namespace game {
         refreshDisplayRotation();
 
 #ifdef __ANDROID__
-        sensorManager_ = ASensorManager_getInstanceForPackage("com.opende.deusex");
+        sensorManager_ = ASensorManager_getInstanceForPackage("com.pytor19.deusexxr");
         if (!sensorManager_) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "OpenDE_Gyro: ASensorManager_getInstanceForPackage returned null");
         } else {

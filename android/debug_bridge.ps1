@@ -4,7 +4,7 @@ param(
     [switch]$ResolveCrash
 )
 
-$ExtDir = "/sdcard/Android/data/com.opende.deusex/files"
+$ExtDir = "/sdcard/Android/data/com.pytor19.deusexxr/files"
 
 if ($ResolveCrash) {
     $libMain = Get-ChildItem "$PSScriptRoot\app\build\intermediates\cmake" -Filter "libmain.so" -Recurse |

@@ -2893,7 +2893,7 @@ namespace game {
                 const float lh = 26.0f;
                 std::string verStr = st.bridge.appVersion.empty() ? st.params.versionLabel : ("v" + st.bridge.appVersion);
                 dxl_field(ui, &in, lh, nw, tr("Installed", "Instalada"), verStr.c_str(), t->text_focus, 0);
-                dxl_field(ui, &in, lh, nw, tr("Source", "Origem"), "JMAccorsi/OpenDE-Android", t->help, DXL_W_MAY_CUT);
+                dxl_field(ui, &in, lh, nw, tr("Source", "Origem"), "pytor19/DeusExXR", t->help, DXL_W_MAY_CUT);
 
                 std::string updDesc;
                 dxl_rgba updColor = t->text;
