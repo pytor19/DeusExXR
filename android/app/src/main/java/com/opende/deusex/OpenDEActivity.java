@@ -3,6 +3,7 @@ package com.opende.deusex;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
@@ -18,6 +19,8 @@ public class OpenDEActivity extends SDLActivity {
     public static final String EXTRA_MOD_ID = "mod_id";
     public static final String EXTRA_GAME_ROOT = "game_root";
     public static final String EXTRA_LAUNCHER_FONTS = "launcher_fonts";
+    /** Keeps the game on the flat screen when Play is pressed on a headset. */
+    public static final String EXTRA_FLAT = "flat";
 
     private static volatile AndroidBridge sBridge;
 
@@ -152,6 +155,30 @@ public class OpenDEActivity extends SDLActivity {
         if (activity != null) {
             ModManager.setSelectedModId(activity, modId == null ? "" : modId);
         }
+    }
+
+    private static boolean isHeadset(Activity activity) {
+        PackageManager packages = activity.getPackageManager();
+        // Quest reports its own feature rather than Android's.
+        return packages.hasSystemFeature(PackageManager.FEATURE_VR_HEADTRACKING)
+            || packages.hasSystemFeature("oculus.hardware.standalone_vr");
+    }
+
+    /** Opens the chosen game in the headset view. Returns false where there is no headset. */
+    public static boolean startVr(String gameRoot, String modId, String map) {
+        Activity activity = getContext() instanceof Activity ? (Activity) getContext() : null;
+        if (activity == null
+            || !isHeadset(activity)
+            || activity.getIntent().getBooleanExtra(EXTRA_FLAT, false)) {
+            return false;
+        }
+        Intent intent = new Intent(activity, VrActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.putExtra(EXTRA_GAME_ROOT, gameRoot);
+        intent.putExtra(EXTRA_MOD_ID, modId);
+        intent.putExtra(VrActivity.EXTRA_MAP, map);
+        activity.startActivity(intent);
+        return true;
     }
 
     public static void restartToLauncher() {

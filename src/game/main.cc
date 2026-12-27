@@ -275,6 +275,35 @@ namespace {
         }
         env->DeleteLocalRef(activity);
     }
+#ifdef OPENDEX_HAS_VR
+    bool startVrActivity(const std::string& gameRoot, const std::string& mod, const std::string& map)
+    {
+        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!env || !activity) {
+            return false;
+        }
+        bool started = false;
+        jclass cls = env->GetObjectClass(activity);
+        jmethodID mid = env->GetStaticMethodID(cls, "startVr", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
+        if (mid) {
+            jstring rootText = env->NewStringUTF(gameRoot.c_str());
+            jstring modText = env->NewStringUTF(mod.c_str());
+            jstring mapText = env->NewStringUTF(map.c_str());
+            started = env->CallStaticBooleanMethod(cls, mid, rootText, modText, mapText) == JNI_TRUE;
+            env->DeleteLocalRef(rootText);
+            env->DeleteLocalRef(modText);
+            env->DeleteLocalRef(mapText);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            started = false;
+        }
+        env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return started;
+    }
+#endif
 #endif
 
     void saveBmp(const std::string& path, const std::vector<uint8_t>& rgba, int width, int height)
@@ -3513,6 +3542,13 @@ int main(int argc, char** argv)
         if (!outcome.startUrl.empty()) {
             options.map = outcome.startUrl;
         }
+#if defined(__ANDROID__) && defined(OPENDEX_HAS_VR)
+        // The headset view runs in its own process, so the launcher hands the game over and closes.
+        if (startVrActivity(options.gameDir, options.mod, options.map)) {
+            SDL_Quit();
+            return 0;
+        }
+#endif
         returnToLauncher = outcome.returnAfterPlaying;
     }
 #endif
