@@ -2765,7 +2765,19 @@ namespace {
             vrAim(player);
 
             vrWheels(player, delta);
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, vrWheelHand != 1 && (vrHeld[1] & vr::BUTTON_Trigger), false);
+            if (vrWheelHand >= 0) {
+                // The game stands still, so nothing may pile up and happen when it goes on.
+                vrMove = {};
+                vrLoadHold = {};
+                vrSaveHold = {};
+                vrAmmoPending = false;
+                vrPushDone = true;
+                vrPushTime = 0;
+                vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
+                vrMouse(dx::IK_RightMouse, vrUseHeld, false, false);
+                return;
+            }
+            vrMouse(dx::IK_LeftMouse, vrFireHeld, (vrHeld[1] & vr::BUTTON_Trigger) != 0, false);
             // Use acts on what is highlighted. With nothing there, it puts the held item away.
             vrMouse(dx::IK_RightMouse, vrUseHeld, (vrHeld[1] & vr::BUTTON_Lower) != 0, false);
             if (vrPressed(1, vr::BUTTON_Upper)) {
@@ -5623,10 +5635,13 @@ namespace {
                 DX_TRACE_SCOPE("DX_Tick");
 #ifdef OPENDEX_HAS_VR
                 const bool away = vrAway;
+                // The world stands still while the player chooses from a wheel. The wheel itself goes on.
+                const bool frozen = away || vrWheelHand >= 0;
 #else
                 constexpr bool away = false;
+                constexpr bool frozen = false;
 #endif
-                if (world && !touchOverlay.isEditorOpen() && !away) {
+                if (world && !touchOverlay.isEditorOpen() && !frozen) {
                     if (renderer) {
                         renderer->beginAsyncProcedural(viewportTime);
                     }
@@ -5666,9 +5681,9 @@ namespace {
                     lastProcWaitMs = static_cast<float>(static_cast<double>(SDL_GetPerformanceCounter() - tProc0) / perfFreqMs);
                 }
                 handleTravel();
-                bool rumbleGameplay = !gui && !inBackground && !away && world && !world->paused && !touchOverlay.isEditorOpen();
+                bool rumbleGameplay = !gui && !inBackground && !frozen && world && !world->paused && !touchOverlay.isEditorOpen();
                 rumble.samplePlayerState(world ? world->player() : nullptr, delta, rumbleGameplay);
-                rumble.update(delta, gui || inBackground || away || !world || world->paused || touchOverlay.isEditorOpen(), lastInputWasGamepad);
+                rumble.update(delta, gui || inBackground || frozen || !world || world->paused || touchOverlay.isEditorOpen(), lastInputWasGamepad);
             }
             uint64_t tTick1 = SDL_GetPerformanceCounter();
             int width = 0;

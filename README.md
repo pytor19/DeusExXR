@@ -26,7 +26,7 @@ This is an early alpha. The first level has been played through in VR, but not t
 | **Aiming** | Weapons and tools follow your right hand. Bullet trails, empty cases and muzzle light start at the gun. |
 | **Crosshair** | The game's own crosshair floats at the target. It still tightens as your aim settles, and changes colour over friends and enemies. |
 | **Scopes and binoculars** | A magnified view in front of you, instead of zooming your whole sight. |
-| **Wheels** | Hold a grip to choose an item or augmentation from a wheel. |
+| **Wheels** | Hold a grip to choose an item or augmentation from a wheel. The game pauses while you choose. |
 | **Menus and HUD** | Large floating panels. Point with a controller and pull a trigger to select. |
 | **Subtitles** | Outlined text that stays in view. |
 
