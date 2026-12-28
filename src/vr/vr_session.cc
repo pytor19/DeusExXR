@@ -116,6 +116,8 @@ namespace vr {
         XrTime recenterTime = 0;
         XrTime previousDisplayTime = 0;
         float delta = 0;
+        float forecast = 0;
+        FramePace pace;
         int missed = 0;
         uint64_t waitedNs = 0;
         XrFrameState frame = make<XrFrameState>(XR_TYPE_FRAME_STATE);
@@ -724,6 +726,7 @@ void main()
                     begin.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                     s.active = check(xrBeginSession(s.session, &begin), "xrBeginSession");
                     s.previousDisplayTime = 0;
+                    s.pace = {};
                     if (s.active && s.performanceSettings) {
                         PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel = nullptr;
                         if (XR_SUCCEEDED(xrGetInstanceProcAddr(s.instance, "xrPerfSettingsSetPerformanceLevelEXT", reinterpret_cast<PFN_xrVoidFunction*>(&setLevel)))) {
@@ -772,8 +775,19 @@ void main()
         if (elapsed > period + period / 2) {
             s.missed += static_cast<int>((elapsed + period / 2) / period) - 1;
         }
-        s.delta = std::clamp(static_cast<float>(static_cast<double>(elapsed) * 1e-9), 0.0f, 0.25f);
+        s.forecast = std::clamp(static_cast<float>(static_cast<double>(elapsed) * 1e-9), 0.0f, 0.25f);
+#ifdef _WIN32
+        s.delta = static_cast<float>(s.pace.step(static_cast<double>(elapsed) * 1e-9, static_cast<double>(period) * 1e-9));
+#else
+        // The Quest's own forecast is even.
+        s.delta = s.forecast;
+#endif
         return true;
+    }
+
+    float Session::forecastDelta() const
+    {
+        return impl->forecast;
     }
 
     float Session::frameDelta() const

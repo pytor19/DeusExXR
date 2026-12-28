@@ -81,6 +81,8 @@ namespace vr {
         bool beginFrame();
         // Seconds of game time this frame covers, from the headset's own clock.
         float frameDelta() const;
+        // The same by the runtime's unsteady forecast.
+        float forecastDelta() const;
         // Reads both eye poses. False when nothing should be drawn.
         bool locateEyes(std::array<EyePose, 2>& eyes);
         bool beginEye(size_t eye);
