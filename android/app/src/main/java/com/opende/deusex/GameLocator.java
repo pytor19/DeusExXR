@@ -80,24 +80,29 @@ final class GameLocator {
         return null;
     }
 
-    private static boolean hasFile(File dir, String name) {
+    /** The file in this folder with this name in any case, or null. */
+    static File findFile(File dir, String name) {
         if (dir == null || !dir.isDirectory()) {
-            return false;
+            return null;
         }
         File exact = new File(dir, name);
         if (exact.isFile()) {
-            return true;
+            return exact;
         }
         File[] children = dir.listFiles();
         if (children == null) {
-            return false;
+            return null;
         }
         for (File child : children) {
             if (child.isFile() && child.getName().equalsIgnoreCase(name)) {
-                return true;
+                return child;
             }
         }
-        return false;
+        return null;
+    }
+
+    private static boolean hasFile(File dir, String name) {
+        return findFile(dir, name) != null;
     }
 
     static boolean isValidGameRoot(File dir) {

@@ -143,6 +143,7 @@ Install a newer version over the old one, or use **Check for Updates** in the la
 ### If something is wrong
 
 - **The game does not start after Play:** check that `OpenDE` contains the `System` and `Maps` folders themselves, not another folder around them.
+- **"The game cannot start":** DeusExXR changes a copy of your `System/DeusEx.u`, and that only works with the original file of version 1.112fm. Install the game again without mods.
 - **The game disappears behind "Finding position in room":** the headset cannot see enough. Turn on a light.
 - **You prefer the original look:** turn off **VR Visual Enhancements** in the launcher's graphics settings.
 
@@ -218,6 +219,6 @@ An app signed with a different key cannot replace one that is already installed.
 
 The OpenDE code and the VR code are under the [MIT licence](LICENSE).
 
-*Deus Ex* belongs to its owners, and this project is not connected with them. The app carries two things based on the game's own files, both inherited from the projects above: a `DeusEx.u` script package with DXController's changes, and a Portuguese translation of the game's text. No licence is claimed for those.
+*Deus Ex* belongs to its owners, and this project is not connected with them. The app does not contain the game's files. DXController needs changes to the game's `DeusEx.u` script package, so the app carries only the differences and applies them to your own copy during setup. `android/tools/MakePatch.java` makes that patch.
 
 This project was made with the help of AI tools.

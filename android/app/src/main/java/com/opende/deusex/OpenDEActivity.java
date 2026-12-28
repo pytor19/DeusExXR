@@ -1,6 +1,7 @@
 package com.opende.deusex;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -15,6 +16,7 @@ import org.libsdl.app.SDLActivity;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 public class OpenDEActivity extends SDLActivity {
     public static final String EXTRA_MOD_ID = "mod_id";
@@ -179,6 +181,13 @@ public class OpenDEActivity extends SDLActivity {
             || activity.getIntent().getBooleanExtra(EXTRA_FLAT, false)) {
             return false;
         }
+        File root = new File(gameRoot);
+        ScriptPatcher.Result scripts = OverlayInstaller.prepareScripts(activity, root);
+        if (scripts != ScriptPatcher.Result.READY && !ModManager.bringsScripts(root, modId)) {
+            explainScripts(activity, scripts);
+            restartToLauncher();
+            return true;
+        }
         Intent intent = new Intent(activity, VrActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         intent.putExtra(EXTRA_GAME_ROOT, gameRoot);
@@ -186,6 +195,27 @@ public class OpenDEActivity extends SDLActivity {
         intent.putExtra(VrActivity.EXTRA_MAP, map);
         activity.startActivity(intent);
         return true;
+    }
+
+    /** Says why the game cannot start, and waits until it is read. Not for the UI thread. */
+    private static void explainScripts(Activity activity, ScriptPatcher.Result result) {
+        String message = result == ScriptPatcher.Result.OTHER_VERSION
+            ? "Your System/DeusEx.u is a different version, or a mod has changed it. DeusExXR needs the original file "
+                + "from Deus Ex: Game of the Year Edition, version 1.112fm. Install the game again without mods."
+            : "DeusExXR could not prepare System/DeusEx.u. Check that the game files are complete and that the headset "
+                + "has free space.";
+        CountDownLatch read = new CountDownLatch(1);
+        activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
+            .setTitle("The game cannot start")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .setOnDismissListener(dialog -> read.countDown())
+            .show());
+        try {
+            read.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public static void restartToLauncher() {

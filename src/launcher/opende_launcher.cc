@@ -2650,7 +2650,7 @@ namespace game {
                 doSpinner(4, tr("Frame Rate Limit", "Limite de Quadros"), tr("Caps FPS to save battery and reduce heat.", "Limita quadros para economizar bateria e calor."), readSysInt(vidSec.c_str(), "FrameRateLimit", 0), fpsLabels, 8, [&](int v) {
                     writeSysInt(vidSec.c_str(), "FrameRateLimit", v);
                 });
-                doSpinner(5, tr("Language", "Idioma"), tr("Language for launcher and Deus Ex menus.", "Idioma do launcher e menus do jogo."), isPtLanguage() ? 1 : 0, langLabels, 2, [&](int v) {
+                doSpinner(5, tr("Language", "Idioma"), tr("Language for the launcher and settings. The game itself stays in English.", "Idioma do launcher e das opções. O jogo continua em inglês."), isPtLanguage() ? 1 : 0, langLabels, 2, [&](int v) {
                     dx::config::setLanguage(v == 1 ? "ptb" : "int");
                     dx::config::system().save();
                 });
