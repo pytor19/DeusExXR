@@ -123,6 +123,8 @@ namespace vr {
         int width() const;
         int height() const;
         float refreshRate() const;
+        // Vibrates the left (0) or right (1) controller. The strength goes up to 1.
+        void vibrate(size_t hand, float strength, float seconds);
         // Headset frames skipped since the last call.
         int takeMissedFrames();
         // Time spent waiting for the headset to hand over images, since the last call.

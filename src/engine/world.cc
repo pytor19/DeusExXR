@@ -12,6 +12,7 @@
 #include "engine/latent.h"
 #include "engine/props_deusex.h"
 #include "engine/resources.h"
+#include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
 
 #include <algorithm>
@@ -1776,6 +1777,13 @@ namespace dx {
 
         if (a->hasClassBit(CLS_Pawn)) {
             if (pawn::bIsPlayer(a)) {
+                const auto& heavyStep = rumbleHooks().onHeavyStep;
+                if (heavyStep && a == localPlayer && a->cls->findProperty(Name("JoltMagnitude")) && deusexplayer::JoltMagnitude(a) != 0) {
+                    if (actor::Physics(a) == PHYS_Walking) {
+                        heavyStep(std::fabs(deusexplayer::JoltMagnitude(a)));
+                    }
+                    deusexplayer::JoltMagnitude(a) = 0;
+                }
                 static const Name nameUpdateEyeHeight("UpdateEyeHeight");
                 vm::Call eyeHeight(a, nameUpdateEyeHeight);
                 if (eyeHeight.valid()) {

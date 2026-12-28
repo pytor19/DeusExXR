@@ -91,6 +91,7 @@ namespace vr {
         XrAction stickAction = XR_NULL_HANDLE;
         XrAction triggerAction = XR_NULL_HANDLE;
         XrAction gripAction = XR_NULL_HANDLE;
+        XrAction vibrateAction = XR_NULL_HANDLE;
         std::array<std::pair<XrAction, uint32_t>, 5> buttonActions {};
         std::array<XrPath, 2> handPaths {};
         std::array<XrSpace, 2> aimSpaces {};
@@ -250,6 +251,7 @@ namespace vr {
             || !create(XR_ACTION_TYPE_VECTOR2F_INPUT, "stick", "Thumbstick", stickAction)
             || !create(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger", triggerAction)
             || !create(XR_ACTION_TYPE_FLOAT_INPUT, "grip", "Grip", gripAction)
+            || !create(XR_ACTION_TYPE_VIBRATION_OUTPUT, "vibrate", "Vibration", vibrateAction)
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "stick_click", "Thumbstick click", buttonActions[0].first)
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "lower_button", "Lower button", buttonActions[1].first)
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "upper_button", "Upper button", buttonActions[2].first)
@@ -275,6 +277,8 @@ namespace vr {
                 { buttonActions[3].first, "/user/hand/left/input/thumbrest/touch" },
                 { buttonActions[3].first, "/user/hand/right/input/thumbrest/touch" },
                 { buttonActions[4].first, "/user/hand/left/input/menu/click" },
+                { vibrateAction, "/user/hand/left/output/haptic" },
+                { vibrateAction, "/user/hand/right/output/haptic" },
             })) {
             return false;
         }
@@ -297,6 +301,8 @@ namespace vr {
                 { buttonActions[2].first, "/user/hand/right/input/b/click" },
                 { buttonActions[3].first, "/user/hand/left/input/trackpad/touch" },
                 { buttonActions[3].first, "/user/hand/right/input/trackpad/touch" },
+                { vibrateAction, "/user/hand/left/output/haptic" },
+                { vibrateAction, "/user/hand/right/output/haptic" },
             });
 #endif
         for (size_t i = 0; i < 2; i++) {
@@ -1075,6 +1081,18 @@ void main()
     float Session::takeWaitedMs()
     {
         return static_cast<float>(static_cast<double>(std::exchange(impl->waitedNs, 0)) * 1e-6);
+    }
+
+    void Session::vibrate(size_t hand, float strength, float seconds)
+    {
+        auto pulse = make<XrHapticVibration>(XR_TYPE_HAPTIC_VIBRATION);
+        pulse.amplitude = std::clamp(strength, 0.0f, 1.0f);
+        pulse.duration = static_cast<XrDuration>(static_cast<double>(seconds) * 1e9);
+        pulse.frequency = XR_FREQUENCY_UNSPECIFIED;
+        auto info = make<XrHapticActionInfo>(XR_TYPE_HAPTIC_ACTION_INFO);
+        info.action = impl->vibrateAction;
+        info.subactionPath = impl->handPaths[hand];
+        check(xrApplyHapticFeedback(impl->session, &info, reinterpret_cast<const XrHapticBaseHeader*>(&pulse)), "xrApplyHapticFeedback");
     }
 
     int Session::takeMissedFrames()

@@ -30,6 +30,8 @@ This is an early alpha. On the Quest, the first level has been played through in
 | **Wheels** | Hold a grip to choose an item or augmentation from a wheel. The game pauses while you choose. |
 | **Menus and HUD** | Large floating panels. Point with a controller and pull a trigger to select. |
 | **Subtitles** | Outlined text that stays in view. |
+| **Vibration** | Weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both. |
+| **Comfort** | The view does not bob as you walk, or shake when something heavy steps nearby. |
 
 Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game [pauses while you use another window](#using-a-browser-or-another-window-while-you-play). All of this is always on in VR.
 

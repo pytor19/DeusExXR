@@ -314,8 +314,10 @@ namespace game {
         return 0.75f;
     }
 
-    void RumbleEngine::pushChannel(const Channel& ch, bool replaceSameTag)
+    void RumbleEngine::pushChannel(const Channel& wanted, bool replaceSameTag)
     {
+        Channel ch = wanted;
+        ch.handOnly = handOnly_;
         if (settings_.strength == RumbleStrength::Off) {
             return;
         }
@@ -375,6 +377,7 @@ namespace game {
 
     void RumbleEngine::playWeaponFire(std::string_view className, float recoilStrength, int hitDamage, float shotTime, bool silenced, bool handToHand)
     {
+        const HandScope hand(*this);
         if (weaponFireCooldown_ > 0.0f) {
             return;
         }
@@ -479,6 +482,7 @@ namespace game {
 
     void RumbleEngine::playMeleeSwing()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.tag = ChannelTag::WeaponFire;
         ch.priority = 3;
@@ -491,6 +495,7 @@ namespace game {
 
     void RumbleEngine::playMeleeImpact(bool energyBlade, bool shockProd)
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.tag = ChannelTag::WeaponFire;
         ch.priority = 6;
@@ -517,6 +522,7 @@ namespace game {
 
     void RumbleEngine::playDryFire()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 3;
         ch.curve = Curve::Linear;
@@ -530,6 +536,7 @@ namespace game {
 
     void RumbleEngine::playReloadStart()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 3;
         ch.curve = Curve::Linear;
@@ -542,6 +549,7 @@ namespace game {
 
     void RumbleEngine::playReloadFinish()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 4;
         ch.curve = Curve::ExpDecay;
@@ -554,6 +562,7 @@ namespace game {
 
     void RumbleEngine::playGrenadeThrow()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 4;
         ch.curve = Curve::ExpDecay;
@@ -565,6 +574,7 @@ namespace game {
 
     void RumbleEngine::playGrenadePlant()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 5;
         ch.curve = Curve::ExpDecay;
@@ -577,6 +587,7 @@ namespace game {
 
     void RumbleEngine::playGepLockOn()
     {
+        const HandScope hand(*this);
         // Crisp double high-frequency lock-on beep
         Channel c1 {};
         c1.priority = 4;
@@ -672,6 +683,18 @@ namespace game {
         pushChannel(ch);
     }
 
+    void RumbleEngine::playHeavyStep(float strength)
+    {
+        const float t = clamp01(strength);
+        Channel ch {};
+        ch.priority = 3;
+        ch.curve = Curve::Linear;
+        ch.lowStart = 0.35f + 0.65f * t;
+        ch.duration = 0.08f + 0.06f * t;
+        ch.primitiveHint = kPrimThud;
+        pushChannel(ch);
+    }
+
     void RumbleEngine::playLanding(float impactSpeed, bool speedAugActive)
     {
         float spd = std::fabs(impactSpeed);
@@ -704,6 +727,7 @@ namespace game {
 
     void RumbleEngine::playLockpickTick()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.tag = ChannelTag::Lockpick;
         ch.priority = 3;
@@ -717,6 +741,7 @@ namespace game {
 
     void RumbleEngine::playMultitoolPulse()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.tag = ChannelTag::Multitool;
         ch.priority = 3;
@@ -729,6 +754,7 @@ namespace game {
 
     void RumbleEngine::playToolComplete()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 5;
         ch.curve = Curve::ExpDecay;
@@ -779,6 +805,7 @@ namespace game {
 
     void RumbleEngine::playKeypadKey()
     {
+        const HandScope hand(*this);
         Channel ch {};
         ch.priority = 2;
         ch.curve = Curve::Linear;
@@ -791,6 +818,7 @@ namespace game {
 
     void RumbleEngine::playKeypadResult(bool granted)
     {
+        const HandScope hand(*this);
         if (granted) {
             Channel ch {};
             ch.priority = 4;
@@ -817,6 +845,7 @@ namespace game {
 
     void RumbleEngine::playFrob()
     {
+        const HandScope hand(*this);
         if (soundFrobCooldown_ > 0.0f) {
             return;
         }
@@ -1297,6 +1326,8 @@ namespace game {
         float mixHigh = std::max(continuousShakeHigh_, continuousFlameHigh_);
         float mixTrigL = 0.0f;
         float mixTrigR = 0.0f;
+        // The flamethrower is in the right hand. A quake is felt in both.
+        float mixLeft = std::max(continuousShakeLow_, continuousShakeHigh_);
         int maxRemainingMs = (mixLow > 0.01f || mixHigh > 0.01f) ? 80 : 0;
         int chosenPrim = pendingPrimHint_;
 
@@ -1344,6 +1375,9 @@ namespace game {
 
             mixLow = std::max(mixLow, low);
             mixHigh = std::max(mixHigh, high);
+            if (!ch.handOnly) {
+                mixLeft = std::max({ mixLeft, low, high });
+            }
             mixTrigL = std::max(mixTrigL, ch.trigL * env);
             mixTrigR = std::max(mixTrigR, ch.trigR * env);
 
@@ -1363,7 +1397,7 @@ namespace game {
 
         const bool nowZero = mixLow <= 0.005f && mixHigh <= 0.005f && mixTrigL <= 0.005f && mixTrigR <= 0.005f;
         const bool bigJump = (mixLow > lastSentLow_ + 0.14f) || (mixHigh > lastSentHigh_ + 0.14f);
-        const bool isErmOnly = !controllerHasRumble_ && ((androidCaps_ & kCapAmplitudeControl) == 0);
+        const bool isErmOnly = !headsetOutput_ && !controllerHasRumble_ && ((androidCaps_ & kCapAmplitudeControl) == 0);
         const bool hasContinuous = continuousShakeLow_ > 0.01f || continuousFlameLow_ > 0.01f;
 
         hwTimer_ += clampedDt;
@@ -1398,7 +1432,16 @@ namespace game {
                 if (!pendingImpulse_) {
                     chosenPrim = kPrimNone;
                 }
-                applyHardwareOutput(mixLow, mixHigh, mixTrigL, mixTrigR, sendMs, chosenPrim, pendingImpulse_ || bigJump, lastInputWasGamepad);
+                if (headsetOutput_) {
+                    // Short, because the next one follows while the vibration lasts.
+                    headsetOutput_(clamp01(mixLeft * scale), std::max(mixLow, mixHigh), static_cast<float>(std::min(sendMs, 60)) * 0.001f);
+                    activeOutput_ = "Headset";
+                    hwActive_ = true;
+                    lastSentLow_ = mixLow;
+                    lastSentHigh_ = mixHigh;
+                } else {
+                    applyHardwareOutput(mixLow, mixHigh, mixTrigL, mixTrigR, sendMs, chosenPrim, pendingImpulse_ || bigJump, lastInputWasGamepad);
+                }
             }
             hwTimer_ = 0.0f;
             pendingImpulse_ = false;

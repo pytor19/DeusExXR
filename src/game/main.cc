@@ -1235,6 +1235,29 @@ namespace {
                 }
                 rumble.playLanding(impactSpeedZ, speedAug);
             };
+#ifdef OPENDEX_HAS_VR
+            // Shaking the view makes people sick in a headset. The controllers thump instead.
+            if (options.vr) {
+                dx::rumbleHooks().onHeavyStep = [this](float strength) {
+                    rumble.playHeavyStep(strength);
+                };
+                rumble.setHeadsetOutput([this](float left, float right, float seconds) {
+                    if (!vrSession || !vrSession->focused()) {
+                        return;
+                    }
+                    constexpr float least = 0.01f;
+                    if (left > least) {
+                        vrSession->vibrate(0, left, seconds);
+                    }
+                    if (right > least) {
+                        vrSession->vibrate(1, right, seconds);
+                    }
+                    if (vrTestLevel) {
+                        SDL_Log("DeusExXR_VR: vibrates left %.2f right %.2f for %.0f ms", static_cast<double>(left), static_cast<double>(right), static_cast<double>(seconds) * 1e3);
+                    }
+                });
+            }
+#endif
             dx::rumbleHooks().onHearSound = [this](std::string_view soundName, float distance, float radius, bool fromPlayerOrOwned) {
                 rumble.onHearSound(soundName, distance, radius, fromPlayerOrOwned);
 #ifdef OPENDEX_HAS_VR
@@ -2472,6 +2495,11 @@ namespace {
             }
             vrAimed = false;
 
+            // The player's own head does the moving.
+            if (player) {
+                dx::playerpawn::Bob(player) = 0;
+            }
+
             const bool gui = dx::extension::isPointerNeeded();
             const std::array<uint32_t, 2> raw { vrHands[0].buttons, vrHands[1].buttons };
             if (gui != vrGui) {
@@ -2990,6 +3018,14 @@ namespace {
                         dx::pawn::ViewRotation(player) = { 0, yaw, 0 };
                     }
                     vrLayOutKit(player);
+                    return true;
+                }
+                return false;
+            }
+            // "vrstep 0.5" is a heavy footstep nearby, at half strength.
+            if (verb == "vrstep") {
+                if (dx::UObject* player = vrPlayer()) {
+                    dx::vm::Call(player, dx::Name("JoltView")).f(static_cast<float>(std::atof(rest.c_str()))).run();
                     return true;
                 }
                 return false;
@@ -4958,6 +4994,13 @@ namespace {
             const dx::Vector place = dx::actor::Location(player);
             const float speed = (place - vrStepPlace).size2D() / delta;
             vrStepPlace = place;
+            const float eyes = vrBodyLocation(player).z;
+            if (vrStepSpeed > 0) {
+                const float rise = std::fabs(eyes - vrStepEyes);
+                vrStepRise = std::max(vrStepRise, rise);
+                vrStepRises += rise > 0.05f ? 1 : 0;
+            }
+            vrStepEyes = eyes;
             if (speed > 100.0f && speed < 2000.0f) {
                 if (vrStepSpeed > 0) {
                     const float change = std::fabs(speed - vrStepSpeed) / vrStepSpeed;
@@ -4999,10 +5042,12 @@ namespace {
                 static_cast<double>(st.lightsMs), static_cast<double>(st.occludeMs), static_cast<double>(st.skyMs),
                 static_cast<double>(st.bspMs), static_cast<double>(st.actorsMs), st.drawCalls, st.triangles);
             if (pcVr) {
-                SDL_Log("DeusExXR_VR: steps: forecast %.2f to %.2f ms, used %.2f to %.2f ms, running %d frames at %.0f, uneven %d, worst %.0f%%",
+                SDL_Log("DeusExXR_VR: steps: forecast %.2f to %.2f ms, used %.2f to %.2f ms, running %d frames at %.0f, uneven %d, worst %.0f%%, up or down %d, worst %.2f",
                     static_cast<double>(vrForecastShortest) * 1e3, static_cast<double>(vrForecastLongest) * 1e3, static_cast<double>(vrShortest) * 1e3,
                     static_cast<double>(vrLongest) * 1e3, vrStepCount, static_cast<double>(vrStepCount ? vrStepSum / static_cast<float>(vrStepCount) : 0.0f), vrStepUneven,
-                    static_cast<double>(vrStepWorst) * 100.0);
+                    static_cast<double>(vrStepWorst) * 100.0, vrStepRises, static_cast<double>(vrStepRise));
+                vrStepRise = 0;
+                vrStepRises = 0;
                 vrShortest = 1;
                 vrLongest = 0;
                 vrForecastShortest = 1;
@@ -6139,6 +6184,9 @@ namespace {
         bool vrTriggerUses = false;
         dx::Vector vrStepPlace;
         float vrStepSpeed = 0;
+        float vrStepEyes = 0;
+        float vrStepRise = 0;
+        int vrStepRises = 0;
         float vrStepSum = 0;
         float vrStepWorst = 0;
         int vrStepCount = 0;

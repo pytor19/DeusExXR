@@ -4,8 +4,10 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace dx {
     class UObject;
@@ -60,6 +62,9 @@ namespace game {
         const RumbleSettings& settings() const { return settings_; }
 
         void setController(SDL_Gamepad* controller);
+        // Sends everything to a headset's controllers instead: strengths up to 1 for the left and right hand.
+        // What the item in the hand does goes to the right one only. Called again while a vibration lasts.
+        void setHeadsetOutput(std::function<void(float left, float right, float seconds)> output) { headsetOutput_ = std::move(output); }
         void resetPlayerTracking();
         void stopAll();
 
@@ -83,6 +88,7 @@ namespace game {
         void playExplosion(float distance, float radius);
         void playDamage(float amount, std::string_view damageType);
         void playDeath();
+        void playHeavyStep(float strength);
 
         void playLanding(float impactSpeed, bool speedAugActive);
         void playWaterSplash();
@@ -142,6 +148,20 @@ namespace game {
             float highEnd = 0.0f;
             float trigL = 0.0f;
             float trigR = 0.0f;
+            bool handOnly = false;
+        };
+
+        // While one exists, new vibrations belong to the hand that holds the item.
+        class HandScope {
+        public:
+            explicit HandScope(RumbleEngine& engine) : engine_(engine), before_(engine.handOnly_) { engine.handOnly_ = true; }
+            ~HandScope() { engine_.handOnly_ = before_; }
+            HandScope(const HandScope&) = delete;
+            HandScope& operator=(const HandScope&) = delete;
+
+        private:
+            RumbleEngine& engine_;
+            bool before_;
         };
 
         void pushChannel(const Channel& ch, bool replaceSameTag = false);
@@ -151,6 +171,8 @@ namespace game {
 
         RumbleSettings settings_;
         bool initialized_ = false;
+        std::function<void(float, float, float)> headsetOutput_;
+        bool handOnly_ = false;
 
         SDL_Gamepad* controller_ = nullptr;
         bool controllerHasRumble_ = false;
