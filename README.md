@@ -69,6 +69,8 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 To face forward again, hold the Meta button on the right controller.
 
+To keep a browser open beside the game, turn on **Seamless Multitasking** in the headset's experimental settings. See [below](#using-a-browser-or-another-window-while-you-play).
+
 In menus and conversations:
 
 | Control | Action |
@@ -82,14 +84,22 @@ In menus and conversations:
 
 ### Using a browser or another window while you play
 
-You can read hints without leaving the game:
+You can read hints without leaving the game. Press the Meta button on the right controller and open the browser. The game pauses, with its sound, as soon as the menu or a window has the controllers. There are two ways back.
 
-1. Press the Meta button on the right controller and open the browser. The game pauses, with its sound, as soon as the menu or a window has the controllers.
-2. To return, **look up at the "Game paused" sign** above you for about a second, until its bar fills. The headset puts the window away and the game goes on.
+**With Seamless Multitasking (recommended).** The window stays open while you play, and you can switch between it and the game. This is an experimental setting of the headset, and it is off by default:
+
+1. In the headset, open **Settings > Experimental** and turn on **Seamless Multitasking**.
+2. Restart the headset, so that the setting takes effect.
+3. Open a window over the game as above, then select the game to play on.
+
+Meta can change or remove experimental settings. This was tested on a Quest 3 with Horizon OS 210.
+
+**Without it.** **Look up at the "Game paused" sign** above you for about a second, until its bar fills. The headset puts the window away and the game goes on.
 
 The sign is always above the way you face. If you lean back, look straight ahead first, then up.
 
-An open window keeps the controllers, so pressing the Meta button again only opens and closes the headset's menu. A button that you still hold when you return does nothing until you let go of it.
+Without the setting, an open window keeps the controllers, so pressing the Meta button again only opens and closes the headset's menu. A button that you still hold when you return does nothing until you let go of it.
+
 ### Known limits
 
 - Tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
