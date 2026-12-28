@@ -193,6 +193,32 @@ namespace game::vrgun {
         }
         const auto gun = std::find_if(Guns.begin(), Guns.end(), [&](const Gun& g) { return mesh->name == dx::Name(g.mesh); });
         if (gun == Guns.end() || pose.size() < 160) {
+            // The fingers reach farther than a multitool, so its own top corners are used.
+            if (mesh->name == dx::Name("MultitoolPOV")) {
+                float top = -1000;
+                int found = 0;
+                for (const bool measure : { true, false }) {
+                    for (const dx::MeshTriangle& triangle : mesh->triangles()) {
+                        for (const auto vertex : triangle.vertex) {
+                            if (triangle.textureIndex != 0 || static_cast<size_t>(vertex) >= pose.size()) {
+                                continue;
+                            }
+                            const dx::Vector& corner = pose[static_cast<size_t>(vertex)];
+                            if (measure) {
+                                top = std::max(top, corner.z);
+                            } else if (corner.z > top - 0.5f) {
+                                places.muzzle += corner;
+                                found++;
+                            }
+                        }
+                    }
+                }
+                if (found > 0) {
+                    places.muzzle = places.muzzle / static_cast<float>(found);
+                    places.port = places.muzzle;
+                    return places;
+                }
+            }
             // Other items: the part that is farthest ahead, and half way back from it.
             float ahead = pose.front().x;
             for (const dx::Vector& corner : pose) {

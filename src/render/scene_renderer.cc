@@ -7555,6 +7555,34 @@ namespace dx {
         device->setDepthTest(false);
     }
 
+    void SceneRenderer::tintEye(UTexture* texture, const EyeView& eye)
+    {
+        if (!texture || !texture->data) {
+            return;
+        }
+        // The same directions get the same part of the texture in both eyes, so it seems far away.
+        constexpr float reach = 1.4f;
+        const float width = static_cast<float>(bitmap::USize(texture)) / (2.0f * reach);
+        const float height = static_cast<float>(bitmap::VSize(texture)) / (2.0f * reach);
+        device->flushCanvas();
+        device->canvas().drawTile(texture, 0, 0, static_cast<float>(frameWidth), static_cast<float>(frameHeight), (eye.tanLeft + reach) * width,
+            (reach - eye.tanUp) * height, (eye.tanRight - eye.tanLeft) * width, (eye.tanUp - eye.tanDown) * height, {}, BlendStyle::Modulated, true);
+        device->flushCanvas();
+    }
+
+    void SceneRenderer::tintEye(const Vector& strength)
+    {
+        // The canvas leaves out colours when it modulates.
+        drawFullScreen(strength.x * 0.5f, strength.y * 0.5f, strength.z * 0.5f, 1.0f, BlendMode::Modulated);
+    }
+
+    void SceneRenderer::clearEyeDepth()
+    {
+        device->flushCanvas();
+        device->setDepthWrite(true);
+        device->clear(false, true, 1.0f);
+    }
+
     void SceneRenderer::drawActorOverlay(UObject* actor, const Vector& viewLocation, const Rotator& viewRotation, float fov, bool clearZ)
     {
         device->flushCanvas();
@@ -7600,6 +7628,11 @@ namespace dx {
         if (alpha <= 0.001f && fogR <= 0.001f && fogG <= 0.001f && fogB <= 0.001f) {
             return;
         }
+        drawFullScreen(fogR, fogG, fogB, alpha, BlendMode::Highlight);
+    }
+
+    void SceneRenderer::drawFullScreen(float red, float green, float blue, float alpha, BlendMode blend)
+    {
         device->flushCanvas();
         device->setViewport(0, 0, frameWidth, frameHeight);
         device->useShader();
@@ -7612,7 +7645,7 @@ namespace dx {
         device->setDepthWrite(false);
         device->setCulling(false);
         device->setFlags(0);
-        device->setBlend(BlendMode::Highlight);
+        device->setBlend(blend);
         const float w = static_cast<float>(frameWidth);
         const float h = static_cast<float>(frameHeight);
         std::vector<GLVertex> quad(6);
@@ -7623,7 +7656,7 @@ namespace dx {
         quad[4].x = w; quad[4].y = h;
         quad[5].x = 0; quad[5].y = h;
         for (GLVertex& v : quad) {
-            v.setColor(fogR, fogG, fogB, alpha);
+            v.setColor(red, green, blue, alpha);
         }
         device->draw(quad, Primitive::Triangles);
         device->setBlend(BlendMode::Opaque);

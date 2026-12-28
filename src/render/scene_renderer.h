@@ -149,6 +149,13 @@ namespace dx {
         void drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye);
         // Adds light to the picture. The world and held items can hide it.
         void drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye);
+        // Colours the whole picture with a texture that stays in front of the head, the way the game's modulated
+        // surfaces do: middle grey changes nothing.
+        void tintEye(UTexture* texture, const EyeView& eye);
+        // The same with one colour, which can make each part of the light up to twice as strong.
+        void tintEye(const Vector& strength);
+        // What is drawn next shows through everything drawn before.
+        void clearEyeDepth();
         // A transparent picture for menus and the HUD, after both eyes.
         void beginSheet(int width, int height);
         void endSheet();
@@ -200,6 +207,7 @@ namespace dx {
         std::function<bool(UObject* actor, const std::function<void(UObject* item)>& emit)> iteratorHook;
 
     private:
+        void drawFullScreen(float red, float green, float blue, float alpha, BlendMode blend);
         struct Batch {
             UTexture* texture = nullptr;
             uint32_t polyFlags = 0;

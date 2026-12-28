@@ -11,6 +11,7 @@
 #include "engine/console.h"
 #include "engine/input.h"
 #include "engine/props_deusex.h"
+#include "engine/props_extension.h"
 #include "engine/resources.h"
 #include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
@@ -2501,6 +2502,10 @@ namespace {
                 dx::UObject* item = player && wanted ? world->spawn(wanted, player, {}, dx::actor::Location(player), {}, nullptr, true) : nullptr;
                 if (item) {
                     dx::vm::Call(item, dx::Name("GiveTo")).obj(player).run();
+                    dx::UClass* gun = dx::objects::findClass("Engine.Weapon");
+                    if (gun && item->cls->isChildOf(gun)) {
+                        dx::vm::Call(item, dx::Name("GiveAmmo")).obj(player).run();
+                    }
                     dx::vm::Call(player, dx::Name("PutInHand")).obj(item).run();
                 }
                 return item != nullptr;
@@ -2546,6 +2551,13 @@ namespace {
                 found.obj(wanted).run();
                 dx::UObject* aug = found.returnValue() ? *reinterpret_cast<dx::UObject**>(found.returnValue()) : nullptr;
                 const uint32_t* active = vrField<uint32_t>(aug, "bIsActive");
+                // Two augmentations share a place in the body, and only one of them was given.
+                uint32_t* owned = vrField<uint32_t>(aug, "bHasIt");
+                int32_t* strength = vrField<int32_t>(aug, "CurrentLevel");
+                if (owned && strength && !*owned) {
+                    *owned = 1;
+                    *strength = 3;
+                }
                 if (active) {
                     dx::vm::Call(aug, dx::Name(*active ? "Deactivate" : "Activate")).run();
                     SDL_Log("DeusExXR_VR: %s active %d, cloaked %d", rest.c_str(), *active ? 1 : 0, vrCloaked(player) ? 1 : 0);
@@ -2638,7 +2650,11 @@ namespace {
                 dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
                 const uint32_t* scope = vrField<uint32_t>(item, "bHasScope");
                 const uint32_t* zoomed = vrField<uint32_t>(item, "bZoomed");
+                const int32_t* fired = vrField<int32_t>(item, "ClipCount");
+                const uint32_t* ready = vrField<uint32_t>(item, "bReadyToFire");
                 if (item) {
+                    SDL_Log("DeusExXR_VR: %d shots gone from the magazine, ready %d, is the weapon %d, firing key %d, playing %d", fired ? *fired : -1, ready && *ready,
+                        dx::pawn::Weapon(player) == item ? 1 : 0, vrFireHeld ? 1 : 0, vrPlaying(player) ? 1 : 0);
                     SDL_Log("DeusExXR_VR: holding %s in state %s, scope %d, zoomed %d, view %.1f", item->cls->name.str().c_str(), dx::vm::stateName(item).c_str(),
                         scope && *scope, zoomed && *zoomed, static_cast<double>(dx::pawn::FovAngle(player)));
                 }
@@ -3566,6 +3582,9 @@ namespace {
             if (!player || !vrOwnsView(player)) {
                 return true;
             }
+            if (vrTest[1].used) {
+                SDL_Log("DeusExXR_VR: %s makes %s", spawner->cls->name.str().c_str(), cls->name.str().c_str());
+            }
             if (spawner == player) {
                 // The player breathes out through the mouth, not the hand.
                 if (vrEnhanced && cls->name == dx::Name("AirBubble")) {
@@ -3682,7 +3701,7 @@ namespace {
 
         // The game gives the player's own cloak no look. Here the hand and what it holds get the moving static
         // of its cloaked enemies, but brighter, so that they can still be used.
-        void drawVrCloaked(dx::UObject* actor, const dx::EyeView& eye)
+        void drawVrCloaked(dx::UObject* actor, const dx::EyeView& eye, float brightness = VrCloakGlow)
         {
             // The game's numbers for a see-through surface and a see-through object.
             constexpr uint32_t translucentFlag = 4;
@@ -3715,7 +3734,7 @@ namespace {
             const uint32_t unlit = dx::actor::bUnlit(actor);
             dx::actor::Skin(actor) = shimmer;
             dx::actor::Style(actor) = translucentStyle;
-            dx::actor::ScaleGlow(actor) = VrCloakGlow;
+            dx::actor::ScaleGlow(actor) = brightness;
             dx::actor::bUnlit(actor) = 1;
             renderer->drawEyeActor(actor, eye);
             for (int i = 0; i < 8; i++) {
@@ -3725,6 +3744,61 @@ namespace {
             dx::actor::Style(actor) = style;
             dx::actor::ScaleGlow(actor) = glow;
             dx::actor::bUnlit(actor) = unlit;
+        }
+
+        // Tech goggles, the vision augmentation and drink paint patterns over the flat screen. On the panel in front of
+        // the player that would be a box, so they are kept off it and drawn over the whole view.
+        void vrFindVision(dx::UObject* player)
+        {
+            vrVision = {};
+            dx::UObject** hud = player ? vrField<dx::UObject*>(dx::extension::rootWindow(), "hud") : nullptr;
+            dx::UObject** display = hud ? vrField<dx::UObject*>(*hud, "augDisplay") : nullptr;
+            const uint32_t* active = display ? vrField<uint32_t>(*display, "bVisionActive") : nullptr;
+            const int32_t* level = active ? vrField<int32_t>(*display, "visionLevel") : nullptr;
+            const float* reach = active ? vrField<float>(*display, "visionLevelValue") : nullptr;
+            if (active && *active && level && reach) {
+                vrVision.on = true;
+                vrVision.display = *display;
+                vrVision.level = *level;
+                vrVision.reach = *reach;
+            }
+            if (hud && *hud && dx::deusexplayer::drugEffectTimer(player) > 0) {
+                vrVision.hud = *hud;
+                vrVision.haze = dx::window::Background(*hud);
+            }
+        }
+
+        void drawVrVision(dx::UObject* player, const dx::EyeView& eye)
+        {
+            dx::UClass* people = dx::objects::findClass("DeusEx.ScriptedPawn");
+            dx::UClass* bodies = dx::objects::findClass("DeusEx.DeusExCarcass");
+            dx::UClass* flesh = dx::objects::findClass("DeusEx.FleshFragment");
+            if (vrVision.on && vrVision.level >= 1) {
+                bool first = true;
+                for (dx::UObject* actor : world->actors) {
+                    if (!actor || actor->destroyed || !actor->data || dx::actor::bHidden(actor)
+                        || !((people && actor->cls->isChildOf(people)) || (bodies && actor->cls->isChildOf(bodies)) || (flesh && actor->cls->isChildOf(flesh)))) {
+                        continue;
+                    }
+                    // Warm bodies: near ones through walls, others when in sight.
+                    const dx::Vector& place = dx::actor::Location(actor);
+                    if ((place - dx::actor::Location(player)).size() > vrVision.reach && !world->fastLineCheck(place, vrHeadCamera.location)) {
+                        continue;
+                    }
+                    if (first) {
+                        renderer->clearEyeDepth();
+                        first = false;
+                    }
+                    drawVrCloaked(actor, eye, 2.0f);
+                }
+            }
+            if (vrVision.on) {
+                // The game makes green four times as strong and drops the rest. That is right for a box on a screen, but
+                // glaring all around the player, and hides detail.
+                renderer->tintEye({ 0.45f, 1.7f, 0.45f });
+                renderer->tintEye({ 1.0f, 1.45f, 1.0f });
+            }
+            renderer->tintEye(dx::cast<dx::UTexture>(vrVision.haze), eye);
         }
 
         // Where the beam leaves a held gun whose laser is on: a mount under the barrel. The crossbow's is on top,
@@ -4057,6 +4131,14 @@ namespace {
                 return;
             }
             renderer->beginSheet(vr::Session::SheetWidth, vr::Session::SheetHeight);
+            // These colour the whole view instead of the panel.
+            uint32_t* seeing = vrVision.on ? vrField<uint32_t>(vrVision.display, "bVisionActive") : nullptr;
+            if (seeing) {
+                *seeing = 0;
+            }
+            if (vrVision.haze) {
+                dx::window::Background(vrVision.hud) = nullptr;
+            }
             if (player && canvasActor) {
                 // The game's windows are drawn in the flash step.
                 static const dx::Name namePostRenderFlash("PostRenderFlash");
@@ -4068,6 +4150,12 @@ namespace {
                     dx::console::FrameY(console) = static_cast<float>(vr::Session::SheetHeight);
                     dx::vm::Call(console, namePostRender).obj(canvasActor).run();
                 }
+            }
+            if (seeing) {
+                *seeing = 1;
+            }
+            if (vrVision.haze) {
+                dx::window::Background(vrVision.hud) = vrVision.haze;
             }
             renderer->endSheet();
             saveVrShot(".hud.bmp");
@@ -4279,6 +4367,7 @@ namespace {
                     dx::vm::Call(player, namePreRender).obj(canvasActor).run();
                 }
                 vrUpdateEffects(hero, aiming);
+                vrFindVision(aiming ? hero : nullptr);
                 for (dx::UObject* actor : vrShotHidden) {
                     dx::actor::bHidden(actor) = 1;
                 }
@@ -4314,6 +4403,9 @@ namespace {
                                     drawVrBeam(eye);
                                 }
                                 hooks.target = &renderer->canvas();
+                            }
+                            if (aiming) {
+                                drawVrVision(hero, eye);
                             }
                             if (aiming && vrEnhanced) {
                                 drawVrEffects(hero, eye);
@@ -5387,6 +5479,15 @@ namespace {
         dx::Vector vrUsedColour;
         double vrFumesAt = -10;
         double vrBubbleAt = -10;
+        struct VrVision {
+            bool on = false;
+            dx::UObject* display = nullptr;
+            int32_t level = 0;
+            float reach = 0;
+            dx::UObject* hud = nullptr;
+            dx::UObject* haze = nullptr;
+        };
+        VrVision vrVision;
         struct VrItem {
             dx::UObject* actor = nullptr;
             double time = -10;

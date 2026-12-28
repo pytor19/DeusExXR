@@ -11,6 +11,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 - Floating menus and HUD, and subtitles that stay in view.
 - The game's own crosshair at the target, and a magnified view for scopes and binoculars.
 - Bullet trails, empty cases and muzzle light that start at the gun.
+- Tech goggles, Vision Enhancement and the haze from drink fill the whole view. Vision Enhancement shows people through walls.
 - A **VR Visual Enhancements** switch for things that the original game did not have: a laser beam, visible gun mods, cloak shimmer, shield ripples, and glows for healing, tools and items.
 - The launcher from OpenDE-Android, which can download the game from Steam or unpack a GOG installer on the headset.
 
