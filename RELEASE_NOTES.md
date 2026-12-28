@@ -1,37 +1,26 @@
-# openDE v1.0 — Android Port of OpenDE (Deus Ex)
+# DeusExXR 0.1.0 alpha
 
-**openDE** is an Android (`arm64-v8a`, Android 8.0+) fork of **OpenDE** by `jarmitage99`, bringing Deus Ex (2000) natively to Android with built-in GOG & Steam game-data installation, touch controls, gamepad support, PT-BR localization, and OpenGL ES rendering fixes.
+The first release of DeusExXR: *Deus Ex* (2000) in VR, running directly on a Meta Quest 3.
 
-> **Note:** Original Deus Ex game data is **not** included. You can extract your own GOG installer (`.exe`), sign in with Steam (QR code or credentials) to download your copy, or pick an existing Deus Ex folder on your device.
->
-> **AI-Assisted Development:** This Android port and its launcher, installers, touch UI, and rendering fixes were developed with AI assistance.
+You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG. The [README](https://github.com/pytor19/DeusExXR/blob/vr/README.md) explains how to install it, and lists the controls.
 
----
+## What is in it
 
-## Highlights & Changes in This Release
+- Stereo 3D with head tracking, head leaning, and aiming with the right controller.
+- Wheels for items and augmentations.
+- Floating menus and HUD, and subtitles that stay in view.
+- The game's own crosshair at the target, and a magnified view for scopes and binoculars.
+- Bullet trails, empty cases and muzzle light that start at the gun.
+- A **VR Visual Enhancements** switch for things that the original game did not have: a laser beam, visible gun mods, cloak shimmer, shield ripples, and glows for healing, tools and items.
+- The launcher from OpenDE-Android, which can download the game from Steam or unpack a GOG installer on the headset.
 
-### Launcher & Game-Data Installers
-- **Authentic Deus Ex (2000) Launcher UI** (`BootActivity` + `DeusExTheme`): gunmetal/slate-gray vector interface with 45° chamfered panels, PCB-trace backdrop, and segmented progress bar.
-- **Native GOG / Inno Setup Extractor** (`inno_extract.cc`): extracts `setup_deus_ex_goty*.exe` directly on Android, supporting concatenated zlib streams and multi-part `before_install(..., N)` assembly.
-- **Native Steam Login & Depot Downloader** (`SteamInstaller.java`): authenticate via Steam Guard QR code (rendered on-screen) or username/password to download App `6910` / Depot `6911` directly to `/storage/emulated/0/OpenDE`.
-- **Auto-Scan & Folder Picker**: automatically detects existing installations or GOG `.exe` installers on internal storage / SD card.
+## Good to know
 
-### Controls, UI & Localization
-- **Touch Controls + In-Game Layout Editor**: virtual analog stick, customizable action buttons, opacity/scale/sensitivity settings, and auto-hide when a physical controller or keyboard is used.
-- **Gamepad Support**: `SDL_GameController` mapping, stick curves (linear/power/expo/sigmoid), deadzones, and `DXController.u` menu navigation.
-- **Granular UI Scale (`0.25x` steps + `Auto`)**: `Auto` mode targets a `480px` virtual height for clean scaling across Android phones and tablets.
-- **PT-BR Localization**: bundled `.int` and `.u` translation assets alongside `DXController.u`.
+- This is an alpha. The whole game has not been played through in VR yet, so keep several saves.
+- Tested on a Quest 3 only.
+- Weapons are held in the right hand. There is no left-handed mode yet.
+- Removing the app deletes its saves. Copy them to a computer first.
 
-### Graphics & Engine Fixes
-- **Reflective Floor & Translucency Order Fix**: renders translucent level geometry before `flushTranslucent(view)` so held objects and translucent meshes render properly above reflective floors/water.
-- **Intro (`00_Intro.dx`) Mirror Fix**: removed the redundant second `BlendMode::Modulated` pass on lightmapped `PF_Translucent` BSP batches and movers (`drawBatch` & `drawGroup`), fixing the black Z-fighting block on the reflective floor.
+## Thanks
 
----
-
-## Credits & Acknowledgments
-- **Upstream OpenDE:** [jarmitage99](https://github.com/jarmitage99/OpenDE) (MIT License)
-- **Original OpenDE Credits:** `gildor`, `dpJudas`, `jmarshall`, `AnthraX`, `Marco888`
-- **Original Game:** *Deus Ex* by **Ion Storm** / **Eidos Interactive**
-- **Controller Package:** `DXController` (`DXController.u`)
-- **Third-Party Libraries:** `SDL2`, `miniaudio`, `glad`, `stb_image`, `XZ/liblzma`, `zlib`, `JavaSteam` (`in.dragonbra:javasteam`), `BouncyCastle`, `ZXing`
-- **AI-Assisted Development:** Porting, native Android UI/installers, and bugfixes developed with AI assistance.
+OpenDE by jarmitage99, OpenDE-Android by JMAccorsi, Deus Ex VR for PC, DXController by dsgls, deusex-launcher by JuggyMcNutty and JavaSteam by Longi94. Made with the help of AI tools.

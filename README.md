@@ -1,130 +1,200 @@
-<div align="center">
+# DeusExXR
 
-<br />
+*Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3. No PC is needed to play.
 
-<img src="assets/opende-logo.png" alt="OpenDE" width="560" />
-
-<h3>Native Android Port of OpenDE — <em>Deus Ex</em> (2000)</h3>
-
-<p>
-  <a href="https://github.com/JMAccorsi/OpenDE-Android/releases"><img src="https://img.shields.io/github/v/release/JMAccorsi/OpenDE-Android?include_prereleases&style=for-the-badge&logo=android&logoColor=white&color=1f6feb" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B%20(arm64--v8a)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+ arm64-v8a" />
-  <img src="https://img.shields.io/badge/Renderer-OpenGL%20ES%203.2-5586A4?style=for-the-badge&logo=opengl&logoColor=white" alt="OpenGL ES 3.2" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" /></a>
-</p>
-
-<p>
-  <a href="#key-features">Features</a> &nbsp;·&nbsp;
-  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
-  <a href="#controls--input">Controls</a> &nbsp;·&nbsp;
-  <a href="#building">Building</a> &nbsp;·&nbsp;
-  <a href="#credits--upstream">Credits</a>
-</p>
-
-</div>
-
----
-
-**OpenDE Android** is a native `arm64-v8a` port of **[OpenDE](https://github.com/jarmitage99/OpenDE)** — an open-source C++23 reimplementation of the *Deus Ex* (2000) engine that executes the original game's UnrealScript bytecode directly from the shipped `.u` packages on **SDL3** and **OpenGL ES 3.2**.
+DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android), which is the Android port of [OpenDE](https://github.com/jarmitage99/OpenDE), an open-source engine for *Deus Ex*.
 
 > [!IMPORTANT]
-> **Original Game Data Required:** You must own *Deus Ex: Game of the Year Edition* (`1112fm`, Steam or GOG). No copyrighted game files are included in this repository or its releases. You can download or extract your copy **directly on your Android device** using the built-in launcher — no PC required.
+> **You need your own copy of *Deus Ex: Game of the Year Edition*** (Steam or GOG). The game's maps, textures, sounds and music are not included.
+
+- [Overview](#overview)
+- [Installation](#installation)
+- [Build](#build)
+- [Credits and licences](#credits-and-licences)
 
 ---
 
-## Key Features
+## Overview
 
-| Area | Highlights |
+This is an early alpha. The whole game has not been played through in VR yet, so keep several saves.
+
+### What it does
+
+| Area | In VR |
 | :--- | :--- |
-| **Unified SDL3 Launcher** | Built-in `DXLauncher` (adapted from [JuggyMcNutty/deusex-launcher](https://github.com/JuggyMcNutty/deusex-launcher)) with touch & gamepad navigation, live save thumbnails, Saves browser, Screenshots gallery, Mods & Profiles manager, Settings, and interactive 3D controller remapper. |
-| **No-PC Game Setup** | Install *Deus Ex GOTY* directly on-device via **Steam Login / QR Code** ([JavaSteam](https://github.com/Longi94/JavaSteam)), native **GOG Inno Setup `.exe` extractor**, or by pointing to an existing folder on internal storage or SD card. |
-| **Full Gamepad Support** | Powered by [DXController](https://github.com/dsgls/DXController): weapon & augmentation radial wheels, on-screen keyboard, full navigation across menus/terminals/ATMs/keypads, custom stick curves & deadzones, and rotating autosaves. |
-| **Gyro & Touch Controls** | High-rate NDK IMU & external controller gyroscope aiming (`Auto Gravity`, `Yaw`, `Roll`) plus customizable touch controls with live Layout Editor (drag, scale, opacity) that auto-hide when a gamepad or keyboard is used. |
-| **Modern Rendering** | OpenGL ES 3.2 backend with Hor+ widescreen & ultrawide (`> 16:9`) HUD support, anisotropic & trilinear filtering, MSAA/FXAA, bicubic smooth lightmaps, granular UI scaling (`0.25x` steps + `Auto`), Performance HUD, and thermal frame pacing. |
-| **Localization & OTA** | Full **English** and **Portuguese (PT-BR)** live localization, plus built-in **GitHub OTA Updates** with SHA-256 verification and in-place installation. |
+| **View** | Full stereo 3D with head tracking. You can lean around corners with your body. |
+| **Aiming** | Weapons and tools follow your right hand. Bullet trails, empty cases and muzzle light start at the gun. |
+| **Crosshair** | The game's own crosshair floats at the target. It still tightens as your aim settles, and changes colour over friends and enemies. |
+| **Scopes and binoculars** | A magnified view in front of you, instead of zooming your whole sight. |
+| **Wheels** | Hold a grip to choose an item or augmentation from a wheel. |
+| **Menus and HUD** | Large floating panels. Point with a controller and pull a trigger to select. |
+| **Subtitles** | Outlined text that stays in view. |
+
+**VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in the launcher's graphics settings turns it all off:
+
+- a faint laser beam from the gun to its dot
+- silencers, lasers and scopes that you can see on modded guns
+- your hand and held item shimmer while you are cloaked
+- ripples when a shield or a hazmat suit absorbs damage
+- a glow on the hand for healing, medkits and bioelectric cells
+- sparks at the tip of a lockpick or multitool at work
+- a stream of bubbles from the rebreather
+- speed streaks with the speed augmentation
+
+### Controls
+
+| Control | Action |
+| :--- | :--- |
+| Left stick | Walk |
+| Left stick, click | Crouch |
+| Left trigger | Turn the selected augmentation on or off |
+| Left grip, hold | Augmentation wheel |
+| X | Inventory |
+| Y | Goals and notes |
+| Left menu button | Game menu |
+| Left thumb rest, double tap | Switch between walking and running |
+| Right stick, left or right | Turn |
+| Right stick, hold fully up | Throw the held item |
+| Right stick, hold fully down | Drop the held item |
+| Right stick, click | Change ammunition |
+| Right stick, hold click | Laser on or off |
+| Right trigger | Fire, or use the held item |
+| Right grip, tap | Reload |
+| Right grip, hold | Item wheel |
+| A | Use, open, talk |
+| B | Jump |
+| Right thumb rest, double tap | Scope or binoculars |
+
+To face forward again, hold the Meta button on the right controller.
+
+### Known limits
+
+- Tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
+- Weapons are held in the right hand. There is no left-handed mode yet.
+- The game's hands are the original models. They do not follow your fingers.
 
 ---
 
-## Quick Start
+## Installation
 
-> **Requirements:** Android 8.0+ (API 26+) on an `arm64-v8a` device.
+### You need
 
-1. **Install the APK** — Download the latest `openDE-v*-arm64-v8a.apk` from the **[Releases](https://github.com/JMAccorsi/OpenDE-Android/releases)** page.
-2. **Add your game data** — Launch **OpenDE** and open **Install & Updates...** (or follow the first-run wizard) to choose one of three methods:
-   - **Steam:** Sign in via Steam Guard QR code or credentials to download *Deus Ex GOTY* (App `6910` / Depot `6911`).
-   - **GOG Installer:** Pick your `setup_deus_ex_goty*.exe` file to extract it natively on-device.
-   - **Existing Folder:** Select a folder containing `System/`, `Maps/`, `Textures/`, `Sounds/`, and `Music/`.
-3. **Play** — Tap **Play** or **Continue** to jump right in.
+- a Meta Quest 3 or 3S, with [developer mode](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/) turned on
+- your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG
+- about 1 GB of free space on the headset
+- a computer with [SideQuest](https://sidequestvr.com/) or `adb`, for step 1 only
+
+### 1. Install the app
+
+Download the latest `DeusExXR-*-arm64-v8a.apk` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page.
+
+Connect the headset to the computer. Then either install the file with SideQuest, or run:
+
+```bash
+adb install -r DeusExXR-<version>-arm64-v8a.apk
+```
+
+### 2. Open it on the headset
+
+In the headset's app library, choose **Unknown Sources**, then **DeusExXR**. When it asks for access to files, allow it, because the game is kept in a normal folder. The app makes that folder, called `OpenDE`, in the headset's main storage.
+
+### 3. Add your game
+
+Open **Install & Updates...** in the launcher and pick one:
+
+- **Download from Steam**: sign in with the QR code or your account. The app downloads your copy straight to the headset.
+- **Select GOG Installer**: copy your `setup_deus_ex_goty*.exe` to the headset first, then select it.
+- **Copy from a computer**: copy the `System`, `Maps`, `Textures`, `Sounds` and `Music` folders from your *Deus Ex* folder into the `OpenDE` folder on the headset, over USB.
+
+### 4. Play
+
+Press **Play**. The launcher is a flat window, and the game itself starts in VR.
+
+### Updating
+
+Install a newer version over the old one, or use **Check for Updates** in the launcher. Your saves and settings stay.
+
+> [!WARNING]
+> Removing the app also deletes its saves. Before you uninstall, copy `Android/data/com.pytor19.deusexxr/files/Save` to a computer.
+
+### If something is wrong
+
+- **The game does not start after Play:** check that `OpenDE` contains the `System` and `Maps` folders themselves, not another folder around them.
+- **The game disappears behind "Finding position in room":** the headset cannot see enough. Turn on a light.
+- **You prefer the original look:** turn off **VR Visual Enhancements** in the launcher's graphics settings.
 
 ---
 
-## Controls & Input
+## Build
 
-- **Handhelds & Gamepads** *(Retroid, Odin, Xbox, DualSense, Switch Pro, etc.)*: Full plug-and-play support via `DXController` with radial weapon/augmentation wheels and an interactive 3D controller button remapper inside the launcher.
-- **Gyroscope Aiming:** Supports both built-in phone/handheld IMU sensors and external SDL3 controller gyros, with configurable activation modes (`Off`, `Always On`, `Aim`, `Scope`).
-- **Touchscreen:** Virtual stick, action buttons, quick-save, Security Pad exit button, and a live on-screen Layout Editor. Automatically hides whenever physical input is detected.
-- **Keyboard & Mouse:** Supported out of the box.
+### You need
 
----
+| Tool | Version |
+| :--- | :--- |
+| JDK | 17 |
+| Android SDK platform | 34 |
+| Android NDK | `26.3.11579264` |
+| CMake, from the Android SDK | `3.30.5` |
 
-## Building
+Gradle downloads OpenXR and the Java libraries. The C and C++ libraries are in `vendor/`.
 
-<details>
-<summary><strong>Android (Gradle + NDK)</strong></summary>
+### Get the source
 
-Requires **Android SDK (API 34)**, **NDK `26.3.11579264`**, **CMake `3.30.5`**, and **JDK 17**:
+VR development happens on the `vr` branch:
+
+```bash
+git clone -b vr https://github.com/pytor19/DeusExXR.git
+cd DeusExXR
+```
+
+### Build the app
+
+Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the Android SDK, then:
 
 ```bash
 cd android
 ./gradlew assembleRelease
 ```
 
-</details>
+On Windows, use `gradlew.bat`. The result is `android/app/build/outputs/apk/release/deusexxr-release-unsigned.apk`.
 
-<details>
-<summary><strong>Desktop (Linux / Windows / macOS) &amp; Web</strong></summary>
+### Sign and install it
 
-All upstream CMake targets (`deusex`, `deused`, `ucc`, `unit-tests`, and Emscripten WebGL 2) remain supported. All C/C++ dependencies are vendored under `vendor/`:
+Android only installs signed apps. With your own key, and the tools from the SDK's `build-tools` folder:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j"$(nproc)"
+zipalign -p 4 deusexxr-release-unsigned.apk deusexxr.apk
+apksigner sign --ks my-key.jks deusexxr.apk
+adb install -r deusexxr.apk
 ```
 
-- Copy *Deus Ex GOTY (`1112fm`)* data into `game-data/` or set `DEUSEX_GAME_DATA=/path/to/deusex`.
-- Useful flags: `-DSKIP_QA=ON` (skip `clang-format`), `-DSKIP_UT=ON` (skip unit tests).
+An app signed with a different key cannot replace one that is already installed. Copy your saves first, then uninstall the old one.
 
-</details>
+### Where the VR code is
 
----
-
-## Credits & Upstream
-
-This project stands on the shoulders of the *Deus Ex* and open-source communities:
-
-- **[OpenDE](https://github.com/jarmitage99/OpenDE)** — Upstream open-source *Deus Ex* engine & editor by **[jarmitage99](https://github.com/jarmitage99)** (MIT License), with special thanks to Unreal Engine 1 / *Deus Ex* legends credited upstream: **gildor**, **dpJudas**, **jmarshall**, **AnthraX**, and **Marco888**.
-- **[DXLauncher (`deusex-launcher`)](https://github.com/JuggyMcNutty/deusex-launcher)** — Native SDL3 launcher UI toolkit, asset parser, 3D controller preview, and theme system by **[JuggyMcNutty](https://github.com/JuggyMcNutty)**.
-- **[DXController](https://github.com/dsgls/DXController)** — Full gamepad navigation, radial weapon/aug wheels, on-screen keyboard, and rotating autosaves by **[dsgls](https://github.com/dsgls)** (with thanks to **mkentie** for [Deus Exe](https://kentie.net/article/dxguide/)).
-- **[JavaSteam](https://github.com/Longi94/JavaSteam)** — Native Java Steam client & DepotDownloader by **[Longi94 / Dragonbra](https://github.com/Longi94)**.
-
-<details>
-<summary><strong>Third-Party Libraries</strong></summary>
-
-- **[SDL3](https://github.com/libsdl-org/SDL)** & **[SDL3_ttf](https://github.com/libsdl-org/SDL_ttf)** — Windowing, input, gamepad/gyroscope sensors, audio, and text rendering
-- **[FreeType](https://gitlab.freedesktop.org/freetype/freetype)** — Font rasterization
-- **[libxmp](https://github.com/libxmp/libxmp)** — Tracker music (`.umx`) playback
-- **[miniaudio](https://github.com/mackron/miniaudio)** — Low-level audio backend
-- **[glad](https://github.com/Dav1dde/glad)** — OpenGL / OpenGL ES loader
-- **[stb](https://github.com/nothings/stb)** — Image decoding (`stb_image`)
-- **[ZXing](https://github.com/zxing/zxing)** — Steam Guard QR code rendering
-- **[BouncyCastle](https://github.com/bcgit/bc-java)** — Cryptography for Steam authentication
-- **[Apache Commons Compress](https://github.com/apache/commons-compress)** & **[XZ for Java](https://github.com/tukaani-project/xz-java)** — Archive & LZMA decompression
-
-</details>
+| Path | Contents |
+| :--- | :--- |
+| `src/vr/` | The OpenXR session, controllers and VR maths |
+| `src/game/main.cc` | The VR view, hands, input, wheels and panels |
+| `src/game/vr_effects.*`, `src/game/vr_gun.*` | VR Visual Enhancements and gun parts |
+| `src/game/vr_graphics.*` | VR graphics settings |
+| `android/` | The Android app and its installers |
 
 ---
 
-### Legal & Transparency
+## Credits and licences
 
-- **Deus Ex (2000)** is owned by **Ion Storm / Eidos Interactive / Square Enix / Embracer Group**. No proprietary game assets are distributed in this repository or its releases.
-- **AI-Assisted Development Notice:** Parts of this Android port, its launcher integration, native installers, and bug fixes were developed and debugged with AI assistance.
+- **[OpenDE](https://github.com/jarmitage99/OpenDE)** by jarmitage99 is the engine (MIT).
+- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port, with the launcher and game installers.
+- **[Deus Ex VR](https://github.com/gholtorf/deus-ex-vr)**, the PC mod, inspired the VR design and gave some of the VR maths (MIT, see `src/vr/LICENSE-deus-ex-vr.txt`).
+- **[DXController](https://github.com/dsgls/DXController)** by dsgls gives the wheels and controller menus (GPLv3 or later; source in `dxcontroller-src/`).
+- **[deusex-launcher](https://github.com/JuggyMcNutty/deusex-launcher)** by JuggyMcNutty is what the launcher was adapted from.
+- **[JavaSteam](https://github.com/Longi94/JavaSteam)** by Longi94 downloads the game from Steam.
+- [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls. None of their code is used.
+- Other libraries: SDL3, SDL3_ttf, FreeType, OpenXR, libxmp, miniaudio, glad, stb, ZXing, BouncyCastle, Apache Commons Compress and XZ.
+
+The OpenDE code and the VR code are under the [MIT licence](LICENSE).
+
+*Deus Ex* belongs to its owners, and this project is not connected with them. The app carries two things based on the game's own files, both inherited from the projects above: a `DeusEx.u` script package with DXController's changes, and a Portuguese translation of the game's text. No licence is claimed for those.
+
+This project was made with the help of AI tools.
