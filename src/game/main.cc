@@ -2235,6 +2235,8 @@ namespace {
                 return;
             }
             vrAway = away;
+            vrLookReady = false;
+            vrLookTime = 0;
             SDL_Log("DeusExXR_VR: game %s", vrAway ? "paused, something else has the controllers" : "goes on");
             if (vrAway) {
                 rumble.stopAll();
@@ -2282,6 +2284,68 @@ namespace {
             vrAimed = false;
         }
 
+        // An open window keeps the controllers, and the headset's own menu offers no way back to the game.
+        // The head is all the game still sees, so looking up at the sign for a moment brings the player back.
+        void vrLookToReturn(float delta)
+        {
+            const float up = std::asin(std::clamp(-vrHead.back.y, -1.0f, 1.0f)) + vrTestLookUp;
+            if (up < VrSignHeight - 0.17f) {
+                // Someone who leans back must look down first, or the game would never stay paused.
+                vrLookReady = true;
+                vrLookTime = 0;
+                return;
+            }
+            if (!vrLookReady) {
+                return;
+            }
+            vrLookTime += delta;
+            if (vrLookTime < VrLookSeconds) {
+                return;
+            }
+            vrLookReady = false;
+            vrLookTime = 0;
+            vrTestAway = false;
+            vrTestLookUp = 0;
+            SDL_Log("DeusExXR_VR: looked up to return");
+#ifdef __ANDROID__
+            callOpenDEActivityVoidMethod("returnToGame");
+#endif
+        }
+
+        // The sign above the player that says how to get back.
+        void drawVrReturnSign()
+        {
+            constexpr int width = 440;
+            constexpr int height = 120;
+            renderer->beginSheet(vr::Session::SheetWidth, vr::Session::SheetHeight);
+            dx::Canvas2D& canvas = renderer->canvas();
+            canvas.drawRect(0, 0, width, height, { 0, 0, 0, 0.8f }, dx::BlendStyle::Normal);
+            auto* font = dx::cast<dx::UFont>(dx::objects::loadObject("DeusExUI.FontMenuExtraLarge", dx::objects::findClass("Engine.Font")));
+            const auto line = [&](const char* text, float y) {
+                dx::drawText(canvas, font, text, (static_cast<float>(width) - dx::textWidth(font, text, 1)) / 2, y, { 1, 1, 1, 1 }, dx::BlendStyle::Normal, 1);
+            };
+            line("Game paused", 18);
+            line("Look up here to return", 50);
+            const float done = std::min(vrLookTime / VrLookSeconds, 1.0f);
+            canvas.drawRect(40, 92, width - 80, 8, { 0.25f, 0.25f, 0.25f, 1 }, dx::BlendStyle::Normal);
+            canvas.drawRect(40, 92, (width - 80) * done, 8, { 0.35f, 0.75f, 1, 1 }, dx::BlendStyle::Normal);
+            renderer->endSheet();
+            saveVrShot(".hud.bmp");
+            vrSession->endSheet();
+
+            // It turns with the player but keeps its height, so looking up finds it from anywhere.
+            vr::Panel panel;
+            panel.sheetWidth = width;
+            panel.sheetHeight = height;
+            panel.width = 1.1f;
+            panel.height = panel.width * height / width;
+            panel.followsHead = false;
+            panel.yaw = std::atan2(vrHead.back.x, vrHead.back.z);
+            const float level = VrPanelDistance * std::cos(VrSignHeight);
+            panel.position = vrHead.position + dx::Vector { -std::sin(panel.yaw) * level, VrPanelDistance * std::sin(VrSignHeight), -std::cos(panel.yaw) * level };
+            vrSession->showPanel(panel);
+        }
+
         void pollVrInput(float delta)
         {
             lastInputWasGamepad = true;
@@ -2303,6 +2367,7 @@ namespace {
             applyVrTestInput();
             if (vrAway) {
                 vrLetGo();
+                vrLookToReturn(delta);
                 return;
             }
 
@@ -2725,9 +2790,11 @@ namespace {
                 }
                 return item != nullptr;
             }
-            // "vraway 1" acts as if another window had the controllers.
+            // "vraway 1" acts as if another window had the controllers, "vraway 35" as if the player then looked up 35 degrees.
             if (verb == "vraway") {
-                vrTestAway = rest != "0";
+                const float degrees = static_cast<float>(std::atof(rest.c_str()));
+                vrTestAway = degrees != 0;
+                vrTestLookUp = degrees > 1 ? degrees * dx::Pi / 180.0f : 0;
                 return true;
             }
             // "vrlevel 1" looks straight ahead however the headset lies on the table.
@@ -2794,6 +2861,7 @@ namespace {
                 vrTestTurn = 0;
                 vrTestLevel = false;
                 vrTestAway = false;
+                vrTestLookUp = 0;
                 vrTestSide = 0;
                 vrTestTilt = 0;
                 return true;
@@ -4206,6 +4274,10 @@ namespace {
             if (!vrSession->beginSheet()) {
                 return;
             }
+            if (vrAway) {
+                drawVrReturnSign();
+                return;
+            }
             renderer->beginSheet(vr::Session::SheetWidth, vr::Session::SheetHeight);
             // These colour the whole view instead of the panel.
             uint32_t* seeing = vrVision.on ? vrField<uint32_t>(vrVision.display, "bVisionActive") : nullptr;
@@ -5556,6 +5628,12 @@ namespace {
         float vrTestTurn = 0;
         bool vrTestLevel = false;
         bool vrTestAway = false;
+        float vrTestLookUp = 0;
+        // Up from level, in radians: about 32 degrees, clear of a window in front.
+        static constexpr float VrSignHeight = 0.56f;
+        static constexpr float VrLookSeconds = 1.5f;
+        bool vrLookReady = false;
+        float vrLookTime = 0;
         bool vrHadFocus = false;
         // Where the hands really point, for the wheels.
         std::array<vr::EyePose, 2> vrSteadyAims {};

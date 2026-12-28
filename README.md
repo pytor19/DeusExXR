@@ -30,7 +30,7 @@ This is an early alpha. The whole game has not been played through in VR yet, so
 | **Menus and HUD** | Large floating panels. Point with a controller and pull a trigger to select. |
 | **Subtitles** | Outlined text that stays in view. |
 
-Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game pauses while you use the headset's menu or another window. All of this is always on in VR.
+Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game pauses while you use the headset's menu or another window; look up at the sign for a moment to return. All of this is always on in VR.
 
 **VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in the launcher's graphics settings turns it all off:
 
