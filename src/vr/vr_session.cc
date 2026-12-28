@@ -1,18 +1,8 @@
-#ifdef __ANDROID__
-
 #include "vr/vr_session.h"
 
+#include "vr/vr_platform.h"
+
 #include <SDL3/SDL.h>
-#include <jni.h>
-
-#include <EGL/egl.h>
-#include <GLES3/gl3.h>
-#include <GLES2/gl2ext.h>
-
-#define XR_USE_PLATFORM_ANDROID
-#define XR_USE_GRAPHICS_API_OPENGL_ES
-#include <openxr/openxr.h>
-#include <openxr/openxr_platform.h>
 
 #include <algorithm>
 #include <cmath>
@@ -31,36 +21,6 @@ namespace vr {
         // OpenXR promises at least 16 layers. The world and the scope each take one of them.
         constexpr size_t MaxPanels = 14;
 
-        template <typename T>
-        T make(XrStructureType type)
-        {
-            T value {};
-            value.type = type;
-            return value;
-        }
-
-        bool check(XrResult result, const char* what)
-        {
-            if (XR_SUCCEEDED(result)) {
-                return true;
-            }
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: %s failed (%d)", what, static_cast<int>(result));
-            return false;
-        }
-
-        bool hasGlExtension(const char* name)
-        {
-            GLint count = 0;
-            glGetIntegerv(GL_NUM_EXTENSIONS, &count);
-            for (GLint i = 0; i < count; i++) {
-                const char* extension = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
-                if (extension && std::strcmp(extension, name) == 0) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         void setPose(EyePose& target, const XrPosef& pose)
         {
             const XrQuaternionf& q = pose.orientation;
@@ -69,61 +29,40 @@ namespace vr {
             target.up = rotateByQuaternion(q.x, q.y, q.z, q.w, { 0, 1, 0 });
             target.back = rotateByQuaternion(q.x, q.y, q.z, q.w, { 0, 0, 1 });
         }
-
-        EGLDisplay eglScreen = EGL_NO_DISPLAY;
-        EGLConfig eglChosen = nullptr;
-        EGLContext eglGame = EGL_NO_CONTEXT;
-        EGLSurface eglDummy = EGL_NO_SURFACE;
     }
 
-    std::unique_ptr<GlContext> GlContext::create()
+    bool check(XrResult result, const char* what)
     {
-        std::unique_ptr<GlContext> result(new GlContext());
-        eglScreen = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (!eglInitialize(eglScreen, nullptr, nullptr)) {
-            return nullptr;
+        if (XR_SUCCEEDED(result)) {
+            return true;
         }
-        const EGLint configAttributes[] = {
-            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
-            EGL_NONE
-        };
-        EGLint count = 0;
-        if (!eglChooseConfig(eglScreen, configAttributes, &eglChosen, 1, &count) || count < 1) {
-            return nullptr;
-        }
-        const EGLint contextAttributes[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
-        eglGame = eglCreateContext(eglScreen, eglChosen, EGL_NO_CONTEXT, contextAttributes);
-        const EGLint surfaceAttributes[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE };
-        eglDummy = eglCreatePbufferSurface(eglScreen, eglChosen, surfaceAttributes);
-        if (eglGame == EGL_NO_CONTEXT || eglDummy == EGL_NO_SURFACE || !eglMakeCurrent(eglScreen, eglDummy, eglDummy, eglGame)) {
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: no OpenGL ES context (0x%x)", static_cast<unsigned>(eglGetError()));
-            return nullptr;
-        }
-        return result;
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: %s failed (%d)", what, static_cast<int>(result));
+        return false;
     }
 
-    GlContext::~GlContext()
+    bool hasGlExtension(const char* name)
     {
-        if (eglScreen == EGL_NO_DISPLAY) {
-            return;
+        GLint count = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+        for (GLint i = 0; i < count; i++) {
+            const char* extension = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+            if (extension && std::strcmp(extension, name) == 0) {
+                return true;
+            }
         }
-        eglMakeCurrent(eglScreen, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (eglDummy != EGL_NO_SURFACE) {
-            eglDestroySurface(eglScreen, eglDummy);
-        }
-        if (eglGame != EGL_NO_CONTEXT) {
-            eglDestroyContext(eglScreen, eglGame);
-        }
-        eglDummy = EGL_NO_SURFACE;
-        eglGame = EGL_NO_CONTEXT;
+        return false;
     }
 
     struct Session::Impl {
         struct Eye {
             XrSwapchain swapchain = XR_NULL_HANDLE;
             std::vector<GLuint> framebuffers;
+            // Only where the system cannot smooth edges in the headset's image directly.
+            GLuint smoothFramebuffer = 0;
+            GLuint smoothColour = 0;
+            uint32_t image = 0;
+            GLsizei width = 0;
+            GLsizei height = 0;
             bool acquired = false;
         };
 
@@ -132,7 +71,6 @@ namespace vr {
         XrSession session = XR_NULL_HANDLE;
         XrSpace space = XR_NULL_HANDLE;
         XrSessionState state = XR_SESSION_STATE_UNKNOWN;
-        jobject activity = nullptr;
         std::array<Eye, 2> eyes;
         Eye sheet;
         GLuint sheetDepth = 0;
@@ -158,7 +96,6 @@ namespace vr {
         std::array<XrSpace, 2> aimSpaces {};
         std::array<uint32_t, 2> pulled {};
         int64_t format = 0;
-        PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC textureMultisample = nullptr;
         std::array<XrView, 2> views {};
         GLuint depth = 0;
         GLsizei width = 0;
@@ -169,7 +106,7 @@ namespace vr {
         GLsizei largestHeight = 0;
         int samples = MaxEyeSamples;
         float scale = 1;
-        PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC storageMultisample = nullptr;
+        platform::DirectSmoothing direct;
         bool active = false;
         bool srgbControl = false;
         bool performanceSettings = false;
@@ -188,6 +125,9 @@ namespace vr {
         bool createEyes();
         bool createEyeImages();
         bool createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, int smoothing);
+        void depthStorage(int smoothing, GLsizei imageWidth, GLsizei imageHeight) const;
+        void copySmooth(const Eye& target) const;
+        bool suggest(const char* profile, const std::vector<std::pair<XrAction, const char*>>& bindings);
         bool acquire(Eye& target);
         bool release(Eye& target);
         void destroyImages(Eye& target);
@@ -198,26 +138,9 @@ namespace vr {
 
     bool Session::Impl::createInstance()
     {
-        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-        jobject local = static_cast<jobject>(SDL_GetAndroidActivity());
-        JavaVM* vm = nullptr;
-        if (!env || !local || env->GetJavaVM(&vm) != JNI_OK) {
+        if (!platform::startLoader()) {
             return false;
         }
-        activity = env->NewGlobalRef(local);
-        env->DeleteLocalRef(local);
-
-        PFN_xrInitializeLoaderKHR initializeLoader = nullptr;
-        if (!check(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR", reinterpret_cast<PFN_xrVoidFunction*>(&initializeLoader)), "finding the loader")) {
-            return false;
-        }
-        auto loaderInfo = make<XrLoaderInitInfoAndroidKHR>(XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR);
-        loaderInfo.applicationVM = vm;
-        loaderInfo.applicationContext = activity;
-        if (!check(initializeLoader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loaderInfo)), "xrInitializeLoaderKHR")) {
-            return false;
-        }
-
         uint32_t count = 0;
         if (!check(xrEnumerateInstanceExtensionProperties(nullptr, 0, &count, nullptr), "listing extensions")) {
             return false;
@@ -226,7 +149,7 @@ namespace vr {
         if (!check(xrEnumerateInstanceExtensionProperties(nullptr, count, &count, available.data()), "listing extensions")) {
             return false;
         }
-        std::vector<const char*> extensions { XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME, XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME };
+        std::vector<const char*> extensions = platform::requiredExtensions();
         performanceSettings = std::any_of(available.begin(), available.end(), [](const XrExtensionProperties& e) {
             return std::strcmp(e.extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME) == 0;
         });
@@ -234,11 +157,8 @@ namespace vr {
             extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         }
 
-        auto androidInfo = make<XrInstanceCreateInfoAndroidKHR>(XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR);
-        androidInfo.applicationVM = vm;
-        androidInfo.applicationActivity = activity;
         auto info = make<XrInstanceCreateInfo>(XR_TYPE_INSTANCE_CREATE_INFO);
-        info.next = &androidInfo;
+        info.next = platform::instanceInfo();
         SDL_strlcpy(info.applicationInfo.applicationName, "DeusExXR", sizeof(info.applicationInfo.applicationName));
         SDL_strlcpy(info.applicationInfo.engineName, "OpenDE", sizeof(info.applicationInfo.engineName));
         info.applicationInfo.applicationVersion = 1;
@@ -257,24 +177,17 @@ namespace vr {
     bool Session::Impl::createSession()
     {
         // The runtime refuses a session until the app has asked for its graphics requirements.
-        PFN_xrGetOpenGLESGraphicsRequirementsKHR getRequirements = nullptr;
-        if (!check(xrGetInstanceProcAddr(instance, "xrGetOpenGLESGraphicsRequirementsKHR", reinterpret_cast<PFN_xrVoidFunction*>(&getRequirements)), "finding the graphics requirements")) {
+        const void* binding = platform::graphicsBinding(instance, system);
+        if (!binding) {
             return false;
         }
-        auto requirements = make<XrGraphicsRequirementsOpenGLESKHR>(XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR);
-        if (!check(getRequirements(instance, system, &requirements), "reading the graphics requirements")) {
-            return false;
-        }
-        auto binding = make<XrGraphicsBindingOpenGLESAndroidKHR>(XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR);
-        binding.display = eglScreen;
-        binding.config = eglChosen;
-        binding.context = eglGame;
         auto info = make<XrSessionCreateInfo>(XR_TYPE_SESSION_CREATE_INFO);
-        info.next = &binding;
+        info.next = binding;
         info.systemId = system;
         if (!check(xrCreateSession(instance, &info, &session), "xrCreateSession")) {
             return false;
         }
+        platform::keepContext();
         auto spaceInfo = make<XrReferenceSpaceCreateInfo>(XR_TYPE_REFERENCE_SPACE_CREATE_INFO);
         spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
         spaceInfo.poseInReferenceSpace.orientation.w = 1.0f;
@@ -283,6 +196,23 @@ namespace vr {
         }
         spaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
         return check(xrCreateReferenceSpace(session, &spaceInfo, &headSpace), "xrCreateReferenceSpace");
+    }
+
+    bool Session::Impl::suggest(const char* profile, const std::vector<std::pair<XrAction, const char*>>& bindings)
+    {
+        std::vector<XrActionSuggestedBinding> list;
+        for (const auto& [action, text] : bindings) {
+            XrActionSuggestedBinding binding { action, XR_NULL_PATH };
+            if (!check(xrStringToPath(instance, text, &binding.binding), text)) {
+                return false;
+            }
+            list.push_back(binding);
+        }
+        auto suggested = make<XrInteractionProfileSuggestedBinding>(XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING);
+        suggested.countSuggestedBindings = static_cast<uint32_t>(list.size());
+        suggested.suggestedBindings = list.data();
+        return check(xrStringToPath(instance, profile, &suggested.interactionProfile), profile)
+            && check(xrSuggestInteractionProfileBindings(instance, &suggested), "suggesting the controls");
     }
 
     bool Session::Impl::createActions()
@@ -324,32 +254,48 @@ namespace vr {
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "menu_button", "Menu", buttonActions[4].first)) {
             return false;
         }
-        const std::vector<XrActionSuggestedBinding> bindings {
-            { aimAction, path("/user/hand/left/input/aim/pose") },
-            { aimAction, path("/user/hand/right/input/aim/pose") },
-            { stickAction, path("/user/hand/left/input/thumbstick") },
-            { stickAction, path("/user/hand/right/input/thumbstick") },
-            { triggerAction, path("/user/hand/left/input/trigger/value") },
-            { triggerAction, path("/user/hand/right/input/trigger/value") },
-            { gripAction, path("/user/hand/left/input/squeeze/value") },
-            { gripAction, path("/user/hand/right/input/squeeze/value") },
-            { buttonActions[0].first, path("/user/hand/left/input/thumbstick/click") },
-            { buttonActions[0].first, path("/user/hand/right/input/thumbstick/click") },
-            { buttonActions[1].first, path("/user/hand/left/input/x/click") },
-            { buttonActions[1].first, path("/user/hand/right/input/a/click") },
-            { buttonActions[2].first, path("/user/hand/left/input/y/click") },
-            { buttonActions[2].first, path("/user/hand/right/input/b/click") },
-            { buttonActions[3].first, path("/user/hand/left/input/thumbrest/touch") },
-            { buttonActions[3].first, path("/user/hand/right/input/thumbrest/touch") },
-            { buttonActions[4].first, path("/user/hand/left/input/menu/click") },
-        };
-        auto suggested = make<XrInteractionProfileSuggestedBinding>(XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING);
-        suggested.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
-        suggested.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
-        suggested.suggestedBindings = bindings.data();
-        if (!check(xrSuggestInteractionProfileBindings(instance, &suggested), "suggesting the controls")) {
+        if (!suggest("/interaction_profiles/oculus/touch_controller", {
+                { aimAction, "/user/hand/left/input/aim/pose" },
+                { aimAction, "/user/hand/right/input/aim/pose" },
+                { stickAction, "/user/hand/left/input/thumbstick" },
+                { stickAction, "/user/hand/right/input/thumbstick" },
+                { triggerAction, "/user/hand/left/input/trigger/value" },
+                { triggerAction, "/user/hand/right/input/trigger/value" },
+                { gripAction, "/user/hand/left/input/squeeze/value" },
+                { gripAction, "/user/hand/right/input/squeeze/value" },
+                { buttonActions[0].first, "/user/hand/left/input/thumbstick/click" },
+                { buttonActions[0].first, "/user/hand/right/input/thumbstick/click" },
+                { buttonActions[1].first, "/user/hand/left/input/x/click" },
+                { buttonActions[1].first, "/user/hand/right/input/a/click" },
+                { buttonActions[2].first, "/user/hand/left/input/y/click" },
+                { buttonActions[2].first, "/user/hand/right/input/b/click" },
+                { buttonActions[3].first, "/user/hand/left/input/thumbrest/touch" },
+                { buttonActions[3].first, "/user/hand/right/input/thumbrest/touch" },
+                { buttonActions[4].first, "/user/hand/left/input/menu/click" },
+            })) {
             return false;
         }
+#ifdef _WIN32
+        // Runtimes translate the Touch layout for most other controllers. Index controllers get their own.
+        suggest("/interaction_profiles/valve/index_controller", {
+                { aimAction, "/user/hand/left/input/aim/pose" },
+                { aimAction, "/user/hand/right/input/aim/pose" },
+                { stickAction, "/user/hand/left/input/thumbstick" },
+                { stickAction, "/user/hand/right/input/thumbstick" },
+                { triggerAction, "/user/hand/left/input/trigger/value" },
+                { triggerAction, "/user/hand/right/input/trigger/value" },
+                { gripAction, "/user/hand/left/input/squeeze/value" },
+                { gripAction, "/user/hand/right/input/squeeze/value" },
+                { buttonActions[0].first, "/user/hand/left/input/thumbstick/click" },
+                { buttonActions[0].first, "/user/hand/right/input/thumbstick/click" },
+                { buttonActions[1].first, "/user/hand/left/input/a/click" },
+                { buttonActions[1].first, "/user/hand/right/input/a/click" },
+                { buttonActions[2].first, "/user/hand/left/input/b/click" },
+                { buttonActions[2].first, "/user/hand/right/input/b/click" },
+                { buttonActions[3].first, "/user/hand/left/input/trackpad/touch" },
+                { buttonActions[3].first, "/user/hand/right/input/trackpad/touch" },
+            });
+#endif
         for (size_t i = 0; i < 2; i++) {
             auto spaceInfo = make<XrActionSpaceCreateInfo>(XR_TYPE_ACTION_SPACE_CREATE_INFO);
             spaceInfo.action = aimAction;
@@ -380,7 +326,7 @@ namespace vr {
 
         // The game's shaders already write display-ready colours. Storing them unchanged
         // in an sRGB image lets the headset read them correctly.
-        srgbControl = hasGlExtension("GL_EXT_sRGB_write_control");
+        srgbControl = platform::srgbControl();
         const int64_t wanted = srgbControl ? GL_SRGB8_ALPHA8 : GL_RGBA8;
         if (!check(xrEnumerateSwapchainFormats(session, 0, &count, nullptr), "listing image formats")) {
             return false;
@@ -395,11 +341,7 @@ namespace vr {
         }
 
         format = wanted;
-        textureMultisample = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
-        storageMultisample = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
-        if (!hasGlExtension("GL_EXT_multisampled_render_to_texture") || !textureMultisample) {
-            storageMultisample = nullptr;
-        }
+        direct = platform::directSmoothing();
         if (!createEyeImages()) {
             return false;
         }
@@ -409,14 +351,10 @@ namespace vr {
         if (!createImages(sheet, SheetWidth, SheetHeight, sheetDepth, 1)) {
             return false;
         }
-        const int smoothing = storageMultisample ? MaxEyeSamples : 1;
+        const int smoothing = MaxEyeSamples;
         glGenRenderbuffers(1, &scopeDepth);
         glBindRenderbuffer(GL_RENDERBUFFER, scopeDepth);
-        if (smoothing > 1) {
-            storageMultisample(GL_RENDERBUFFER, smoothing, GL_DEPTH24_STENCIL8, ScopeSize, ScopeSize);
-        } else {
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, ScopeSize, ScopeSize);
-        }
+        depthStorage(smoothing, ScopeSize, ScopeSize);
         if (!createImages(scope, ScopeSize, ScopeSize, scopeDepth, smoothing)) {
             return false;
         }
@@ -424,6 +362,17 @@ namespace vr {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         SDL_Log("DeusExXR_VR: ready, srgbControl=%d", srgbControl ? 1 : 0);
         return true;
+    }
+
+    void Session::Impl::depthStorage(int smoothing, GLsizei imageWidth, GLsizei imageHeight) const
+    {
+        if (smoothing > 1 && direct.storage) {
+            direct.storage(smoothing, GL_DEPTH24_STENCIL8, imageWidth, imageHeight);
+        } else if (smoothing > 1) {
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, smoothing, GL_DEPTH24_STENCIL8, imageWidth, imageHeight);
+        } else {
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, imageWidth, imageHeight);
+        }
     }
 
     bool Session::Impl::createEyeImages()
@@ -435,14 +384,10 @@ namespace vr {
         };
         width = sized(recommendedWidth, largestWidth);
         height = sized(recommendedHeight, largestHeight);
-        const int smoothing = storageMultisample ? samples : 1;
+        const int smoothing = samples;
         glGenRenderbuffers(1, &depth);
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        if (smoothing > 1) {
-            storageMultisample(GL_RENDERBUFFER, smoothing, GL_DEPTH24_STENCIL8, width, height);
-        } else {
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-        }
+        depthStorage(smoothing, width, height);
         for (Eye& eye : eyes) {
             if (!createImages(eye, width, height, depth, smoothing)) {
                 return false;
@@ -493,9 +438,27 @@ namespace vr {
             || !check(xrEnumerateSwapchainImages(target.swapchain, 0, &count, nullptr), "listing images")) {
             return false;
         }
-        std::vector<XrSwapchainImageOpenGLESKHR> images(count, make<XrSwapchainImageOpenGLESKHR>(XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR));
+        std::vector<platform::SwapchainImage> images(count, make<platform::SwapchainImage>(platform::SwapchainImageType));
         if (!check(xrEnumerateSwapchainImages(target.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())), "listing images")) {
             return false;
+        }
+        platform::keepContext();
+        target.width = imageWidth;
+        target.height = imageHeight;
+        const bool copied = smoothing > 1 && !direct.attach;
+        if (copied) {
+            glGenRenderbuffers(1, &target.smoothColour);
+            glBindRenderbuffer(GL_RENDERBUFFER, target.smoothColour);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, smoothing, static_cast<GLenum>(format), imageWidth, imageHeight);
+            glGenFramebuffers(1, &target.smoothFramebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, target.smoothFramebuffer);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target.smoothColour);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthBuffer);
+            const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: the smooth picture cannot be drawn to (0x%x)", status);
+                return false;
+            }
         }
         target.framebuffers.resize(images.size());
         glGenFramebuffers(static_cast<GLsizei>(images.size()), target.framebuffers.data());
@@ -507,12 +470,14 @@ namespace vr {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             glBindTexture(GL_TEXTURE_2D, 0);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffers[i]);
-            if (smoothing > 1) {
-                textureMultisample(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0, smoothing);
+            if (smoothing > 1 && direct.attach) {
+                direct.attach(images[i].image, smoothing);
             } else {
                 glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[i].image, 0);
             }
-            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthBuffer);
+            if (!copied) {
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthBuffer);
+            }
             const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
             if (status != GL_FRAMEBUFFER_COMPLETE) {
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: image %d cannot be drawn to (0x%x)", static_cast<int>(i), status);
@@ -534,7 +499,9 @@ namespace vr {
         if (!check(xrWaitSwapchainImage(target.swapchain, &wait), "xrWaitSwapchainImage")) {
             return false;
         }
-        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffers[image]);
+        platform::keepContext();
+        target.image = image;
+        glBindFramebuffer(GL_FRAMEBUFFER, target.smoothFramebuffer ? target.smoothFramebuffer : target.framebuffers[image]);
         if (srgbControl) {
             glDisable(GL_FRAMEBUFFER_SRGB_EXT);
         }
@@ -549,10 +516,25 @@ namespace vr {
             return false;
         }
         target.acquired = false;
-        const GLenum unused[] = { GL_DEPTH_STENCIL_ATTACHMENT };
-        glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, unused);
+        platform::discardDepth();
+        if (target.smoothFramebuffer) {
+            copySmooth(target);
+        }
+        if (&target == &eyes[0]) {
+            platform::mirror(target.framebuffers[target.image], target.width, target.height);
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        return check(xrReleaseSwapchainImage(target.swapchain, nullptr), "xrReleaseSwapchainImage");
+        const bool released = check(xrReleaseSwapchainImage(target.swapchain, nullptr), "xrReleaseSwapchainImage");
+        platform::keepContext();
+        return released;
+    }
+
+    void Session::Impl::copySmooth(const Eye& target) const
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target.smoothFramebuffer);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffers[target.image]);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
 
     void Session::Impl::destroyImages(Eye& target)
@@ -560,6 +542,8 @@ namespace vr {
         if (!target.framebuffers.empty()) {
             glDeleteFramebuffers(static_cast<GLsizei>(target.framebuffers.size()), target.framebuffers.data());
         }
+        glDeleteFramebuffers(1, &target.smoothFramebuffer);
+        glDeleteRenderbuffers(1, &target.smoothColour);
         if (target.swapchain != XR_NULL_HANDLE) {
             xrDestroySwapchain(target.swapchain);
         }
@@ -568,7 +552,7 @@ namespace vr {
 
     void Session::Impl::createMask()
     {
-        const char* corners = R"(#version 300 es
+        const char* corners = R"(
 out vec2 place;
 void main()
 {
@@ -577,8 +561,7 @@ void main()
 })";
         // Multiplies the colour already there, and replaces its opacity: a dark rim around the glass,
         // and nothing outside it.
-        const char* round = R"(#version 300 es
-precision highp float;
+        const char* round = R"(
 in vec2 place;
 out vec4 value;
 void main()
@@ -590,7 +573,12 @@ void main()
         maskProgram = glCreateProgram();
         for (const auto& [kind, text] : { std::pair { GL_VERTEX_SHADER, corners }, std::pair { GL_FRAGMENT_SHADER, round } }) {
             const GLuint shader = glCreateShader(static_cast<GLenum>(kind));
-            glShaderSource(shader, 1, &text, nullptr);
+#ifdef _WIN32
+            const char* parts[] = { "#version 330 core", text };
+#else
+            const char* parts[] = { "#version 300 es\nprecision highp float;", text };
+#endif
+            glShaderSource(shader, 2, parts, nullptr);
             glCompileShader(shader);
             glAttachShader(maskProgram, shader);
             glDeleteShader(shader);
@@ -682,11 +670,7 @@ void main()
         if (instance != XR_NULL_HANDLE) {
             xrDestroyInstance(instance);
         }
-        if (activity) {
-            if (JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv())) {
-                env->DeleteGlobalRef(activity);
-            }
-        }
+        platform::stopLoader();
     }
 
     Session::Session()
@@ -775,6 +759,7 @@ void main()
         if (!check(xrWaitFrame(s.session, nullptr, &s.frame), "xrWaitFrame") || !check(xrBeginFrame(s.session, nullptr), "xrBeginFrame")) {
             return false;
         }
+        platform::keepContext();
         s.framePending = true;
         // Just after waking, the headset can report no period for a frame.
         const XrDuration period = s.frame.predictedDisplayPeriod > 0 ? s.frame.predictedDisplayPeriod : XrDuration { 13888889 };
@@ -920,6 +905,17 @@ void main()
         return true;
     }
 
+    void Session::prepareRead()
+    {
+        for (const Impl::Eye* target : { &impl->eyes[0], &impl->eyes[1], &impl->sheet, &impl->scope }) {
+            if (target->acquired && target->smoothFramebuffer) {
+                impl->copySmooth(*target);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, target->framebuffers[target->image]);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target->smoothFramebuffer);
+            }
+        }
+    }
+
     void Session::roundScope()
     {
         impl->drawMask();
@@ -1028,6 +1024,8 @@ void main()
         info.layerCount = static_cast<uint32_t>(layers.size());
         info.layers = layers.empty() ? nullptr : layers.data();
         check(xrEndFrame(s.session, &info), "xrEndFrame");
+        platform::keepContext();
+        platform::showMirror();
     }
 
     bool Session::takeRecenter()
@@ -1063,5 +1061,3 @@ void main()
         return result;
     }
 }
-
-#endif

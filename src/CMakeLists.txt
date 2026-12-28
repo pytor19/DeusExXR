@@ -7,6 +7,10 @@ set(DEUSEX_WARNINGS
   -Wswitch-enum -Wundef -Wuninitialized -Wunused
 )
 
+if(MSVC)
+  set(DEUSEX_WARNINGS /W3 /permissive- /Zc:preprocessor /Zc:__cplusplus /bigobj /FI${CMAKE_SOURCE_DIR}/cmake/msvc/compat.h)
+endif()
+
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
   list(APPEND DEUSEX_WARNINGS -Wno-restrict)
 endif()
@@ -68,12 +72,29 @@ if(ANDROID)
   target_link_libraries(dxl-ui PUBLIC SDL3::SDL3 SDL3_ttf::SDL3_ttf libxmp-lite::xmp_lite_static m)
 
   find_package(OpenXR REQUIRED CONFIG)
-  file(GLOB DX_VR_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vr/*.cc)
+  file(GLOB DX_VR_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vr/*.cc ${CMAKE_CURRENT_SOURCE_DIR}/vr/android/*.cc)
   add_library(deusex SHARED ${DX_GAME_SOURCES} ${DX_VR_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/launcher/opende_launcher.cc)
   set_target_properties(deusex PROPERTIES OUTPUT_NAME "main")
   target_compile_definitions(deusex PRIVATE OPENDEX_HAS_DXLAUNCHER=1 OPENDEX_HAS_VR=1)
   target_include_directories(deusex SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/vendor/xz/src/liblzma/api)
   target_link_libraries(deusex PRIVATE dx-render dxl-ui SDL3::SDL3 OpenXR::openxr_loader EGL GLESv3 android log atomic liblzma z)
+elseif(DEUSEXXR_PCVR)
+  file(GLOB DX_VR_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vr/*.cc ${CMAKE_CURRENT_SOURCE_DIR}/vr/windows/*.cc)
+  add_executable(deusex WIN32 ${DX_GAME_SOURCES} ${DX_VR_SOURCES}
+    ${CMAKE_SOURCE_DIR}/cmake/msvc/deusexxr.rc ${CMAKE_SOURCE_DIR}/cmake/msvc/deusexxr.manifest)
+  set_target_properties(deusex PROPERTIES OUTPUT_NAME "DeusExXR")
+  target_compile_definitions(deusex PRIVATE OPENDEX_HAS_VR=1)
+  target_compile_definitions(dx-engine PRIVATE OPENDEX_USER_FOLDER="DeusExXR")
+  target_include_directories(deusex SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/vendor/openxr/include)
+  target_link_libraries(deusex PRIVATE dx-render SDL3::SDL3-static opengl32 bcrypt ole32 advapi32
+    ${CMAKE_SOURCE_DIR}/vendor/openxr/lib/x64/openxr_loader.lib)
+  target_link_options(deusex PRIVATE /STACK:16777216)
+  # Everything the game needs lands next to it, ready to run or to pack.
+  add_custom_command(TARGET deusex POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/vendor/openxr/lib/x64/openxr_loader.dll $<TARGET_FILE_DIR:deusex>
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/android/app/src/main/assets/dxcontroller $<TARGET_FILE_DIR:deusex>/dxcontroller
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/android/app/src/main/assets/licenses $<TARGET_FILE_DIR:deusex>/licenses
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/DeusExXR-PCVR-Installer/files $<TARGET_FILE_DIR:deusex>)
 else()
   add_executable(deusex ${DX_GAME_SOURCES})
   target_link_libraries(deusex PRIVATE dx-render SDL3::SDL3-static)
@@ -111,16 +132,18 @@ target_include_directories(dx-compiler PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dx-compiler PUBLIC dx-engine)
 list(APPEND DX_TARGETS dx-compiler)
 
-if(NOT EMSCRIPTEN AND NOT ANDROID)
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT (DEUSEXXR_PCVR AND SKIP_UT))
   file(GLOB DX_UCC_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ucc/*.cc)
   add_executable(ucc ${DX_UCC_SOURCES})
   target_link_libraries(ucc PRIVATE dx-compiler SDL3::SDL3-static)
   target_compile_definitions(ucc PRIVATE DEUSEX_GAME_DATA="${DEUSEX_GAME_DATA}")
-  target_link_options(ucc PRIVATE -static-libstdc++ -static-libgcc)
+  if(NOT MSVC)
+    target_link_options(ucc PRIVATE -static-libstdc++ -static-libgcc)
+  endif()
   list(APPEND DX_TARGETS ucc)
 endif()
 
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT DEUSEXXR_PCVR)
   file(GLOB DX_EDITOR_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/editor/*.cc)
   if(DX_EDITOR_SOURCES)
     add_executable(deused ${DX_EDITOR_SOURCES})
@@ -151,7 +174,7 @@ foreach(tgt ${DX_TARGETS})
   endif()
 
   target_compile_options(${tgt} PRIVATE
-    $<$<CONFIG:Debug>:-D_GLIBCXX_ASSERTIONS>
+    $<$<AND:$<CONFIG:Debug>,$<NOT:$<BOOL:${MSVC}>>>:-D_GLIBCXX_ASSERTIONS>
   )
 endforeach()
 
@@ -161,6 +184,6 @@ elseif(OPENDE_PGO_USE)
   target_link_options(deusex PRIVATE -fprofile-use=${OPENDE_PGO_USE})
 endif()
 
-if(NOT EMSCRIPTEN AND NOT ANDROID)
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT MSVC)
   target_link_options(deusex PRIVATE -static-libstdc++ -static-libgcc)
 endif()

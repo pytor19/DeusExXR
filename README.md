@@ -1,6 +1,6 @@
 # DeusExXR
 
-*Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3. No PC is needed to play.
+*Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3, or on a PC with a PC VR headset.
 
 DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android), which is the Android port of [OpenDE](https://github.com/jarmitage99/OpenDE), an open-source engine for *Deus Ex*.
 
@@ -9,6 +9,7 @@ DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE
 
 - [Overview](#overview)
 - [Installation](#installation)
+- [PC VR](#pc-vr)
 - [Build](#build)
 - [Credits and licences](#credits-and-licences)
 
@@ -16,7 +17,7 @@ DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE
 
 ## Overview
 
-This is an early alpha. The first level has been played through in VR, but not the whole game yet, so keep several saves.
+This is an early alpha. On the Quest, the first level has been played through in VR, but not the whole game yet, so keep several saves.
 
 ### What it does
 
@@ -55,7 +56,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 | X, hold | Quick load. The game asks first |
 | Y | Goals and notes |
 | Y, hold | Quick save |
-| Left menu button | Game menu |
+| Left menu button | Game menu. On a PC, press X and Y together |
 | Left thumb rest, double tap | Switch between walking and running |
 | Right stick, left or right | Turn |
 | Right stick, hold fully up | Throw the held item |
@@ -69,7 +70,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 | B | Jump |
 | Right thumb rest, double tap | Scope or binoculars |
 
-To face forward again, hold the Meta button on the right controller.
+To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.
 
 **Saving:** there is one quick save, and each new one replaces it. The game cannot save during a radio message, and tells you so. It also saves by itself every five minutes and keeps the last three of these saves. You can change or turn off the autosave in the game's settings. Use the game menu for saves that you want to keep.
 
@@ -90,6 +91,8 @@ A keyboard opens when you select a text field, such as your character's name, a 
 
 ### Using a browser or another window while you play
 
+This section is about the Quest version. On a PC, the game pauses while the SteamVR menu is open and goes on when you close it.
+
 You can read hints without leaving the game. Press the Meta button on the right controller and open the browser. The game pauses, with its sound, as soon as the menu or a window has the controllers. There are two ways back.
 
 **With Seamless Multitasking (recommended).** The window stays open while you play, and you can switch between it and the game. This is an experimental setting of the headset, and it is off by default:
@@ -108,7 +111,9 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 
 ### Known limits
 
-- Tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
+- The Quest version was tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
+- The PC version is new. So far it has been tested with a virtual headset only, not with a real one.
+- Mod support is pending. OpenDE does not support mods yet, so play the original game without them for now.
 - Weapons are held in the right hand. There is no left-handed mode yet.
 - The game's hands are the original models. They do not follow your fingers.
 
@@ -164,9 +169,37 @@ Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. The
 
 ---
 
-## Build
+## PC VR
+
+The PC version is the same game with the same VR features and controls. It has no release yet, so for now you have to [build it](#build-the-pc-version).
 
 ### You need
+
+- 64-bit Windows 10 or 11
+- a headset that works with SteamVR or another OpenXR runtime, and controllers with thumbsticks
+- your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG, installed on the PC. DeusExXR only reads it and never changes it
+
+### Play
+
+Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts straight in VR, without a launcher, and a window on the monitor shows what you see. It finds the Steam and GOG versions by itself, and asks for the folder if it finds neither.
+
+**In the SteamVR library:** run `Add to SteamVR.bat` once, or tick the box in the installer. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
+
+**Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y, and the touchpad is the thumb rest. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
+
+**Saves and settings** are in `%APPDATA%\DeusExXR`, with a log in `DeusExXR.log`. They are separate from the Quest's.
+
+| Option | Effect |
+| :--- | :--- |
+| `--game <folder>` | Uses this Deus Ex folder |
+| `--no-vr` | Plays on the monitor |
+| `--steamvr add`, `--steamvr remove` | Adds or removes the SteamVR icon |
+
+---
+
+## Build
+
+### You need for the Quest version
 
 | Tool | Version |
 | :--- | :--- |
@@ -186,7 +219,7 @@ git clone -b vr https://github.com/pytor19/DeusExXR.git
 cd DeusExXR
 ```
 
-### Build the app
+### Build the Quest version
 
 Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the Android SDK, then:
 
@@ -209,15 +242,27 @@ adb install -r deusexxr.apk
 
 An app signed with a different key cannot replace one that is already installed. Uninstall the old one first. Your saves stay, but not your settings.
 
+### Build the PC version
+
+You need Visual Studio 2022 with **Desktop development with C++**, and CMake 3.25 or newer. Everything else is in the repository.
+
+```powershell
+.\build-pcvr.ps1
+```
+
+The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved. `-Package` also makes a zip of it. For an installer, open `DeusExXR-PCVR-Installer\DeusExXR.iss` in [Inno Setup](https://jrsoftware.org/isinfo.php) 6 afterwards.
+
 ### Where the VR code is
 
 | Path | Contents |
 | :--- | :--- |
-| `src/vr/` | The OpenXR session, controllers and VR maths |
+| `src/vr/` | The OpenXR session, controllers and VR maths, shared by both versions |
+| `src/vr/android/`, `src/vr/windows/` | What only the Quest or only the PC version needs |
 | `src/game/main.cc` | The VR view, hands, input, wheels and panels |
 | `src/game/vr_effects.*`, `src/game/vr_gun.*` | VR Visual Enhancements and gun parts |
 | `src/game/vr_graphics.*` | VR graphics settings |
 | `android/` | The Android app and its installers |
+| `DeusExXR-PCVR-Installer/` | The PC installer and the SteamVR icon |
 
 ---
 
@@ -229,7 +274,7 @@ An app signed with a different key cannot replace one that is already installed.
 - **[DXController](https://github.com/dsgls/DXController)** by dsgls gives the wheels and controller menus (GPLv3 or later; source in `dxcontroller-src/`).
 - **[deusex-launcher](https://github.com/JuggyMcNutty/deusex-launcher)** by JuggyMcNutty is what the launcher was adapted from.
 - **[JavaSteam](https://github.com/Longi94/JavaSteam)** by Longi94 downloads the game from Steam.
-- [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls. None of their code is used.
+- [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls and the way this repository is laid out. None of their code is used.
 - Other libraries: SDL3, SDL3_ttf, FreeType, OpenXR, libxmp, miniaudio, glad, stb, ZXing, BouncyCastle, Apache Commons Compress and XZ.
 
 The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.

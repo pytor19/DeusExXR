@@ -1384,7 +1384,9 @@ void main()
             break;
         case BlendMode::Modulated:
             glEnable(GL_BLEND);
-            glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);
+            // Textures keep their first palette colour at zero opacity. Leave the opacity of the picture alone,
+            // or the corners of a shadow become holes in it.
+            glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ZERO, GL_ONE);
             if (layerAlpha) {
                 glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             }

@@ -113,7 +113,6 @@ namespace dx {
         static inline bool shortScrub = false;
         static inline bool parallelScrub = false;
         static inline bool parallelDestroy = false;
-#ifdef __ANDROID__
         static inline bool liveRuntimeScrub = false;
         static inline bool proveDestroyRelations = false;
         static inline bool blockDestroyRelations = false;
@@ -121,7 +120,6 @@ namespace dx {
         static inline bool skipUnreferencedScrub = false;
         static inline bool filterImmortalRefs = false;
         static inline bool fastDecalAndClean = false;
-#endif
         static inline bool fastTick = false;
 
         ULevel* level = nullptr;

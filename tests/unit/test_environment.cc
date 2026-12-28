@@ -2,7 +2,12 @@
 #include <filesystem>
 #include <string>
 
+#ifdef _MSC_VER
+#include <process.h>
+#define getpid _getpid
+#else
 #include <unistd.h>
+#endif
 
 namespace {
     struct IsolatedUserData {

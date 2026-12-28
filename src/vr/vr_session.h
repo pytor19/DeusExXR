@@ -6,12 +6,15 @@
 #include <cstdint>
 #include <memory>
 
+struct SDL_Window;
+
 namespace vr {
-    // An OpenGL ES context that does not depend on the app's flat window, which
-    // Android may take away while the headset shows the immersive view.
+    // The OpenGL context of the headset view. On the Quest it does not depend on the app's flat window, which
+    // Android may take away while the headset shows the immersive view. On a PC it belongs to the window that
+    // shows the player's view on the monitor.
     class GlContext {
     public:
-        static std::unique_ptr<GlContext> create();
+        static std::unique_ptr<GlContext> create(SDL_Window* window);
         ~GlContext();
         GlContext(const GlContext&) = delete;
         GlContext& operator=(const GlContext&) = delete;
@@ -104,6 +107,9 @@ namespace vr {
         // Cuts the finished picture to a round glass with a dark rim.
         void roundScope();
         void endScope();
+
+        // Makes the picture being drawn readable, for screenshots. Nothing more may be drawn into it after that.
+        void prepareRead();
 
         // An off-screen picture, for savegame images. endPicture() restores the previous target.
         bool beginPicture(int width, int height);

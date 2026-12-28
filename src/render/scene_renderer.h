@@ -585,6 +585,15 @@ namespace dx {
         uint64_t visibleZones(uint8_t zone) const;
         bool inFrustum(const View& view, const Vector& center, float radius) const;
         bool sphereReachesVisible(const View& view, const Vector& center, float radius, int32_t knownLeaf = -1);
+        // The other way, asking the graphics card, answers a frame late. In a headset that shows as things popping in.
+        bool actorsUseSpans() const
+        {
+#ifdef __ANDROID__
+            return true;
+#else
+            return eyeView != nullptr;
+#endif
+        }
         bool actorOccludedBySpanTiles(UObject* actor, const View& view, int32_t knownLeaf) const;
         uint32_t litMask(const Vector& low, const Vector& high, bool specialLit) const;
         void addCorona(UObject* light, const Vector& origin, float delta, size_t& free, UObject* viewportActor);

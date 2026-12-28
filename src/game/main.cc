@@ -32,6 +32,10 @@
 #include "render/scene_renderer.h"
 #ifdef OPENDEX_HAS_VR
 #include "vr/vr_session.h"
+#ifdef _WIN32
+#include "vr/windows/game_setup.h"
+#include "vr/windows/steamvr.h"
+#endif
 #endif
 
 #ifdef OPENDE_PGO_GEN
@@ -78,6 +82,13 @@ namespace {
     constexpr bool browser = true;
 #else
     constexpr bool browser = false;
+#endif
+
+    // On a PC, the window next to the headset view only shows what the player sees.
+#if defined(OPENDEX_HAS_VR) && defined(_WIN32)
+    constexpr bool pcVr = true;
+#else
+    constexpr bool pcVr = false;
 #endif
 
     uint8_t translateKey(SDL_Keycode key)
@@ -211,7 +222,8 @@ namespace {
         int height = 720;
         bool sizeGiven = false;
         bool noLauncher = false;
-        bool vr = false;
+        std::string steamVr;
+        bool vr = pcVr;
         std::vector<std::string> commands;
         std::vector<std::pair<int, std::string>> actions;
     };
@@ -245,6 +257,10 @@ namespace {
                 options.noLauncher = true;
             } else if (arg == "--vr") {
                 options.vr = true;
+            } else if (arg == "--steamvr" && i + 1 < argc) {
+                options.steamVr = argv[++i];
+            } else if (arg == "--no-vr") {
+                options.vr = false;
             } else if (arg == "--exec" && i + 1 < argc) {
                 options.commands.push_back(argv[++i]);
             } else if (arg == "--at" && i + 1 < argc) {
@@ -1130,7 +1146,7 @@ namespace {
                 pendingShot = file.string();
             };
             dx::console::applyAudioSettings();
-            if (options.frames < 0 && !options.sizeGiven) {
+            if (options.frames < 0 && !options.sizeGiven && !(pcVr && options.vr)) {
                 bool fullscreen = videoSetting("StartupFullscreen", 0) != 0;
                 applyVideoMode(fullscreen, videoSetting(fullscreen ? "FullscreenViewportX" : "WindowedViewportX", options.width), videoSetting(fullscreen ? "FullscreenViewportY" : "WindowedViewportY", options.height));
             }
@@ -2427,7 +2443,9 @@ namespace {
             applyVrTestInput();
             if (vrAway) {
                 vrLetGo();
-                vrLookToReturn(delta);
+                if (!pcVr) {
+                    vrLookToReturn(delta);
+                }
                 return;
             }
 
@@ -2821,9 +2839,18 @@ namespace {
                 }
             }
             // X and Y: a tap opens a window, holding them loads and saves.
+            const bool menu = vrPressed(0, vr::BUTTON_Menu);
+            // SteamVR keeps the menu button for itself, so on a PC both buttons together do the same.
+            constexpr uint32_t both = vr::BUTTON_Lower | vr::BUTTON_Upper;
+            if (pcVr && (vrHeld[0] & both) == both && (vrPressed(0, vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper))) {
+                vrLoadHold = {};
+                vrSaveHold = {};
+                vrTapKey(dx::IK_Escape);
+                return;
+            }
             const VrPress lower = vrTapOrHold(vrLoadHold, 0, vr::BUTTON_Lower, delta, VrSaveSeconds);
             const VrPress upper = vrTapOrHold(vrSaveHold, 0, vr::BUTTON_Upper, delta, VrSaveSeconds);
-            if (vrPressed(0, vr::BUTTON_Menu)) {
+            if (menu) {
                 vrTapKey(dx::IK_Escape);
             } else if (lower == VrPress::Tap) {
                 vrCommand("ShowInventoryWindow");
@@ -3385,6 +3412,10 @@ namespace {
         {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
+                // The controllers point at the menus. The computer's mouse would only pull the pointer away.
+                if (pcVr && options.vr && event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL) {
+                    continue;
+                }
                 switch (event.type) {
                 case SDL_EVENT_QUIT:
                     running = false;
@@ -4552,6 +4583,11 @@ namespace {
             if (!vrSession->beginSheet()) {
                 return;
             }
+            if (vrAway && pcVr) {
+                // Closing the runtime's menu brings the player back here, so there is nothing to explain.
+                vrSession->endSheet();
+                return;
+            }
             if (vrAway) {
                 drawVrReturnSign();
                 return;
@@ -4616,6 +4652,7 @@ namespace {
             std::vector<uint8_t> pixels;
             int shotWidth = 0;
             int shotHeight = 0;
+            vrSession->prepareRead();
             renderer->readPixels(pixels, shotWidth, shotHeight);
             saveBmp(pendingShot + suffix, pixels, shotWidth, shotHeight);
         }
@@ -5603,11 +5640,13 @@ namespace {
             bool gui = dx::extension::wantsMouse() || modal || touchOverlay.isEditorOpen();
             if (gui != guiMode) {
                 guiMode = gui;
-                SDL_SetWindowRelativeMouseMode(window, !gui);
+                if (!(pcVr && options.vr)) {
+                    SDL_SetWindowRelativeMouseMode(window, !gui);
+                }
 #ifndef __ANDROID__
                 float cursorX = 0;
                 float cursorY = 0;
-                if (gui && dx::extension::cursorPosition(cursorX, cursorY)) {
+                if (gui && !(pcVr && options.vr) && dx::extension::cursorPosition(cursorX, cursorY)) {
                     int windowWidth = 0;
                     int windowHeight = 0;
                     SDL_GetWindowSize(window, &windowWidth, &windowHeight);
@@ -6197,6 +6236,25 @@ int main(int argc, char** argv)
             }
         }
     }
+#if defined(OPENDEX_HAS_VR) && defined(_WIN32)
+    vr::windows::startLog();
+    if (!options.steamVr.empty()) {
+        const bool done = vr::windows::registerWithSteamVr(options.steamVr == "add");
+        SDL_Quit();
+        return done ? 0 : 1;
+    }
+    options.gameDir = vr::windows::locateGame(options.gameDir).string();
+    if (options.gameDir.empty()) {
+        SDL_Quit();
+        return 1;
+    }
+    if (const std::string problem = vr::windows::prepareScripts(options.gameDir); !problem.empty()) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", problem.c_str());
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DeusExXR", problem.c_str(), nullptr);
+        SDL_Quit();
+        return 1;
+    }
+#endif
     bool returnToLauncher = false;
 #ifdef OPENDEX_HAS_DXLAUNCHER
     if (!options.noLauncher && options.frames < 0 && options.map.empty()) {
@@ -6259,7 +6317,11 @@ int main(int argc, char** argv)
 #ifdef OPENDEX_HAS_VR
     std::unique_ptr<vr::GlContext> vrContext;
     std::unique_ptr<vr::Session> vrSession;
-    if (options.vr) {
+    if (options.vr && pcVr) {
+        // The PC runtimes need a newer version than the game itself.
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+        window = SDL_CreateWindow("DeusExXR", options.width, options.height, gameWindowFlags);
+    } else if (options.vr) {
         SDL_PropertiesID properties = SDL_CreateProperties();
         SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Deus Ex");
         SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, options.width);
@@ -6280,9 +6342,15 @@ int main(int argc, char** argv)
     SDL_GLContext context = nullptr;
 #ifdef OPENDEX_HAS_VR
     if (options.vr) {
-        vrContext = vr::GlContext::create();
+        vrContext = vr::GlContext::create(window);
+        if (pcVr && vrContext && !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
+            vrContext.reset();
+        }
         vrSession = vrContext ? vr::Session::create() : nullptr;
         if (!vrSession) {
+            if (pcVr) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DeusExXR", "No headset was found. Connect it, start SteamVR or your headset's own software, and try again.", window);
+            }
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: the headset view could not start");
             return 1;
         }

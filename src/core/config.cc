@@ -23,6 +23,11 @@
 #include <unistd.h>
 #endif
 
+// The PC VR version keeps its files apart from those of a flat OpenDE.
+#ifndef OPENDEX_USER_FOLDER
+#define OPENDEX_USER_FOLDER "deusex"
+#endif
+
 namespace dx {
     namespace {
         std::string trim(std::string_view text)
@@ -708,7 +713,7 @@ namespace dx {
             const char* xdg = std::getenv("XDG_DATA_HOME");
 #ifdef _WIN32
             if (!xdg) {
-                if (char* pref = SDL_GetPrefPath("", "deusex")) {
+                if (char* pref = SDL_GetPrefPath("", OPENDEX_USER_FOLDER)) {
                     std::filesystem::path directory = takeUtf8(pref);
                     if (!state().modDirectory.empty()) {
                         directory /= "mods";
@@ -722,7 +727,7 @@ namespace dx {
 #endif
             const char* home = std::getenv("HOME");
             std::filesystem::path base = xdg ? std::filesystem::path(xdg) : (home ? std::filesystem::path(home) / ".local" / "share" : std::filesystem::temp_directory_path());
-            std::filesystem::path directory = base / "deusex";
+            std::filesystem::path directory = base / OPENDEX_USER_FOLDER;
             if (!state().modDirectory.empty()) {
                 directory /= "mods";
                 directory /= state().modDirectory.filename();

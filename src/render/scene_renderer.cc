@@ -5855,11 +5855,9 @@ namespace dx {
             if (!sphereReachesVisible(view, loc, radius, leaf)) {
                 return;
             }
-#ifdef __ANDROID__
-            if (actorOccludedBySpanTiles(actor, view, leaf)) {
+            if (actorsUseSpans() && actorOccludedBySpanTiles(actor, view, leaf)) {
                 return;
             }
-#endif
             outCand.push_back(actor);
         };
         auto considerActor = [&](UObject* actor) {
@@ -5961,11 +5959,9 @@ namespace dx {
                                 continue;
                             }
                         }
-#ifdef __ANDROID__
-                        if (actorOccludedBySpanTiles(actor, view, e.leaf)) {
+                        if (actorsUseSpans() && actorOccludedBySpanTiles(actor, view, e.leaf)) {
                             continue;
                         }
-#endif
                         sCand[t].push_back(actor);
                     }
                     const size_t pBegin = (pN * static_cast<size_t>(t)) / 3;
@@ -6055,11 +6051,9 @@ namespace dx {
                         continue;
                     }
                 }
-#ifdef __ANDROID__
-                if (actorOccludedBySpanTiles(actor, view, e.leaf)) {
+                if (actorsUseSpans() && actorOccludedBySpanTiles(actor, view, e.leaf)) {
                     continue;
                 }
-#endif
                 candidates.push_back(actor);
             }
             for (size_t i = 0; i < placedDynamicGatherActors.size(); i++) {
@@ -7201,18 +7195,16 @@ namespace dx {
             if (!inFrustum(view, loc, radius) || !sphereReachesVisible(view, loc, radius, leaf)) {
                 continue;
             }
-#ifdef __ANDROID__
-            if (actorOccludedBySpanTiles(actor, view, leaf)) {
+            if (actorsUseSpans() && actorOccludedBySpanTiles(actor, view, leaf)) {
                 continue;
             }
-#endif
             candidates.push_back(actor);
         }
-#ifndef __ANDROID__
-        if (occlude) {
+        if (actorsUseSpans()) {
+            occlusionUnconfirmed.clear();
+        } else if (occlude) {
             cullOccluded(candidates, view);
         }
-#endif
         float ta1 = nowMs();
         const bool profileBatches = batchProfiling && view.recursion == 0;
         std::vector<UObject*>& decals = scratchDecals;
@@ -7224,8 +7216,7 @@ namespace dx {
             }
             const float visibilityStart = profileBatches ? nowMs() : 0.0f;
             bool allowRenderTime = levelData.levelInfo && levelTicked && !(occlude && occlusionUnconfirmed.count(actor));
-#ifdef __ANDROID__
-            if (allowRenderTime && world && world->level == levelData.level && actor->hasClassBit(CLS_Pawn) && actor != viewActor) {
+            if (actorsUseSpans() && allowRenderTime && world && world->level == levelData.level && actor->hasClassBit(CLS_Pawn) && actor != viewActor) {
                 Vector target = actor::Location(actor);
                 OcclusionState& los = occlusion[actor];
                 bool visible = los.losVisible;
@@ -7248,7 +7239,6 @@ namespace dx {
                     allowRenderTime = false;
                 }
             }
-#endif
             if (allowRenderTime) {
                 actor::LastRenderTime(actor) = levelinfo::TimeSeconds(levelData.levelInfo);
             }

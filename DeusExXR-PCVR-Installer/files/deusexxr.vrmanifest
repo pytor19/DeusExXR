@@ -1,0 +1,17 @@
+{
+  "source": "deusexxr",
+  "applications": [
+    {
+      "app_key": "pytor19.deusexxr",
+      "launch_type": "binary",
+      "binary_path_windows": "DeusExXR.exe",
+      "image_path": "deusexxr_steamvr.png",
+      "strings": {
+        "en_us": {
+          "name": "DeusExXR",
+          "description": "Deus Ex in virtual reality"
+        }
+      }
+    }
+  ]
+}

@@ -30,8 +30,16 @@ ProcessorCount(CPU_COUNT)
 
 # Project options
 option(SKIP_QA "Skip clang-tidy and clang-format for faster builds" OFF)
+option(DEUSEXXR_PCVR "Build DeusExXR for PC headsets (Windows, Visual Studio)" OFF)
 option(SKIP_UT "Skip unit tests faster builds" OFF)
 set(DEUSEX_GAME_DATA "${CMAKE_SOURCE_DIR}/game-data" CACHE PATH "Path to the original Deus Ex game data")
+
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc> /utf-8 /MP)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    # No extra Visual C++ files have to be installed with the game.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 # Dependencies
 set(BUILD_SHARED_LIBS OFF)
@@ -113,7 +121,7 @@ add_library(miniaudio STATIC ${CMAKE_SOURCE_DIR}/src/audio/miniaudio_vorbis.c)
 target_include_directories(miniaudio SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/vendor/miniaudio)
 target_compile_definitions(miniaudio PUBLIC MA_NO_ENCODING MA_NO_GENERATION)
 find_package(Threads REQUIRED)
-target_link_libraries(miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS} m)
+target_link_libraries(miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS} $<$<NOT:$<BOOL:${MSVC}>>:m>)
 
 if(NOT ANDROID)
     # Dear ImGui

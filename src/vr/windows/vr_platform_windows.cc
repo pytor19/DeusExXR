@@ -1,0 +1,135 @@
+#ifdef _WIN32
+
+#include "vr/vr_platform.h"
+#include "vr/vr_session.h"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+
+namespace vr {
+    namespace {
+        SDL_Window* gameWindow = nullptr;
+        SDL_GLContext gameContext = nullptr;
+        HDC deviceContext = nullptr;
+        HGLRC glContext = nullptr;
+        bool mirrorReady = false;
+    }
+
+    std::unique_ptr<GlContext> GlContext::create(SDL_Window* window)
+    {
+        std::unique_ptr<GlContext> result(new GlContext());
+        gameWindow = window;
+        gameContext = SDL_GL_CreateContext(window);
+        if (!gameContext) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: no OpenGL context: %s", SDL_GetError());
+            return nullptr;
+        }
+        // The headset sets the pace. Waiting for the monitor as well would hold it up.
+        SDL_GL_SetSwapInterval(0);
+        deviceContext = wglGetCurrentDC();
+        glContext = wglGetCurrentContext();
+        return result;
+    }
+
+    GlContext::~GlContext()
+    {
+        if (gameContext) {
+            SDL_GL_DestroyContext(gameContext);
+        }
+        gameContext = nullptr;
+        gameWindow = nullptr;
+        deviceContext = nullptr;
+        glContext = nullptr;
+    }
+}
+
+namespace vr::platform {
+    bool startLoader()
+    {
+        return true;
+    }
+
+    void stopLoader()
+    {
+    }
+
+    std::vector<const char*> requiredExtensions()
+    {
+        return { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME };
+    }
+
+    const void* instanceInfo()
+    {
+        return nullptr;
+    }
+
+    const void* graphicsBinding(XrInstance instance, XrSystemId system)
+    {
+        PFN_xrGetOpenGLGraphicsRequirementsKHR getRequirements = nullptr;
+        if (!check(xrGetInstanceProcAddr(instance, "xrGetOpenGLGraphicsRequirementsKHR", reinterpret_cast<PFN_xrVoidFunction*>(&getRequirements)), "finding the graphics requirements")) {
+            return nullptr;
+        }
+        auto requirements = make<XrGraphicsRequirementsOpenGLKHR>(XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR);
+        if (!check(getRequirements(instance, system, &requirements), "reading the graphics requirements")) {
+            return nullptr;
+        }
+        keepContext();
+        static auto binding = make<XrGraphicsBindingOpenGLWin32KHR>(XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR);
+        binding.hDC = deviceContext;
+        binding.hGLRC = glContext;
+        return &binding;
+    }
+
+    bool srgbControl()
+    {
+        return true;
+    }
+
+    DirectSmoothing directSmoothing()
+    {
+        return {};
+    }
+
+    void discardDepth()
+    {
+    }
+
+    void keepContext()
+    {
+        if (glContext && wglGetCurrentContext() != glContext) {
+            wglMakeCurrent(deviceContext, glContext);
+        }
+    }
+
+    void mirror(GLuint framebuffer, int width, int height)
+    {
+        int windowWidth = 0;
+        int windowHeight = 0;
+        SDL_GetWindowSizeInPixels(gameWindow, &windowWidth, &windowHeight);
+        if ((SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_MINIMIZED) || windowWidth <= 0 || windowHeight <= 0) {
+            return;
+        }
+        // Fills the window with the middle of the picture.
+        const float scale = std::min(static_cast<float>(width) / static_cast<float>(windowWidth), static_cast<float>(height) / static_cast<float>(windowHeight));
+        const int partWidth = static_cast<int>(static_cast<float>(windowWidth) * scale);
+        const int partHeight = static_cast<int>(static_cast<float>(windowHeight) * scale);
+        const int left = (width - partWidth) / 2;
+        const int bottom = (height - partHeight) / 2;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(left, bottom, left + partWidth, bottom + partHeight, 0, 0, windowWidth, windowHeight, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        mirrorReady = true;
+    }
+
+    void showMirror()
+    {
+        if (mirrorReady) {
+            mirrorReady = false;
+            SDL_GL_SwapWindow(gameWindow);
+        }
+    }
+}
+
+#endif

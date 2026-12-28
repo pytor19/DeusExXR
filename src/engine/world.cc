@@ -24,7 +24,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#ifndef _MSC_VER
 #include <unistd.h>
+#endif
 
 namespace dx {
     World* World::current = nullptr;
