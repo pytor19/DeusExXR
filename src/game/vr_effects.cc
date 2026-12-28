@@ -68,19 +68,52 @@ namespace game::vreffects {
         }
     }
 
-    void addHealing(std::vector<dx::GlowPoint>& out, const dx::Vector& hand, const dx::Vector& eye, float amount, double now)
+    void addSparks(std::vector<dx::GlowPoint>& out, const dx::Vector& tip, const dx::Vector& eye, const dx::Vector& color, double now)
+    {
+        const dx::Vector toEye = (eye - tip).normal();
+        const auto [right, up] = sidesOf(toEye);
+        auto star = [&](const dx::Vector& place, float size, const dx::Vector& light) {
+            constexpr int sides = 8;
+            for (int i = 0; i < sides; i++) {
+                const float a = 2.0f * dx::Pi * static_cast<float>(i) / sides;
+                const float b = 2.0f * dx::Pi * static_cast<float>(i + 1) / sides;
+                out.push_back({ place, light });
+                out.push_back({ place + (right * std::cos(a) + up * std::sin(a)) * size, {} });
+                out.push_back({ place + (right * std::cos(b) + up * std::sin(b)) * size, {} });
+            }
+        };
+        const int flicker = static_cast<int>(std::fmod(now, 1000.0) * 24.0);
+        star(tip, 1.6f, color * (0.25f + 0.5f * scatter(flicker, 3)));
+        constexpr int count = 9;
+        constexpr float life = 0.35f;
+        for (int i = 0; i < count; i++) {
+            const float clock = static_cast<float>(std::fmod(now, 1000.0)) / life + scatter(i, 5);
+            const int turn = static_cast<int>(clock);
+            const float part = clock - static_cast<float>(turn);
+            // Not every spark flies every time.
+            if (scatter(i, turn + 11) > 0.6f) {
+                continue;
+            }
+            const float around = 2.0f * dx::Pi * scatter(i, turn + 17);
+            const dx::Vector way = right * std::cos(around) + up * std::sin(around) + toEye * (scatter(i, turn + 23) - 0.3f);
+            const float age = part * life;
+            const dx::Vector place = tip + way * (age * (10.0f + 14.0f * scatter(i, turn + 29))) - dx::Vector { 0, 0, age * age * 40.0f };
+            star(place, 0.28f, (color + dx::Vector { 0.3f, 0.3f, 0.3f }) * ((1.0f - part) * 1.6f));
+        }
+    }
+
+    void addHandGlow(std::vector<dx::GlowPoint>& out, const dx::Vector& hand, const dx::Vector& eye, const dx::Vector& light, float amount)
     {
         constexpr int spokes = 32;
         constexpr int rings = 6;
         constexpr float radius = 9.0f;
-        const float beat = 0.5f - 0.5f * std::cos(static_cast<float>(std::fmod(now, 1.0)) * 2.0f * dx::Pi);
-        const dx::Vector color = dx::Vector { 0.10f, 0.30f, 0.75f } * (amount * (0.25f + 0.75f * beat));
+        const dx::Vector color = light * amount;
         const dx::Vector toEye = eye - hand;
         if (toEye.dot(toEye) < 1.0f) {
             return;
         }
         const auto [right, up] = sidesOf(toEye.normal());
-        const float reach = radius * (0.85f + 0.15f * beat);
+        const float reach = radius * (0.8f + 0.2f * amount);
         auto point = [&](int ring, int spoke) {
             const float out01 = static_cast<float>(ring) / static_cast<float>(rings);
             const float around = 2.0f * dx::Pi * static_cast<float>(spoke) / static_cast<float>(spokes);

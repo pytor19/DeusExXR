@@ -14,6 +14,7 @@
 #include "engine/resources.h"
 #include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
+#include "engine/spawn_hooks.h"
 #include "engine/world.h"
 #include "extension/extension.h"
 #include "game/gyro_aim.h"
@@ -22,6 +23,7 @@
 #include "game/touch_overlay.h"
 #include "game/vr_effects.h"
 #include "game/vr_graphics.h"
+#include "game/vr_gun.h"
 #ifdef OPENDEX_HAS_DXLAUNCHER
 #include "launcher/opende_launcher.h"
 #endif
@@ -1216,7 +1218,19 @@ namespace {
             };
             dx::rumbleHooks().onHearSound = [this](std::string_view soundName, float distance, float radius, bool fromPlayerOrOwned) {
                 rumble.onHearSound(soundName, distance, radius, fromPlayerOrOwned);
+#ifdef OPENDEX_HAS_VR
+                if (fromPlayerOrOwned && world) {
+                    vrHearItem(soundName);
+                }
+#endif
             };
+#ifdef OPENDEX_HAS_VR
+            if (options.vr) {
+                dx::spawnHooks().place = [this](dx::UObject* spawner, dx::UClass* cls, dx::Vector& location, dx::Rotator& rotation) {
+                    return vrPlaceSpawn(spawner, cls, location, rotation);
+                };
+            }
+#endif
             initControllers();
             touchOverlay.load(videoSection());
             applyTouchOptions();
@@ -2172,6 +2186,16 @@ namespace {
             if (!vrSession->locateEyes(eyes)) {
                 return false;
             }
+            if (vrTestLevel) {
+                // As if worn by someone who looks straight ahead.
+                const dx::Vector right { std::cos(vrAnchor.yaw), 0, -std::sin(vrAnchor.yaw) };
+                for (size_t i = 0; i < 2; i++) {
+                    eyes[i].position = vrAnchor.position + right * (i == 0 ? -0.032f : 0.032f);
+                    eyes[i].right = right;
+                    eyes[i].up = { 0, 1, 0 };
+                    eyes[i].back = { std::sin(vrAnchor.yaw), 0, std::cos(vrAnchor.yaw) };
+                }
+            }
             if (vrTestSide != 0 || vrTestTilt != 0) {
                 const dx::Vector side { std::cos(vrAnchor.yaw), 0, -std::sin(vrAnchor.yaw) };
                 const float c = std::cos(vrTestTilt);
@@ -2528,6 +2552,39 @@ namespace {
                 }
                 return active != nullptr;
             }
+            // "vrmods 1" puts a silencer, laser and scope on the gun in the hand, "vrtool 1" sets a lockpick or multitool to
+            // work, "vruse" uses the item in the hand, "vrwater 1" floods the room, and "vrdrug 20" is twenty seconds of drink.
+            if (verb == "vrmods" || verb == "vrtool" || verb == "vruse" || verb == "vrwater" || verb == "vrdrug") {
+                dx::UObject* player = vrPlayer();
+                dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
+                const bool on = rest != "0";
+                if (!player) {
+                    return false;
+                }
+                if (verb == "vrdrug") {
+                    dx::deusexplayer::drugEffectTimer(player) = static_cast<float>(std::atof(rest.c_str()));
+                } else if (verb == "vrwater") {
+                    dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
+                    if (zone) {
+                        dx::zoneinfo::bWaterZone(zone) = on ? 1 : 0;
+                    }
+                } else if (!item) {
+                    return false;
+                } else if (verb == "vrtool") {
+                    dx::vm::Call(item, dx::Name(on ? "PlayUseAnim" : "StopUseAnim")).run();
+                } else if (verb == "vruse") {
+                    dx::vm::Call(item, dx::Name("Activate")).run();
+                } else {
+                    for (const char* name : { "bHasSilencer", "bHasLaser", "bHasScope" }) {
+                        const uint32_t* can = vrField<uint32_t>(item, name[4] == 'S' ? (name[5] == 'i' ? "bCanHaveSilencer" : "bCanHaveScope") : "bCanHaveLaser");
+                        uint32_t* has = vrField<uint32_t>(item, name);
+                        if (can && *can && has) {
+                            *has = on ? 1 : 0;
+                        }
+                    }
+                }
+                return true;
+            }
             if (verb == "vrenhance") {
                 game::vrgraphics::setEnhancements(rest != "0");
                 return true;
@@ -2587,6 +2644,11 @@ namespace {
                 }
                 return item != nullptr;
             }
+            // "vrlevel 1" looks straight ahead however the headset lies on the table.
+            if (verb == "vrlevel") {
+                vrTestLevel = rest != "0";
+                return true;
+            }
             if (verb == "vrhead") {
                 vrTestTurn = std::strtof(rest.c_str(), nullptr) * dx::Pi / 180.0f;
                 return true;
@@ -2644,6 +2706,7 @@ namespace {
             if (verb == "vrtest") {
                 vrTest = {};
                 vrTestTurn = 0;
+                vrTestLevel = false;
                 vrTestSide = 0;
                 vrTestTilt = 0;
                 return true;
@@ -3401,22 +3464,211 @@ namespace {
                 dx::actor::Location(actor) = hand.location + dx::untransformVector(hand.axes, offset);
                 dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
                 vrFindLaserMount(actor);
+                vrMeasureItem(actor);
+                if (vrEnhanced) {
+                    drawVrGunParts(actor, eye, vrCloaked(player));
+                }
+            }
+            // A silencer hides the flash.
+            dx::UObject* flash = nullptr;
+            const uint32_t* silenced = vrEnhanced ? vrField<uint32_t>(actor, "bHasSilencer") : nullptr;
+            if (silenced && *silenced) {
+                std::swap(flash, dx::actor::MultiSkins(actor, 2));
             }
             if (player && vrEnhanced && vrCloaked(player)) {
                 drawVrCloaked(actor, eye);
             } else {
                 renderer->drawEyeActor(actor, eye);
             }
+            if (flash) {
+                dx::actor::MultiSkins(actor, 2) = flash;
+            }
             dx::actor::Location(actor) = location;
             dx::actor::Rotation(actor) = rotation;
             dx::actor::DrawScale(actor) = size;
+        }
+
+        // Remembers where the muzzle and other places of the item in the hand are in the world.
+        void vrMeasureItem(dx::UObject* item)
+        {
+            const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(item));
+            if (!mesh) {
+                return;
+            }
+            std::vector<dx::Vector> pose;
+            mesh->framePose(dx::actor::AnimSequence(item), dx::actor::AnimFrame(item), pose);
+            const game::vrgun::GunPlaces places = game::vrgun::findPlaces(mesh, pose);
+            const dx::Coords axes = dx::rotationAxes(dx::actor::Rotation(item));
+            const dx::Vector origin = dx::actor::Location(item) + dx::actor::PrePivot(item);
+            const float size = dx::actor::DrawScale(item);
+            auto turn = [&](const dx::Vector& v) { return dx::untransformVector(axes, v); };
+            vrItem.actor = item;
+            vrItem.time = world->timeSeconds;
+            vrItem.muzzle = origin + turn(places.muzzle) * size;
+            vrItem.port = origin + turn(places.port) * size;
+            vrItem.scope = origin + turn(places.scope) * size;
+            vrItem.axes = { {}, turn(places.axes.xAxis), turn(places.axes.yAxis), turn(places.axes.zAxis) };
+            vrItem.silencerScale = places.silencerScale * size;
+            vrItem.scopeScale = places.scopeScale * size;
+        }
+
+        // The game changes nothing on a gun that has been modded. In VR the silencer, laser and scope can be seen.
+        void drawVrGunParts(dx::UObject* gun, const dx::EyeView& eye, bool cloaked)
+        {
+            auto has = [&](const char* name) {
+                const uint32_t* value = vrField<uint32_t>(gun, name);
+                return value && *value;
+            };
+            if (vrItem.silencerScale > 0 && has("bHasSilencer")) {
+                drawVrGunPart(gun, game::vrgun::silencerMesh(), vrItem.muzzle, vrItem.silencerScale, eye, cloaked);
+            }
+            if (vrItem.scopeScale > 0 && has("bHasScope")) {
+                drawVrGunPart(gun, game::vrgun::scopeMesh(), vrItem.scope, vrItem.scopeScale, eye, cloaked);
+            }
+            if (has("bHasLaser") && vrFindLaserPlace(gun)) {
+                const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
+                const float scale = mesh && mesh->name == dx::Name("SniperRifle") ? 1.6f : 1.0f;
+                drawVrGunPart(gun, game::vrgun::laserMesh(), vrLaserMount, scale * dx::actor::DrawScale(gun), eye, cloaked);
+            }
+        }
+
+        void drawVrGunPart(dx::UObject* gun, dx::UMesh* mesh, const dx::Vector& place, float scale, const dx::EyeView& eye, bool cloaked)
+        {
+            // Never part of the level, so it is not saved with the game.
+            if (!vrGunPart) {
+                vrGunPart = dx::objects::newObject(dx::objects::findClass("Engine.Effects"), dx::objects::packageObject(dx::Name("Transient")), dx::Name(), 0);
+            }
+            constexpr uint8_t drawnAsMesh = 2;
+            constexpr uint8_t solid = 1;
+            dx::actor::Level(vrGunPart) = dx::actor::Level(gun);
+            dx::actor::XLevel(vrGunPart) = dx::actor::XLevel(gun);
+            dx::region(vrGunPart) = dx::region(gun);
+            dx::actor::DrawType(vrGunPart) = drawnAsMesh;
+            dx::actor::Style(vrGunPart) = solid;
+            dx::actor::Mesh(vrGunPart) = mesh;
+            dx::actor::Location(vrGunPart) = place;
+            dx::actor::Rotation(vrGunPart) = dx::actorselect::rotatorFromAxes(vrItem.axes);
+            dx::actor::DrawScale(vrGunPart) = scale;
+            dx::actor::ScaleGlow(vrGunPart) = dx::actor::ScaleGlow(gun);
+            dx::actor::AmbientGlow(vrGunPart) = dx::actor::AmbientGlow(gun);
+            if (cloaked) {
+                drawVrCloaked(vrGunPart, eye);
+            } else {
+                renderer->drawEyeActor(vrGunPart, eye);
+            }
+        }
+
+        // The game starts bullet trails and empty cases at the player's eyes, where a flat screen has the gun.
+        // Bullets still hit the same place.
+        bool vrPlaceSpawn(dx::UObject* spawner, dx::UClass* cls, dx::Vector& location, dx::Rotator& rotation)
+        {
+            dx::UObject* player = spawner && cls && vrSession && world ? vrPlayer() : nullptr;
+            if (!player || !vrOwnsView(player)) {
+                return true;
+            }
+            if (spawner == player) {
+                // The player breathes out through the mouth, not the hand.
+                if (vrEnhanced && cls->name == dx::Name("AirBubble")) {
+                    location = vrMouth();
+                }
+                return true;
+            }
+            if (!spawner->data || !spawner->hasClassBit(dx::CLS_Actor) || dx::actor::Owner(spawner) != player) {
+                return true;
+            }
+            const bool measured = vrItem.actor && vrItem.actor == dx::pawn::Weapon(player) && std::abs(world->timeSeconds - vrItem.time) < 0.25;
+            if (!measured) {
+                return true;
+            }
+            dx::UClass* casing = dx::objects::findClass("DeusEx.ShellCasing");
+            dx::UClass* bigCasing = dx::objects::findClass("DeusEx.ShellCasing2");
+            if ((casing && cls->isChildOf(casing)) || (bigCasing && cls->isChildOf(bigCasing))) {
+                location = vrItem.port + vrItem.axes.yAxis * 1.5f;
+            } else if (cls->name == dx::Name("MuzzleFlash")) {
+                const uint32_t* silenced = vrField<uint32_t>(spawner, "bHasSilencer");
+                if (vrEnhanced && silenced && *silenced) {
+                    return false;
+                }
+                location = vrItem.muzzle + vrItem.axes.xAxis * 4.0f;
+            } else if (cls->name == dx::Name("Tracer")) {
+                const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::BaseEyeHeight(player) };
+                const dx::Vector target = eyes + dx::rotationVector(rotation) * std::max((vrTarget - eyes).size(), 200.0f);
+                const dx::Vector way = (target - vrItem.muzzle).normal();
+                // It would burst on the player's own body.
+                dx::Vector place = vrItem.muzzle + way * 4.0f;
+                const float body = dx::actor::CollisionRadius(player) + 12.0f;
+                for (int i = 0; i < 12; i++) {
+                    const dx::Vector gap = place - dx::actor::Location(player);
+                    if (gap.x * gap.x + gap.y * gap.y > body * body) {
+                        break;
+                    }
+                    place += way * 6.0f;
+                }
+                location = place;
+                rotation = dx::vectorRotation(way);
+            } else {
+                return true;
+            }
+            if (vrTest[1].used) {
+                SDL_Log("DeusExXR_VR: %s at %.0f %.0f %.0f, muzzle %.0f %.0f %.0f, eyes %.0f %.0f %.0f", cls->name.c_str(),
+                    static_cast<double>(location.x), static_cast<double>(location.y), static_cast<double>(location.z),
+                    static_cast<double>(vrItem.muzzle.x), static_cast<double>(vrItem.muzzle.y), static_cast<double>(vrItem.muzzle.z),
+                    static_cast<double>(vrHeadCamera.location.x), static_cast<double>(vrHeadCamera.location.y), static_cast<double>(vrHeadCamera.location.z));
+            }
+            return true;
+        }
+
+        static float vrChance()
+        {
+            return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
+        }
+
+        dx::Vector vrMouth() const
+        {
+            const dx::Coords& head = vrHeadCamera.axes;
+            return vrHeadCamera.location + head.xAxis * (16.0f + vrChance() * 4.0f) - head.zAxis * 8.0f + head.yAxis * (vrChance() * 8.0f - 4.0f);
+        }
+
+        // Medkits and bioelectric cells only make a sound in the game.
+        void vrHearItem(std::string_view sound)
+        {
+            const bool heals = sound.find("MedicalHiss") != std::string_view::npos;
+            if (heals || sound.find("BioElectricHiss") != std::string_view::npos) {
+                vrUsedAt = world->timeSeconds;
+                vrUsedColour = heals ? dx::Vector { 0.12f, 0.36f, 0.85f } : dx::Vector { 0.75f, 0.52f, 0.10f };
+            }
+        }
+
+        // A rebreather lets out a stream of bubbles with every breath.
+        void vrBreathe(dx::UObject* player)
+        {
+            dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
+            dx::UClass* bubble = dx::objects::findClass("DeusEx.AirBubble");
+            const double now = world->timeSeconds;
+            if (!zone || !dx::zoneinfo::bWaterZone(zone) || !bubble || std::fmod(now, 2.8) > 1.0 || std::abs(now - vrBubbleAt) < 0.07 || !vrWearing(player, "DeusEx.Rebreather")) {
+                return;
+            }
+            vrBubbleAt = now;
+            // The valves are on both sides of the mask.
+            const float side = vrChance() < 0.5f ? -5.0f : 5.0f;
+            world->spawn(bubble, player, {}, vrMouth() + vrHeadCamera.axes.yAxis * side, {}, nullptr, false);
+        }
+
+        static bool vrWearing(dx::UObject* player, const char* name)
+        {
+            dx::UClass* wanted = dx::objects::findClass(name);
+            if (!wanted) {
+                return false;
+            }
+            dx::vm::Call wearing(player, dx::Name("UsingChargedPickup"));
+            wearing.obj(wanted).run();
+            return wearing.returnValue() && *reinterpret_cast<const uint32_t*>(wearing.returnValue()) != 0;
         }
 
         // The cloak augmentation or adaptive armour hides the player from people.
         static bool vrCloaked(dx::UObject* player)
         {
             dx::UClass* cloak = dx::objects::findClass("DeusEx.AugCloak");
-            dx::UClass* armor = dx::objects::findClass("DeusEx.AdaptiveArmor");
             dx::UObject* system = dx::deusexplayer::AugmentationSystem(player);
             if (cloak && system && !system->destroyed) {
                 dx::vm::Call level(system, dx::Name("GetAugLevelValue"));
@@ -3425,12 +3677,7 @@ namespace {
                     return true;
                 }
             }
-            if (armor) {
-                dx::vm::Call wearing(player, dx::Name("UsingChargedPickup"));
-                wearing.obj(armor).run();
-                return wearing.returnValue() && *reinterpret_cast<const uint32_t*>(wearing.returnValue()) != 0;
-            }
-            return false;
+            return vrWearing(player, "DeusEx.AdaptiveArmor");
         }
 
         // The game gives the player's own cloak no look. Here the hand and what it holds get the moving static
@@ -3482,7 +3729,7 @@ namespace {
 
         // Where the beam leaves a held gun whose laser is on: a mount under the barrel. The crossbow's is on top,
         // because the fist is in front of the stock.
-        void vrFindLaserMount(dx::UObject* gun)
+        bool vrFindLaserPlace(dx::UObject* gun)
         {
             struct Mount {
                 const char* mesh;
@@ -3496,23 +3743,27 @@ namespace {
                 { "AssaultGun", { 227, 227 }, { -0.2f, 0.4f, -0.3f } },
                 { "SniperRifle", { 52, 128 }, { -1.0f, 0, -0.4f } },
                 { "PlasmaRifle", { 55, 58 }, { 0, 0, -0.3f } },
-                { "MiniCrossbow", { 118, 118 }, { -0.4f, -0.4f, 1.2f } },
+                { "MiniCrossbow", { 118, 118 }, { -0.4f, -0.4f, 0.5f } },
             } };
-            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (!vrEnhanced || !gunClass || !gun->cls->isChildOf(gunClass) || !dx::deusexweapon::bLasing(gun)) {
-                return;
-            }
             const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
             const auto mount = std::find_if(mounts.begin(), mounts.end(), [&](const Mount& m) { return mesh && mesh->name == dx::Name(m.mesh); });
             if (mount == mounts.end() || mesh->frameVerts <= std::max(mount->corners[0], mount->corners[1])) {
-                return;
+                return false;
             }
             std::vector<dx::Vector> pose;
             mesh->framePose(dx::actor::AnimSequence(gun), dx::actor::AnimFrame(gun), pose);
             const dx::Vector place = (pose[static_cast<size_t>(mount->corners[0])] + pose[static_cast<size_t>(mount->corners[1])]) * 0.5f + mount->offset;
             const dx::Vector turned = dx::untransformVector(dx::rotationAxes(dx::actor::Rotation(gun)), place);
             vrLaserMount = dx::actor::Location(gun) + dx::actor::PrePivot(gun) + turned * dx::actor::DrawScale(gun);
-            vrLaserGun = gun;
+            return true;
+        }
+
+        void vrFindLaserMount(dx::UObject* gun)
+        {
+            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+            if (vrEnhanced && gunClass && gun->cls->isChildOf(gunClass) && dx::deusexweapon::bLasing(gun) && vrFindLaserPlace(gun)) {
+                vrLaserGun = gun;
+            }
         }
 
         // The game shows only the laser's dot. In VR a faint beam leads to it from the gun.
@@ -3576,10 +3827,19 @@ namespace {
                     continue;
                 }
                 vrHitTimes[i] = time;
-                // Electricity, fire and explosions, and bullets. Gas and the like have no shield to hit.
+                // Electricity, fire and explosions, bullets, and the gas and radiation that a hazmat suit keeps out.
                 // Burning hurts from everywhere, but the game shows those flames itself.
                 const bool everywhere = *reinterpret_cast<const uint32_t*>(icon + middleField->offset) != 0;
-                if (*absorbed <= 0.0f || (i != 0 && i != 2 && i != 6) || (i == 2 && everywhere)) {
+                if (*absorbed <= 0.0f || i == 1 || (i == 2 && everywhere)) {
+                    continue;
+                }
+                const bool fumes = i >= 3 && i <= 5;
+                if (fumes) {
+                    // A cloud hurts many times a second.
+                    if (now - vrFumesAt > 0.6 || now < vrFumesAt) {
+                        vrFumesAt = now;
+                        vrShieldHits.push_back({ {}, { 0.20f, 0.55f, 0.14f }, now, strength });
+                    }
                     continue;
                 }
                 dx::Vector from;
@@ -3625,6 +3885,7 @@ namespace {
                 return;
             }
             vrFindShieldHits(player);
+            vrBreathe(player);
             vrHealGlow = std::clamp(1.0f - static_cast<float>(now - vrHealedAt) * 2.0f, 0.0f, 1.0f);
             vrVelocity = dx::actor::Velocity(player);
             const float speed = std::sqrt(vrVelocity.dot(vrVelocity));
@@ -3642,7 +3903,20 @@ namespace {
             }
             if (vrHealGlow > 0.0f && vrHands[1].tracked) {
                 const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
-                game::vreffects::addHealing(glow, hand.location, eye.location, vrHealGlow, world->timeSeconds);
+                const float beat = 0.5f - 0.5f * std::cos(static_cast<float>(std::fmod(world->timeSeconds, 1.0)) * 2.0f * dx::Pi);
+                game::vreffects::addHandGlow(glow, hand.location, eye.location, { 0.10f, 0.30f, 0.75f }, vrHealGlow * (0.25f + 0.75f * beat));
+            }
+            const auto since = static_cast<float>(world->timeSeconds - vrUsedAt);
+            if (since >= 0.0f && since < 1.2f && vrHands[1].tracked) {
+                const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
+                game::vreffects::addHandGlow(glow, hand.location, eye.location, vrUsedColour, since < 0.15f ? since / 0.15f : 1.0f - (since - 0.15f) / 1.05f);
+            }
+            dx::UObject* held = dx::deusexplayer::inHand(player);
+            if (held && !held->destroyed && held == vrItem.actor && dx::vm::stateName(held) == dx::Name("UseIt")) {
+                const bool pick = held->cls->name == dx::Name("Lockpick");
+                if (pick || held->cls->name == dx::Name("Multitool")) {
+                    game::vreffects::addSparks(glow, vrItem.muzzle, eye.location, pick ? dx::Vector { 0.75f, 0.45f, 0.12f } : dx::Vector { 0.15f, 0.55f, 0.75f }, world->timeSeconds);
+                }
             }
             game::vreffects::addSpeedStreaks(glow, eye.headLocation, vrHeadCamera.axes.xAxis, vrVelocity, vrTravelled, vrStreaks);
             renderer->drawEyeGlow(glow, eye);
@@ -5086,6 +5360,7 @@ namespace {
         };
         std::array<VrTestHand, 2> vrTest {};
         float vrTestTurn = 0;
+        bool vrTestLevel = false;
         float vrTestSide = 0;
         float vrTestTilt = 0;
         std::array<vr::HandState, 2> vrHands {};
@@ -5108,6 +5383,23 @@ namespace {
         std::vector<game::vreffects::ShieldHit> vrShieldHits;
         std::array<float, 7> vrHitTimes { -1, -1, -1, -1, -1, -1, -1 };
         double vrHealedAt = -10;
+        double vrUsedAt = -10;
+        dx::Vector vrUsedColour;
+        double vrFumesAt = -10;
+        double vrBubbleAt = -10;
+        struct VrItem {
+            dx::UObject* actor = nullptr;
+            double time = -10;
+            dx::Vector muzzle;
+            dx::Vector port;
+            dx::Vector scope;
+            dx::Coords axes;
+            float silencerScale = 0;
+            float scopeScale = 0;
+        };
+        // The item in the hand, as it was last drawn.
+        VrItem vrItem;
+        dx::UObject* vrGunPart = nullptr;
         float vrHealGlow = 0;
         float vrStreaks = 0;
         float vrTravelled = 0;

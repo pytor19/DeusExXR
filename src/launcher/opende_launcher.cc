@@ -2610,7 +2610,7 @@ namespace game {
                     doSpinner(12, tr("Headset Resolution", "Resolução do Visor"), tr("Size of each eye's picture. Higher is sharper and costs more.", "Tamanho da imagem de cada olho."), game::vrgraphics::resolution(), resolutionLabels, 6, [&](int v) {
                         game::vrgraphics::setResolution(v);
                     });
-                    doToggle(13, tr("VR Visual Enhancements", "Melhorias Visuais em VR"), tr("Laser beam, cloak shimmer, shield hits, healing glow, speed streaks.", "Feixe do laser, camuflagem, escudos, cura e velocidade."), game::vrgraphics::enhancements(), [&](bool v) {
+                    doToggle(13, tr("VR Visual Enhancements", "Melhorias Visuais em VR"), tr("Laser beam, visible gun mods, cloak shimmer, shield hits, item glows.", "Feixe do laser, acess\u00F3rios nas armas, camuflagem, escudos e brilhos."), game::vrgraphics::enhancements(), [&](bool v) {
                         game::vrgraphics::setEnhancements(v);
                     });
                 }
