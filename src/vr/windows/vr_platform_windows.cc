@@ -2,6 +2,7 @@
 
 #include "vr/vr_platform.h"
 #include "vr/vr_session.h"
+#include "vr/windows/d3d_bridge.h"
 
 #include <SDL3/SDL.h>
 
@@ -14,6 +15,7 @@ namespace vr {
         HDC deviceContext = nullptr;
         HGLRC glContext = nullptr;
         bool mirrorReady = false;
+        bool useBridge = false;
     }
 
     std::unique_ptr<GlContext> GlContext::create(SDL_Window* window)
@@ -52,11 +54,33 @@ namespace vr::platform {
 
     void stopLoader()
     {
+        stopD3d();
+        useBridge = false;
     }
 
     std::vector<const char*> requiredExtensions()
     {
         return { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME };
+    }
+
+    std::vector<const char*> optionalExtensions()
+    {
+        return { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };
+    }
+
+    bool bridged()
+    {
+        return useBridge;
+    }
+
+    int64_t bridgeFormat()
+    {
+        return d3dFormat();
+    }
+
+    std::unique_ptr<Bridge> createBridge(XrSwapchain swapchain, GLsizei width, GLsizei height)
+    {
+        return d3dBridge(swapchain, width, height);
     }
 
     const void* instanceInfo()
@@ -66,6 +90,15 @@ namespace vr::platform {
 
     const void* graphicsBinding(XrInstance instance, XrSystemId system)
     {
+        // For comparing the two ways: DEUSEXXR_OPENGL=1 hands over OpenGL pictures.
+        if (!SDL_getenv("DEUSEXXR_OPENGL")) {
+            if (const void* binding = d3dBinding(instance, system)) {
+                useBridge = true;
+                SDL_Log("DeusExXR_VR: pictures go to the headset through Direct3D");
+                return binding;
+            }
+        }
+        SDL_Log("DeusExXR_VR: pictures go to the headset through OpenGL");
         PFN_xrGetOpenGLGraphicsRequirementsKHR getRequirements = nullptr;
         if (!check(xrGetInstanceProcAddr(instance, "xrGetOpenGLGraphicsRequirementsKHR", reinterpret_cast<PFN_xrVoidFunction*>(&getRequirements)), "finding the graphics requirements")) {
             return nullptr;

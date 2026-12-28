@@ -124,6 +124,26 @@ namespace vr::platform {
         return &binding;
     }
 
+    std::vector<const char*> optionalExtensions()
+    {
+        return {};
+    }
+
+    bool bridged()
+    {
+        return false;
+    }
+
+    int64_t bridgeFormat()
+    {
+        return 0;
+    }
+
+    std::unique_ptr<Bridge> createBridge(XrSwapchain, GLsizei, GLsizei)
+    {
+        return nullptr;
+    }
+
     bool srgbControl()
     {
         return hasGlExtension("GL_EXT_sRGB_write_control");

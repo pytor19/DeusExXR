@@ -10,6 +10,8 @@
 
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_OPENGL
+#define XR_USE_GRAPHICS_API_D3D11
+#include <d3d11.h>
 #else
 #include <jni.h>
 
@@ -23,6 +25,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
+#include <memory>
 #include <vector>
 
 #ifndef XR_API_VERSION_1_0
@@ -58,14 +61,38 @@ namespace vr::platform {
         void (*attach)(GLuint texture, int samples) = nullptr;
     };
 
+    // Where the headset does not take OpenGL pictures directly, the game draws into this texture instead.
+    class Bridge {
+    public:
+        Bridge() = default;
+        virtual ~Bridge() = default;
+        Bridge(const Bridge&) = delete;
+        Bridge& operator=(const Bridge&) = delete;
+
+        // The number of headset pictures behind it.
+        virtual size_t count() const = 0;
+        // OpenGL may draw into the texture from here on.
+        virtual bool take() = 0;
+        // Copies the texture into a headset picture.
+        virtual void give(uint32_t image) = 0;
+
+        GLuint texture = 0;
+    };
+
     // Prepares the OpenXR loader. Comes before every other call.
     bool startLoader();
     void stopLoader();
     std::vector<const char*> requiredExtensions();
+    // Asked for only where the headset's software has them.
+    std::vector<const char*> optionalExtensions();
     // Goes into XrInstanceCreateInfo::next.
     const void* instanceInfo();
     // Asks for the graphics requirements, and returns what goes into XrSessionCreateInfo::next.
     const void* graphicsBinding(XrInstance instance, XrSystemId system);
+    // Whether this session needs a bridge for each of its swapchains.
+    bool bridged();
+    int64_t bridgeFormat();
+    std::unique_ptr<Bridge> createBridge(XrSwapchain swapchain, GLsizei width, GLsizei height);
     // Whether colours can be stored in an sRGB image without converting them.
     bool srgbControl();
     DirectSmoothing directSmoothing();

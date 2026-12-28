@@ -60,6 +60,7 @@ namespace vr {
             // Only where the system cannot smooth edges in the headset's image directly.
             GLuint smoothFramebuffer = 0;
             GLuint smoothColour = 0;
+            std::unique_ptr<platform::Bridge> bridge;
             uint32_t image = 0;
             GLsizei width = 0;
             GLsizei height = 0;
@@ -154,9 +155,17 @@ namespace vr {
             return false;
         }
         std::vector<const char*> extensions = platform::requiredExtensions();
-        performanceSettings = std::any_of(available.begin(), available.end(), [](const XrExtensionProperties& e) {
-            return std::strcmp(e.extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME) == 0;
-        });
+        const auto offered = [&available](const char* name) {
+            return std::any_of(available.begin(), available.end(), [name](const XrExtensionProperties& e) {
+                return std::strcmp(e.extensionName, name) == 0;
+            });
+        };
+        for (const char* name : platform::optionalExtensions()) {
+            if (offered(name)) {
+                extensions.push_back(name);
+            }
+        }
+        performanceSettings = offered(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         if (performanceSettings) {
             extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         }
@@ -336,7 +345,7 @@ namespace vr {
         // The game's shaders already write display-ready colours. Storing them unchanged
         // in an sRGB image lets the headset read them correctly.
         srgbControl = platform::srgbControl();
-        const int64_t wanted = srgbControl ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+        const int64_t wanted = platform::bridged() ? platform::bridgeFormat() : srgbControl ? GL_SRGB8_ALPHA8 : GL_RGBA8;
         if (!check(xrEnumerateSwapchainFormats(session, 0, &count, nullptr), "listing image formats")) {
             return false;
         }
@@ -443,13 +452,28 @@ namespace vr {
         info.arraySize = 1;
         info.mipCount = 1;
         uint32_t count = 0;
-        if (!check(xrCreateSwapchain(session, &info, &target.swapchain), "xrCreateSwapchain")
-            || !check(xrEnumerateSwapchainImages(target.swapchain, 0, &count, nullptr), "listing images")) {
+        if (!check(xrCreateSwapchain(session, &info, &target.swapchain), "xrCreateSwapchain")) {
             return false;
         }
-        std::vector<platform::SwapchainImage> images(count, make<platform::SwapchainImage>(platform::SwapchainImageType));
-        if (!check(xrEnumerateSwapchainImages(target.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())), "listing images")) {
-            return false;
+        std::vector<platform::SwapchainImage> images;
+        if (platform::bridged()) {
+            target.bridge = platform::createBridge(target.swapchain, imageWidth, imageHeight);
+            if (!target.bridge) {
+                return false;
+            }
+            // Every headset picture is filled from the same texture.
+            images.resize(target.bridge->count());
+            for (platform::SwapchainImage& image : images) {
+                image.image = target.bridge->texture;
+            }
+        } else {
+            if (!check(xrEnumerateSwapchainImages(target.swapchain, 0, &count, nullptr), "listing images")) {
+                return false;
+            }
+            images.resize(count, make<platform::SwapchainImage>(platform::SwapchainImageType));
+            if (!check(xrEnumerateSwapchainImages(target.swapchain, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())), "listing images")) {
+                return false;
+            }
         }
         platform::keepContext();
         target.width = imageWidth;
@@ -458,7 +482,7 @@ namespace vr {
         if (copied) {
             glGenRenderbuffers(1, &target.smoothColour);
             glBindRenderbuffer(GL_RENDERBUFFER, target.smoothColour);
-            glRenderbufferStorageMultisample(GL_RENDERBUFFER, smoothing, static_cast<GLenum>(format), imageWidth, imageHeight);
+            glRenderbufferStorageMultisample(GL_RENDERBUFFER, smoothing, platform::bridged() ? GL_RGBA8 : static_cast<GLenum>(format), imageWidth, imageHeight);
             glGenFramebuffers(1, &target.smoothFramebuffer);
             glBindFramebuffer(GL_FRAMEBUFFER, target.smoothFramebuffer);
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target.smoothColour);
@@ -512,6 +536,9 @@ namespace vr {
             return false;
         }
         platform::keepContext();
+        if (target.bridge && !target.bridge->take()) {
+            return false;
+        }
         target.image = image;
         glBindFramebuffer(GL_FRAMEBUFFER, target.smoothFramebuffer ? target.smoothFramebuffer : target.framebuffers[image]);
         if (srgbControl) {
@@ -536,6 +563,9 @@ namespace vr {
             platform::mirror(target.framebuffers[target.image], target.width, target.height);
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (target.bridge) {
+            target.bridge->give(target.image);
+        }
         const bool released = check(xrReleaseSwapchainImage(target.swapchain, nullptr), "xrReleaseSwapchainImage");
         platform::keepContext();
         return released;
@@ -556,6 +586,7 @@ namespace vr {
         }
         glDeleteFramebuffers(1, &target.smoothFramebuffer);
         glDeleteRenderbuffers(1, &target.smoothColour);
+        target.bridge.reset();
         if (target.swapchain != XR_NULL_HANDLE) {
             xrDestroySwapchain(target.swapchain);
         }
@@ -1034,7 +1065,7 @@ void main()
             quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
             quad.subImage.swapchain = s.sheet.swapchain;
             // OpenGL counts rows from the bottom.
-            quad.subImage.imageRect.offset = { panel.sheetX, SheetHeight - panel.sheetY - panel.sheetHeight };
+            quad.subImage.imageRect.offset = { panel.sheetX, platform::bridged() ? panel.sheetY : SheetHeight - panel.sheetY - panel.sheetHeight };
             quad.subImage.imageRect.extent = { panel.sheetWidth, panel.sheetHeight };
             quad.pose.orientation = { 0, std::sin(panel.yaw * 0.5f), 0, std::cos(panel.yaw * 0.5f) };
             quad.pose.position = { panel.position.x, panel.position.y, panel.position.z };

@@ -86,7 +86,7 @@ elseif(DEUSEXXR_PCVR)
   target_compile_definitions(deusex PRIVATE OPENDEX_HAS_VR=1)
   target_compile_definitions(dx-engine PRIVATE OPENDEX_USER_FOLDER="DeusExXR")
   target_include_directories(deusex SYSTEM PRIVATE ${CMAKE_SOURCE_DIR}/vendor/openxr/include)
-  target_link_libraries(deusex PRIVATE dx-render SDL3::SDL3-static opengl32 bcrypt ole32 advapi32
+  target_link_libraries(deusex PRIVATE dx-render SDL3::SDL3-static opengl32 d3d11 dxgi d3dcompiler bcrypt ole32 advapi32
     ${CMAKE_SOURCE_DIR}/vendor/openxr/lib/x64/openxr_loader.lib)
   target_link_options(deusex PRIVATE /STACK:16777216)
   # Everything the game needs lands next to it, ready to run or to pack.
