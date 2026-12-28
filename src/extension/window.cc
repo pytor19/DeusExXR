@@ -2151,8 +2151,8 @@ namespace dx::extension {
             offsetX += window->usedX;
             offsetY += window->usedY;
             static const Name hintOverlayName("ControllerHintOverlay");
-            if (state().talking && window->cls && window->cls->name == hintOverlayName) {
-                offsetY += std::round(window->height() * state().dialogueDrop);
+            if (state().cutscene && window->cls && window->cls->name == hintOverlayName) {
+                offsetY += std::round(window->height() * state().cutsceneDrop);
             }
             bool clipped = window->parent() != nullptr && !isOutlined(window) && !isOutlined(window->firstChild());
             if (clipped && spansSafeArea(window, offsetX)) {
@@ -2192,18 +2192,11 @@ namespace dx::extension {
             }
         }
 
-        // The HUD puts radio messages at its top edge.
-        void lowerRadioMessage(URootWindow* rootWindow)
+        // The game plays its cutscenes as conversations that it forces to run.
+        bool isCutscene(UWindow* conversation)
         {
-            static const Name messageName("HUDInfoLinkDisplay");
-            const float top = std::round(rootWindow->height() * state().dialogueDrop);
-            for (UWindow* window = rootWindow->firstChild(); window; window = window->nextSibling()) {
-                for (UWindow* child = window->destroyed ? nullptr : window->firstChild(); child; child = child->nextSibling()) {
-                    if (!child->destroyed && child->visible() && child->cls && child->cls->name == messageName && child->y() < top) {
-                        placeWindow(child, child->x(), top, child->width(), child->height());
-                    }
-                }
-            }
+            const UProperty* forced = conversation->cls->findProperty(Name("bForcePlay"));
+            return forced && *reinterpret_cast<const uint32_t*>(conversation->data + forced->offset);
         }
 
         // The conversation window holds, in this order, the text bar, the bar along the top of the
@@ -2214,10 +2207,7 @@ namespace dx::extension {
             static const Name receivedName("HUDReceivedDisplay");
             static const Name choiceName("ConChoiceWindow");
             state().choosingAnswer = false;
-            state().talking = false;
-            if (state().dialogueDrop > 0) {
-                lowerRadioMessage(rootWindow);
-            }
+            state().cutscene = false;
             for (UWindow* window = rootWindow->firstChild(); window; window = window->nextSibling()) {
                 if (window->destroyed || !window->visible() || !window->cls || window->cls->name != conversationName) {
                     continue;
@@ -2240,9 +2230,9 @@ namespace dx::extension {
                 for (UWindow* child = bar->firstChild(); child; child = child->nextSibling()) {
                     state().choosingAnswer |= child->cls && child->cls->name == choiceName;
                 }
-                state().talking = true;
-                // Level with the top of the HUD, unless it has to be lower.
-                const float top = std::round(window->height() * (0.01f + state().dialogueDrop));
+                state().cutscene = isCutscene(window);
+                // Level with the top of the HUD, except in cutscenes, which hide the HUD.
+                const float top = std::round(window->height() * (0.01f + (state().cutscene ? state().cutsceneDrop : 0.0f)));
                 float w = 0;
                 float h = 0;
                 if (bar->firstChild()) {
@@ -4247,9 +4237,9 @@ namespace dx::extension {
         state().dialogueOnTop = onTop;
     }
 
-    void setDialogueDrop(float share)
+    void setCutsceneDrop(float share)
     {
-        state().dialogueDrop = share;
+        state().cutsceneDrop = share;
     }
 
     UObject* focusedEdit()

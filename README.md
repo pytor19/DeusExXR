@@ -63,7 +63,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 | Right stick, hold fully down | Drop the held item |
 | Right stick, click | Change ammunition |
 | Right stick, hold click | Laser on or off |
-| Right trigger | Fire, or use the held item |
+| Right trigger | Fire, or use the held item. With empty hands, the same as A |
 | Right grip, tap | Reload |
 | Right grip, hold | Item wheel |
 | A | Use, open, talk |

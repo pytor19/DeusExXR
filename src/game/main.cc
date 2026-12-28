@@ -2770,6 +2770,13 @@ namespace {
             }
         }
 
+        // The trigger also sets off the spy drone, which leaves the hands empty.
+        static bool vrHandsEmpty(dx::UObject* player)
+        {
+            return !dx::deusexplayer::inHand(player) && !dx::deusexplayer::inHandPending(player) && !dx::pawn::Weapon(player)
+                && !dx::pawn::carriedDecoration(player) && !dx::deusexplayer::bSpyDroneActive(player);
+        }
+
         void vrPlayInput(dx::UObject* player, float delta)
         {
             vrMenuPlaced = false;
@@ -2796,9 +2803,15 @@ namespace {
                 vrMouse(dx::IK_RightMouse, vrUseHeld, false, false);
                 return;
             }
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, (vrHeld[1] & vr::BUTTON_Trigger) != 0, false);
+            // With empty hands the trigger is a second use button. A pull keeps its meaning until it ends, so
+            // that picking up a gun does not fire it.
+            if (vrPressed(1, vr::BUTTON_Trigger)) {
+                vrTriggerUses = vrHandsEmpty(player);
+            }
+            const bool pulled = (vrHeld[1] & vr::BUTTON_Trigger) != 0;
+            vrMouse(dx::IK_LeftMouse, vrFireHeld, pulled && !vrTriggerUses, false);
             // Use acts on what is highlighted. With nothing there, it puts the held item away.
-            vrMouse(dx::IK_RightMouse, vrUseHeld, (vrHeld[1] & vr::BUTTON_Lower) != 0, false);
+            vrMouse(dx::IK_RightMouse, vrUseHeld, (vrHeld[1] & vr::BUTTON_Lower) != 0 || (pulled && vrTriggerUses), false);
             if (vrPressed(1, vr::BUTTON_Upper)) {
                 vrCommand("Jump");
             }
@@ -2907,7 +2920,7 @@ namespace {
         // "vrkit" lays one of everything on the floor, "vrkit x y z yaw" goes to that place first. "vropen tag" opens the doors
         // with that tag. Both are meant for the map 00_TrainingCombat.
         // "vrcarry" picks up the nearest object that can be carried, with empty hands.
-        // "vrlook UNATCOTroop" points the right hand at the nearest such character.
+        // "vrlook UNATCOTroop" points the right hand at the nearest such character or item.
         // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
         // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
         // "vrradio DL_StartGame" plays that radio message.
@@ -3084,6 +3097,8 @@ namespace {
                     const dx::Vector& stand = dx::actor::Location(player);
                     SDL_Log("DeusExXR_VR: spread %.3f, marks seen %d, colour %.1f %.1f %.1f", static_cast<double>(vrSpread(player)), vrMarkSeen ? 1 : 0,
                         static_cast<double>(vrMarkColour.r), static_cast<double>(vrMarkColour.g), static_cast<double>(vrMarkColour.b));
+                    dx::UObject** lit = vrField<dx::UObject*>(player, "FrobTarget");
+                    SDL_Log("DeusExXR_VR: highlighted %s, hands empty %d", lit && *lit ? (*lit)->cls->name.str().c_str() : "nothing", vrHandsEmpty(player) ? 1 : 0);
                     SDL_Log("DeusExXR_VR: lean %.1f, character at %.1f sideways and %.1f high, view at %.1f sideways and %.1f high",
                         static_cast<double>(dx::deusexplayer::curLeanDist(player)), static_cast<double>(stand.dot(side)), static_cast<double>(stand.z),
                         static_cast<double>(vrHeadCamera.location.dot(side)), static_cast<double>(vrHeadCamera.location.z));
@@ -3147,13 +3162,13 @@ namespace {
                 dx::UObject* player = vrPlayer();
                 dx::UObject* nearest = nullptr;
                 for (dx::UObject* actor : world->actors) {
-                    if (player && actor && !actor->destroyed && actor->data && dx::isPawn(actor) && actor->cls->name == dx::Name(rest)
+                    if (player && actor && !actor->destroyed && actor->data && actor->cls->name == dx::Name(rest)
                         && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
                         nearest = actor;
                     }
                 }
                 if (nearest) {
-                    const dx::Vector way = dx::actor::Location(nearest) + dx::Vector { 0, 0, 20 } - vrBodyLocation(player);
+                    const dx::Vector way = dx::actor::Location(nearest) + dx::Vector { 0, 0, dx::isPawn(nearest) ? 20.0f : 0.0f } - vrHeadCamera.location;
                     vrTest[1].used = true;
                     vrTest[1].placed = true;
                     vrTest[1].since = viewportTime;
@@ -4792,8 +4807,8 @@ namespace {
             }
             dx::extension::setBackdropHidden(true);
             dx::extension::setDialogueOnTop(true);
-            // Streaming to a headset blurs the picture away from its middle, so text stays closer to it.
-            dx::extension::setDialogueDrop(pcVr ? VrDialogueDrop : 0.0f);
+            // Text near the middle is easier to read, and streaming to a headset blurs the edges.
+            dx::extension::setCutsceneDrop(VrCutsceneDrop);
             if (world) {
                 renderer->setTime(world->timeSeconds);
             }
@@ -5940,8 +5955,8 @@ namespace {
         static constexpr float VrHudWidth = 1.78f;
         static constexpr float VrHudHeight = VrHudWidth * 0.75f;
         static constexpr float VrHudDrop = VrHudHeight / 2 - 0.61f;
-        // Puts dialogue 9 degrees above eye level instead.
-        static constexpr float VrDialogueDrop = 0.21f;
+        // Puts cutscene text 9 degrees above eye level instead.
+        static constexpr float VrCutsceneDrop = 0.21f;
         static constexpr float VrTurnSpeed = 180.0f;
         // Anybody closer than three feet makes a cutscene camera step back by three feet.
         static constexpr float VrMetre = vr::UnitsPerMetre;
@@ -6073,6 +6088,7 @@ namespace {
         bool vrPanelFollows = false;
         size_t vrPointerHand = 1;
         bool vrFireHeld = false;
+        bool vrTriggerUses = false;
         VrHold vrGripHold;
         // The text field that had the focus last. Only compared, since the game may have removed it.
         dx::UObject* vrTextField = nullptr;
