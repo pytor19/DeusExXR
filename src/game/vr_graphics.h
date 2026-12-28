@@ -8,7 +8,12 @@ namespace game::vrgraphics {
     // Choices of the VRResolution setting, as a share of the size the headset recommends.
     constexpr std::array<int, 6> ResolutionPercent = { 80, 90, 100, 110, 120, 130 };
     constexpr int StandardResolution = 2;
+#ifdef __ANDROID__
     constexpr int VrResolution = 4;
+#else
+    // Players choose their resolution in the PC headset software, so the game follows that.
+    constexpr int VrResolution = StandardResolution;
+#endif
 
     int resolution();
     void setResolution(int choice);

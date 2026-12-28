@@ -123,6 +123,8 @@ namespace vr {
         float refreshRate() const;
         // Headset frames skipped since the last call.
         int takeMissedFrames();
+        // Time spent waiting for the headset to hand over images, since the last call.
+        float takeWaitedMs();
 
     private:
         Session();

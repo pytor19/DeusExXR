@@ -117,6 +117,7 @@ namespace vr {
         XrTime previousDisplayTime = 0;
         float delta = 0;
         int missed = 0;
+        uint64_t waitedNs = 0;
         XrFrameState frame = make<XrFrameState>(XR_TYPE_FRAME_STATE);
 
         bool createInstance();
@@ -496,7 +497,10 @@ namespace vr {
         target.acquired = true;
         auto wait = make<XrSwapchainImageWaitInfo>(XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO);
         wait.timeout = XR_INFINITE_DURATION;
-        if (!check(xrWaitSwapchainImage(target.swapchain, &wait), "xrWaitSwapchainImage")) {
+        const uint64_t began = SDL_GetTicksNS();
+        const bool ready = check(xrWaitSwapchainImage(target.swapchain, &wait), "xrWaitSwapchainImage");
+        waitedNs += SDL_GetTicksNS() - began;
+        if (!ready) {
             return false;
         }
         platform::keepContext();
@@ -1052,6 +1056,11 @@ void main()
     {
         const XrDuration period = impl->frame.predictedDisplayPeriod;
         return period > 0 ? static_cast<float>(1e9 / static_cast<double>(period)) : 0.0f;
+    }
+
+    float Session::takeWaitedMs()
+    {
+        return static_cast<float>(static_cast<double>(std::exchange(impl->waitedNs, 0)) * 1e-6);
     }
 
     int Session::takeMissedFrames()

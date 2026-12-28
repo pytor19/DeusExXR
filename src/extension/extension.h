@@ -91,6 +91,8 @@ namespace dx {
 
         void setViewportSize(float width, float height);
         void setUIScale(float scale);
+        // Small screens and headsets fill the picture with the interface instead of keeping it small.
+        void setLargeInterface(bool large);
         void setSkipModalScaleAtMinimum(bool enabled);
         void setFrameCanvas(Canvas2D* canvas);
         void setViewportDrawer(ViewportDrawer drawer);

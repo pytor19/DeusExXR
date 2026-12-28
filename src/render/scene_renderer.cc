@@ -757,15 +757,19 @@ namespace dx {
     {
         int32_t spanWidth = viewportWidth;
         int32_t spanHeight = viewportHeight;
+        // Finding what is hidden costs time for every row, so eye images, which are very large, use a coarser grid.
 #ifdef __ANDROID__
         const int32_t maxSpanWidth = eyeView ? eyeSpanLimit : 256;
         const int32_t maxSpanHeight = eyeView ? eyeSpanLimit : 128;
+#else
+        const int32_t maxSpanWidth = eyeView ? eyeSpanLimit : spanWidth;
+        const int32_t maxSpanHeight = eyeView ? eyeSpanLimit : spanHeight;
+#endif
         if (spanWidth > maxSpanWidth || spanHeight > maxSpanHeight) {
             float scale = std::min(static_cast<float>(maxSpanWidth) / static_cast<float>(spanWidth), static_cast<float>(maxSpanHeight) / static_cast<float>(spanHeight));
             spanWidth = std::max(64, static_cast<int32_t>(std::round(static_cast<float>(spanWidth) * scale)));
             spanHeight = std::max(48, static_cast<int32_t>(std::round(static_cast<float>(spanHeight) * scale)));
         }
-#endif
         view.spanWidth = spanWidth;
         view.spanHeight = spanHeight;
         VisibilityCacheEntry key;

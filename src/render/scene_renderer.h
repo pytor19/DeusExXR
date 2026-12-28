@@ -803,7 +803,11 @@ namespace dx {
         bool secondEye = false;
         bool drawingSheet = false;
         // Longest side of an eye's visibility grid. Gaps narrower than a cell hide what is behind them.
+#ifdef __ANDROID__
         int32_t eyeSpanLimit = 640;
+#else
+        int32_t eyeSpanLimit = 960;
+#endif
         // Extra model detail in VR, where objects changing shape in the distance stand out.
         float eyeMeshDetail = 2.0f;
         double time = 0;

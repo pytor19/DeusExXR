@@ -54,6 +54,11 @@ namespace dx::extension {
 #else
         bool touchInputActive = false;
 #endif
+#ifdef __ANDROID__
+        bool largeInterface = true;
+#else
+        bool largeInterface = false;
+#endif
         bool aimMarksHidden = false;
         bool backdropHidden = false;
         bool dialogueOnTop = false;

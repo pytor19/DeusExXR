@@ -976,6 +976,7 @@ namespace {
 #endif
             render.ambientOcclusion = static_cast<dx::OcclusionQuality>(std::clamp(videoSetting("AmbientOcclusion", 0), 0, 3));
             if (options.vr) {
+                dx::extension::setLargeInterface(true);
 #ifdef OPENDEX_HAS_VR
                 vrEnhanced = game::vrgraphics::enhancements();
 #endif
@@ -4923,9 +4924,9 @@ namespace {
             }
             const auto count = static_cast<float>(vrFrames);
             const auto& st = renderer->stats();
-            SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
+            SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms wait=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
                 static_cast<double>(vrSession->refreshRate()), vrSession->takeMissedFrames(), vrFrames,
-                static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrWorstMs),
+                static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrSession->takeWaitedMs() / count), static_cast<double>(vrWorstMs),
                 static_cast<double>(st.lightsMs), static_cast<double>(st.occludeMs), static_cast<double>(st.skyMs),
                 static_cast<double>(st.bspMs), static_cast<double>(st.actorsMs), st.drawCalls, st.triangles);
             vrFrames = 0;

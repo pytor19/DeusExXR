@@ -190,7 +190,12 @@ namespace dx::extension {
 
     float virtualScale()
     {
-#ifdef __ANDROID__
+        if (!state().largeInterface) {
+            if (state().uiScale > 0.0f) {
+                return state().uiScale;
+            }
+            return std::max(std::floor(fittedHeight() / 600.0f), 1.0f);
+        }
         float baseScale = state().uiScale > 0.0f
             ? state().uiScale
             : std::max(1.0f, std::floor((fittedHeight() / 480.0f) * 4.0f) / 4.0f);
@@ -225,12 +230,6 @@ namespace dx::extension {
             }
         }
         return baseScale;
-#else
-        if (state().uiScale > 0.0f) {
-            return state().uiScale;
-        }
-        return std::max(std::floor(fittedHeight() / 600.0f), 1.0f);
-#endif
     }
 
     float virtualHeight()
@@ -4307,6 +4306,11 @@ namespace dx::extension {
     {
         state().viewportWidth = width;
         state().viewportHeight = height;
+    }
+
+    void setLargeInterface(bool large)
+    {
+        state().largeInterface = large;
     }
 
     void setUIScale(float scale)
