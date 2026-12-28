@@ -14,6 +14,8 @@ namespace game::vrgraphics {
             bool isSwitch;
         };
 
+        constexpr const char* EnhancementsKey = "VRVisualEnhancements";
+
         // Multisampling 2x, anisotropic filtering 4x. Ambient occlusion and FXAA are flat-screen
         // effects that the headset view doesn't draw.
         constexpr Setting Settings[] = {
@@ -24,6 +26,7 @@ namespace game::vrgraphics {
             { "SmoothLightmaps", 0, true },
             { "AmbientOcclusion", 0, false },
             { "DetailDistance", 1, false },
+            { EnhancementsKey, 1, true },
         };
 
         std::string videoSection()
@@ -56,6 +59,16 @@ namespace game::vrgraphics {
         dx::config::system().set(videoSection(), "VRResolution", std::to_string(choice));
     }
 
+    bool enhancements()
+    {
+        return read(EnhancementsKey, 0) != 0;
+    }
+
+    void setEnhancements(bool on)
+    {
+        dx::config::system().set(videoSection(), EnhancementsKey, on ? "True" : "False");
+    }
+
     bool selected()
     {
         return resolution() == VrResolution
@@ -78,6 +91,14 @@ namespace game::vrgraphics {
         dx::Ini& ini = dx::config::system();
         const char* marker = "VRGraphicsOffered";
         if (ini.get(videoSection(), marker)) {
+            // The VR settings may have been selected before this one was added to them.
+            if (!ini.get(videoSection(), EnhancementsKey)) {
+                setEnhancements(true);
+                if (!selected()) {
+                    setEnhancements(false);
+                }
+                ini.save();
+            }
             return;
         }
         const bool untouched = std::all_of(std::begin(Settings), std::end(Settings), [](const Setting& setting) {
@@ -85,6 +106,8 @@ namespace game::vrgraphics {
         });
         if (untouched) {
             select();
+        } else {
+            setEnhancements(false);
         }
         ini.set(videoSection(), marker, "True");
         ini.save();

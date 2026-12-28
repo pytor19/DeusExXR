@@ -12,6 +12,9 @@ namespace game::vrgraphics {
 
     int resolution();
     void setResolution(int choice);
+    // Looks for VR that the original game does not have, such as the laser's beam.
+    bool enhancements();
+    void setEnhancements(bool on);
     bool selected();
     void select();
     // Selects the VR settings the first time the game runs on a headset, unless the

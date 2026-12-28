@@ -2454,7 +2454,7 @@ namespace game {
             std::string audSec = audioSection();
 
             // Each tab declares rows dynamically using a small lambda helper inside a fixed-count dxl_list
-            const int rowCounts[] = { onHeadset() ? 13 : 12, 6, 6, 13, 8, 12, 3 };
+            const int rowCounts[] = { onHeadset() ? 14 : 12, 6, 6, 13, 8, 12, 3 };
             int count = rowCounts[std::clamp(st.settingsTab, 0, kTabCount - 1)];
 
             dxl_list list {};
@@ -2546,6 +2546,9 @@ namespace game {
                         }
                     }
                     if (v == 0) {
+                        if (onHeadset()) {
+                            game::vrgraphics::setEnhancements(false);
+                        }
                         writeSysInt(vidSec.c_str(), "Multisampling", 0);
                         writeSysInt(vidSec.c_str(), "Anisotropy", 0);
                         writeSysBool(vidSec.c_str(), "FXAA", false);
@@ -2606,6 +2609,9 @@ namespace game {
                     static const char* const resolutionLabels[] = { "80%", "90%", "100%", "110%", "120%", "130%" };
                     doSpinner(12, tr("Headset Resolution", "Resolução do Visor"), tr("Size of each eye's picture. Higher is sharper and costs more.", "Tamanho da imagem de cada olho."), game::vrgraphics::resolution(), resolutionLabels, 6, [&](int v) {
                         game::vrgraphics::setResolution(v);
+                    });
+                    doToggle(13, tr("VR Visual Enhancements", "Melhorias Visuais em VR"), tr("Laser beam, cloak shimmer, shield hits, healing glow, speed streaks.", "Feixe do laser, camuflagem, escudos, cura e velocidade."), game::vrgraphics::enhancements(), [&](bool v) {
+                        game::vrgraphics::setEnhancements(v);
                     });
                 }
                 doToggle(11, tr("Limit Texture Animation", "Limitar Anim. Textura"), tr("Caps water/fire animated textures at 60Hz.", "Mantém água e fogo a 60Hz."), readSysBool(vidSec.c_str(), "LimitTextureAnimation", true), [&](bool v) {

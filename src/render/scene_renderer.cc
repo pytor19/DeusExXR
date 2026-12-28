@@ -7488,10 +7488,6 @@ namespace dx {
         if (length < 1.0f || frameWidth <= 0) {
             return;
         }
-        device->flushCanvas();
-        eyeView = &eye;
-        const View view = makeView(eye.location, eye.axes, 90.0f, sceneNearPlane);
-        eyeView = nullptr;
         // Never thinner than about a pixel to each side, so that it does not break up far away.
         const float pixel = (eye.tanRight - eye.tanLeft) / static_cast<float>(frameWidth);
         constexpr int steps = 24;
@@ -7507,17 +7503,10 @@ namespace dx {
             const float half = std::max(0.08f, toEye.size() * pixel * 1.25f);
             side[i] = size > 0.001f ? across * (half / size) : Vector {};
         }
-        std::vector<GLVertex> vertices;
-        vertices.reserve(steps * 12);
+        std::vector<GlowPoint> triangles;
+        triangles.reserve(steps * 12);
         auto add = [&](int i, float edge) {
-            GLVertex vertex;
-            const Vector place = middle[i] + side[i] * edge;
-            vertex.x = place.x;
-            vertex.y = place.y;
-            vertex.z = place.z;
-            const float glow = edge == 0.0f ? 1.0f : 0.0f;
-            vertex.setColor(color.x * glow, color.y * glow, color.z * glow);
-            vertices.push_back(vertex);
+            triangles.push_back({ middle[i] + side[i] * edge, edge == 0.0f ? color : Vector {} });
         };
         for (int i = 0; i < steps; i++) {
             for (const float edge : { -1.0f, 1.0f }) {
@@ -7528,6 +7517,26 @@ namespace dx {
                 add(i + 1, edge);
                 add(i + 1, 0);
             }
+        }
+        drawEyeGlow(triangles, eye);
+    }
+
+    void SceneRenderer::drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye)
+    {
+        if (triangles.empty() || frameWidth <= 0) {
+            return;
+        }
+        device->flushCanvas();
+        eyeView = &eye;
+        const View view = makeView(eye.location, eye.axes, 90.0f, sceneNearPlane);
+        eyeView = nullptr;
+        std::vector<GLVertex> vertices(triangles.size());
+        for (size_t i = 0; i < triangles.size(); i++) {
+            const GlowPoint& point = triangles[i];
+            vertices[i].x = point.place.x;
+            vertices[i].y = point.place.y;
+            vertices[i].z = point.place.z;
+            vertices[i].setColor(point.color.x, point.color.y, point.color.z);
         }
         device->setViewport(0, 0, frameWidth, frameHeight);
         device->useShader();

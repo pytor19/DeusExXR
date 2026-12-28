@@ -20,6 +20,7 @@
 #include "game/perf_overlay.h"
 #include "game/rumble.h"
 #include "game/touch_overlay.h"
+#include "game/vr_effects.h"
 #include "game/vr_graphics.h"
 #ifdef OPENDEX_HAS_DXLAUNCHER
 #include "launcher/opende_launcher.h"
@@ -956,6 +957,9 @@ namespace {
 #endif
             render.ambientOcclusion = static_cast<dx::OcclusionQuality>(std::clamp(videoSetting("AmbientOcclusion", 0), 0, 3));
             if (options.vr) {
+#ifdef OPENDEX_HAS_VR
+                vrEnhanced = game::vrgraphics::enhancements();
+#endif
                 // The eye images have their own edge smoothing, and these screen effects cost too much twice.
 #ifdef OPENDEX_HAS_VR
                 if (vrSession) {
@@ -2524,6 +2528,35 @@ namespace {
                 }
                 return active != nullptr;
             }
+            if (verb == "vrenhance") {
+                game::vrgraphics::setEnhancements(rest != "0");
+                return true;
+            }
+            // "vrhit Shot 90 10" is a hit from the right, and "vrhealth 40" sets the player's health.
+            if (verb == "vrhit" || verb == "vrhealth") {
+                dx::UObject* player = vrPlayer();
+                if (!player) {
+                    return false;
+                }
+                if (verb == "vrhealth") {
+                    const int health = std::atoi(rest.c_str());
+                    for (const char* part : { "HealthHead", "HealthTorso", "HealthLegLeft", "HealthLegRight", "HealthArmLeft", "HealthArmRight" }) {
+                        if (int32_t* value = vrField<int32_t>(player, part)) {
+                            *value = health;
+                        }
+                    }
+                    dx::vm::Call(player, dx::Name("GenerateTotalHealth")).run();
+                    return true;
+                }
+                char type[32] = "Shot";
+                float degrees = 0;
+                int damage = 10;
+                std::sscanf(rest.c_str(), "%31s %f %d", type, &degrees, &damage);
+                const int32_t yaw = dx::actor::Rotation(player).yaw + static_cast<int32_t>(degrees * 65536.0f / 360.0f);
+                const dx::Vector place = dx::actor::Location(player) + dx::rotationVector({ 0, yaw & 65535, 0 }) * 18.0f;
+                dx::vm::Call(player, dx::Name("TakeDamage")).i(damage).obj(nullptr).v(place).v({}).n(dx::Name(type)).run();
+                return true;
+            }
             if (verb == "vrlaser") {
                 dx::UObject* player = vrPlayer();
                 dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
@@ -3369,7 +3402,7 @@ namespace {
                 dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
                 vrFindLaserMount(actor);
             }
-            if (player && vrCloaked(player)) {
+            if (player && vrEnhanced && vrCloaked(player)) {
                 drawVrCloaked(actor, eye);
             } else {
                 renderer->drawEyeActor(actor, eye);
@@ -3466,7 +3499,7 @@ namespace {
                 { "MiniCrossbow", { 118, 118 }, { -0.4f, -0.4f, 1.2f } },
             } };
             dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (!gunClass || !gun->cls->isChildOf(gunClass) || !dx::deusexweapon::bLasing(gun)) {
+            if (!vrEnhanced || !gunClass || !gun->cls->isChildOf(gunClass) || !dx::deusexweapon::bLasing(gun)) {
                 return;
             }
             const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
@@ -3491,6 +3524,140 @@ namespace {
             if (dot && *dot && !(*dot)->destroyed && (*dot)->data) {
                 renderer->drawEyeBeam(vrLaserMount, dx::actor::Location(*dot), VrBeamColour, eye);
             }
+        }
+
+        static dx::UObject* vrAugmentation(dx::UObject* player, const char* name)
+        {
+            dx::UObject* system = player ? dx::deusexplayer::AugmentationSystem(player) : nullptr;
+            dx::UClass* wanted = dx::objects::findClass(name);
+            if (!system || system->destroyed || !wanted) {
+                return nullptr;
+            }
+            dx::vm::Call found(system, dx::Name("FindAugmentation"));
+            found.obj(wanted).run();
+            return found.returnValue() ? *reinterpret_cast<dx::UObject**>(found.returnValue()) : nullptr;
+        }
+
+        static bool vrAugmentationOn(dx::UObject* player, const char* name)
+        {
+            const uint32_t* active = vrField<uint32_t>(vrAugmentation(player, name), "bIsActive");
+            return active && *active;
+        }
+
+        // The game's damage display knows what hit the player, from where, and that some of it was absorbed.
+        void vrFindShieldHits(dx::UObject* player)
+        {
+            dx::UObject** hud = vrField<dx::UObject*>(dx::extension::rootWindow(), "hud");
+            dx::UObject** display = hud ? vrField<dx::UObject*>(*hud, "damageDisplay") : nullptr;
+            float* absorbed = display ? vrField<float>(*display, "absorptionPercent") : nullptr;
+            const dx::UProperty* icons = absorbed ? (*display)->cls->findProperty(dx::Name("iconInfo")) : nullptr;
+            if (!icons || !icons->structType) {
+                return;
+            }
+            const dx::UProperty* activeField = icons->structType->findProperty(dx::Name("bActive"));
+            const dx::UProperty* timeField = icons->structType->findProperty(dx::Name("initTime"));
+            const dx::UProperty* yawField = icons->structType->findProperty(dx::Name("hitDir"));
+            const dx::UProperty* middleField = icons->structType->findProperty(dx::Name("bHitCenter"));
+            if (!activeField || !timeField || !yawField || !middleField) {
+                return;
+            }
+            const float strength = 0.5f + 0.5f * std::clamp(*absorbed, 0.0f, 1.0f);
+            const double now = world->timeSeconds;
+            bool showing = false;
+            for (size_t i = 0; i < vrHitTimes.size(); i++) {
+                const uint8_t* icon = (*display)->propertyAddress(dx::Name("iconInfo"), static_cast<int32_t>(i));
+                if (!icon || !*reinterpret_cast<const uint32_t*>(icon + activeField->offset)) {
+                    vrHitTimes[i] = -1;
+                    continue;
+                }
+                showing = true;
+                const float time = *reinterpret_cast<const float*>(icon + timeField->offset);
+                if (time == vrHitTimes[i]) {
+                    continue;
+                }
+                vrHitTimes[i] = time;
+                // Electricity, fire and explosions, and bullets. Gas and the like have no shield to hit.
+                // Burning hurts from everywhere, but the game shows those flames itself.
+                const bool everywhere = *reinterpret_cast<const uint32_t*>(icon + middleField->offset) != 0;
+                if (*absorbed <= 0.0f || (i != 0 && i != 2 && i != 6) || (i == 2 && everywhere)) {
+                    continue;
+                }
+                dx::Vector from;
+                if (!everywhere) {
+                    const auto yaw = static_cast<int32_t>(*reinterpret_cast<const float*>(icon + yawField->offset));
+                    from = dx::rotationVector({ 0, (dx::actor::Rotation(player).yaw + yaw) & 65535, 0 });
+                }
+                const dx::Vector color = i == 6 ? dx::Vector { 0.30f, 0.45f, 0.70f } : i == 0 ? dx::Vector { 0.15f, 0.55f, 0.70f } : dx::Vector { 0.70f, 0.38f, 0.12f };
+                vrShieldHits.push_back({ from, color, now, strength });
+            }
+            // Turret bullets have no icon in the game. Without one its number is never shown, only kept.
+            if (!showing && *absorbed > 0.0f) {
+                *absorbed = 0.0f;
+                vrShieldHits.push_back({ {}, { 0.30f, 0.45f, 0.70f }, now, strength });
+            }
+            std::erase_if(vrShieldHits, [&](const game::vreffects::ShieldHit& hit) {
+                return now < hit.start || now - hit.start >= static_cast<double>(game::vreffects::ShieldSeconds);
+            });
+            constexpr size_t most = 4;
+            if (vrShieldHits.size() > most) {
+                vrShieldHits.erase(vrShieldHits.begin(), vrShieldHits.end() - static_cast<std::ptrdiff_t>(most));
+            }
+        }
+
+        // What the active augmentations look like in this frame, the same for both eyes.
+        void vrUpdateEffects(dx::UObject* player, bool playing)
+        {
+            vrHealGlow = 0;
+            vrStreaks = 0;
+            if (!vrEnhanced || !player) {
+                vrShieldHits.clear();
+                vrHealedAt = -10;
+                return;
+            }
+            const double now = world->timeSeconds;
+            if (vrHealedAt > now) {
+                vrHealedAt = -10;
+            }
+            if (vrAugmentationOn(player, "DeusEx.AugHealing")) {
+                vrHealedAt = now;
+            }
+            if (!playing) {
+                return;
+            }
+            vrFindShieldHits(player);
+            vrHealGlow = std::clamp(1.0f - static_cast<float>(now - vrHealedAt) * 2.0f, 0.0f, 1.0f);
+            vrVelocity = dx::actor::Velocity(player);
+            const float speed = std::sqrt(vrVelocity.dot(vrVelocity));
+            vrTravelled = std::fmod(vrTravelled + speed * std::min(vrSession->frameDelta(), 0.05f), 42000.0f);
+            if (vrAugmentationOn(player, "DeusEx.AugSpeed")) {
+                vrStreaks = std::clamp((speed - 180.0f) / 220.0f, 0.0f, 1.0f);
+            }
+        }
+
+        void drawVrEffects(dx::UObject* player, const dx::EyeView& eye)
+        {
+            std::vector<dx::GlowPoint> glow;
+            for (const game::vreffects::ShieldHit& hit : vrShieldHits) {
+                game::vreffects::addShieldHit(glow, hit, eye.headLocation, world->timeSeconds);
+            }
+            if (vrHealGlow > 0.0f && vrHands[1].tracked) {
+                const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
+                game::vreffects::addHealing(glow, hand.location, eye.location, vrHealGlow, world->timeSeconds);
+            }
+            game::vreffects::addSpeedStreaks(glow, eye.headLocation, vrHeadCamera.axes.xAxis, vrVelocity, vrTravelled, vrStreaks);
+            renderer->drawEyeGlow(glow, eye);
+        }
+
+        // Regeneration turns the whole view blue every second. The light on the hand says the same.
+        dx::Vector vrFlashFog(dx::UObject* player) const
+        {
+            dx::Vector fog = dx::playerpawn::FlashFog(player);
+            if (vrEnhanced && world->timeSeconds - vrHealedAt < 3.0) {
+                dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
+                const float usual = dx::playerpawn::ConstantGlowFog(player).z + (zone ? dx::zoneinfo::ViewFog(zone).z : 0.0f);
+                fog.z = std::min(fog.z, usual);
+            }
+            return fog;
         }
 
         // Zero is a perfect aim. It shrinks while standing still.
@@ -3837,6 +4004,7 @@ namespace {
                     static const dx::Name namePreRender("PreRender");
                     dx::vm::Call(player, namePreRender).obj(canvasActor).run();
                 }
+                vrUpdateEffects(hero, aiming);
                 for (dx::UObject* actor : vrShotHidden) {
                     dx::actor::bHidden(actor) = 1;
                 }
@@ -3873,11 +4041,14 @@ namespace {
                                 }
                                 hooks.target = &renderer->canvas();
                             }
+                            if (aiming && vrEnhanced) {
+                                drawVrEffects(hero, eye);
+                            }
                             if (aiming && !scope && dx::deusexplayer::bCrosshairVisible(hero)) {
                                 drawVrCrosshair(hero, eye);
                             }
                             if (player && player->hasClassBit(dx::CLS_PlayerPawn)) {
-                                renderer->drawScreenFlash(dx::playerpawn::FlashScale(player), dx::playerpawn::FlashFog(player));
+                                renderer->drawScreenFlash(dx::playerpawn::FlashScale(player), vrFlashFog(player));
                             }
                         }
                         renderer->endFrame();
@@ -4932,6 +5103,15 @@ namespace {
         dx::UObject* vrLaserGun = nullptr;
         dx::Vector vrLaserMount;
         static constexpr float VrCloakGlow = 0.35f;
+        // The "VR Visual Enhancements" setting: looks that the original game does not have.
+        bool vrEnhanced = true;
+        std::vector<game::vreffects::ShieldHit> vrShieldHits;
+        std::array<float, 7> vrHitTimes { -1, -1, -1, -1, -1, -1, -1 };
+        double vrHealedAt = -10;
+        float vrHealGlow = 0;
+        float vrStreaks = 0;
+        float vrTravelled = 0;
+        dx::Vector vrVelocity;
         static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };

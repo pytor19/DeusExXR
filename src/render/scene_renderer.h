@@ -122,6 +122,12 @@ namespace dx {
         float tanDown = -1;
     };
 
+    // A corner of a glowing triangle in the world. Black does not show.
+    struct GlowPoint {
+        Vector place;
+        Vector color;
+    };
+
     class SceneRenderer {
     public:
         SceneRenderer();
@@ -141,6 +147,8 @@ namespace dx {
         void drawEyeActor(UObject* actor, const EyeView& eye);
         // A thin glowing line in the world, with soft edges. The world and held items can hide it.
         void drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye);
+        // Adds light to the picture. The world and held items can hide it.
+        void drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye);
         // A transparent picture for menus and the HUD, after both eyes.
         void beginSheet(int width, int height);
         void endSheet();
