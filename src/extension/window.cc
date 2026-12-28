@@ -4225,20 +4225,38 @@ namespace dx::extension {
         state().dialogueOnTop = onTop;
     }
 
-    bool isEditFocused()
+    UObject* focusedEdit()
     {
         State& s = state();
         if (!s.root || s.root->destroyed) {
-            return false;
+            return nullptr;
         }
         UWindow* focus = s.root->focusWindow();
         if (!focus || focus->destroyed || !focus->visible()) {
+            return nullptr;
+        }
+        UEditWindow* edit = cast<UEditWindow>(focus);
+        return edit && editwindow::bEditable(edit) != 0 ? edit : nullptr;
+    }
+
+    bool isEditFocused()
+    {
+        return focusedEdit() != nullptr;
+    }
+
+    bool cursorInWindow(UObject* window, float& x, float& y, float& width, float& height)
+    {
+        State& s = state();
+        UWindow* target = cast<UWindow>(window);
+        if (!s.root || s.root->destroyed || !target || target->destroyed) {
             return false;
         }
-        if (UEditWindow* edit = cast<UEditWindow>(focus)) {
-            return editwindow::bEditable(edit) != 0;
-        }
-        return false;
+        target->absolutePosition(x, y);
+        x = s.root->mouseX() + s.root->usedX - x;
+        y = s.root->mouseY() + s.root->usedY - y;
+        width = target->width();
+        height = target->height();
+        return true;
     }
 
     bool keypadScreenRect(float& outX, float& outY, float& outW, float& outH)

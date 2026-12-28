@@ -1081,6 +1081,7 @@ namespace {
             dx::engine::initialize(root.string(), options.ini, options.userIni);
             if (options.vr) {
                 game::vrgraphics::selectOnFirstRun();
+                vrAutosaveOnFirstRun();
             }
             dx::audio::initialize();
             dx::audio::setLightRandom(dx::lightRandomBase);
@@ -2048,8 +2049,8 @@ namespace {
 
         enum class VrPress { None, Tap, Hold };
 
-        // A tap is known when the button comes up, a hold after a quarter of a second.
-        VrPress vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta)
+        // A tap is known when the button comes up, a hold once it has lasted.
+        VrPress vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta, float seconds = 0.25f)
         {
             if (vrPressed(hand, button)) {
                 hold = { true, 0 };
@@ -2062,7 +2063,7 @@ namespace {
                 hold.pending = false;
                 return VrPress::Tap;
             }
-            if (hold.time > 0.25f) {
+            if (hold.time > seconds) {
                 hold.pending = false;
                 return VrPress::Hold;
             }
@@ -2074,6 +2075,63 @@ namespace {
         {
             dx::UProperty* property = object && !object->destroyed && object->cls && object->data ? object->cls->findProperty(dx::Name(name)) : nullptr;
             return property ? reinterpret_cast<T*>(object->data + property->offset) : nullptr;
+        }
+
+        // Turns on the autosave of OpenDE's gamepad support, once. Whoever turns it off in the menu keeps it off.
+        static void vrAutosaveOnFirstRun()
+        {
+            constexpr const char* section = "DXController.AutoSaveManager";
+            constexpr const char* marker = "VROffered";
+            dx::Ini& ini = dx::config::system();
+            dx::UClass* autosave = dx::objects::findClass(section);
+            if (!autosave || !autosave->defaultObject || ini.get(section, marker)) {
+                return;
+            }
+            ini.set(section, "bEnabled", "True");
+            ini.set(section, marker, "True");
+            ini.save();
+            dx::config::applyObjectConfig(autosave->defaultObject);
+        }
+
+        // Shows a line in the game's own message log.
+        void vrTell(dx::UObject* player, const char* text)
+        {
+            SDL_Log("DeusExXR_VR: told: %s", text);
+            dx::vm::Call message(player, dx::Name("ClientMessage"));
+            if (message.valid()) {
+                message.s(text).run();
+            }
+        }
+
+        static bool vrHasQuickSave()
+        {
+            std::error_code ignored;
+            return std::filesystem::is_regular_file(dx::savegame::slotDirectory(dx::savegame::QuickSaveIndex) / "SaveInfo.dxs", ignored);
+        }
+
+        // The game refuses to save during a radio message and does not say so.
+        void vrQuickSave(dx::UObject* player)
+        {
+            const int32_t before = dx::deusexplayer::saveCount(player);
+            const uint64_t start = SDL_GetTicks();
+            vrCommand("QuickSave");
+            if (dx::deusexplayer::saveCount(player) == before) {
+                vrTell(player, "Cannot save right now. Try again in a moment.");
+                return;
+            }
+            // A save replaces the old files, so none are left when it fails.
+            vrTell(player, vrHasQuickSave() ? "Quick save done." : "The game could not be saved. Is the headset full?");
+            SDL_Log("DeusExXR_VR: quick save took %d ms", static_cast<int>(SDL_GetTicks() - start));
+        }
+
+        // The game asks before it loads.
+        void vrQuickLoad(dx::UObject* player)
+        {
+            if (vrHasQuickSave()) {
+                vrCommand("QuickLoad");
+            } else {
+                vrTell(player, "There is no quick save yet.");
+            }
         }
 
         // The item and augmentation wheels come with OpenDE's gamepad support.
@@ -2274,6 +2332,8 @@ namespace {
         // Lets go of everything. The press that brings the player back must end before it can do anything here.
         void vrLetGo()
         {
+            vrLoadHold = {};
+            vrSaveHold = {};
             vrDropWheel();
             vrMouse(dx::IK_LeftMouse, vrFireHeld, false, vrGui);
             vrMouse(dx::IK_RightMouse, vrUseHeld, false, vrGui);
@@ -2411,6 +2471,7 @@ namespace {
             vrMove = {};
             const bool playing = !gui && vrPlaying(player);
             if (gui) {
+                vrFollowTextField();
                 vrMenuInput(delta);
             } else if (playing) {
                 vrSwayHand(player, delta);
@@ -2418,9 +2479,190 @@ namespace {
             } else {
                 vrSceneInput(player);
             }
+            if (!gui) {
+                vrTextField = nullptr;
+            }
             if (!playing) {
+                vrLoadHold = {};
+                vrSaveHold = {};
                 vrDropWheel();
                 vrMouse(dx::IK_RightMouse, vrUseHeld, gui && (vrHeld[1] & vr::BUTTON_Grip), gui);
+            }
+        }
+
+        // The on-screen keyboard comes with OpenDE's gamepad support. A headset does not show Android's own.
+        static dx::UObject* vrKeyboard()
+        {
+            dx::UObject** keyboard = vrField<dx::UObject*>(dx::extension::rootWindow(), "keyboard");
+            return keyboard && *keyboard && !(*keyboard)->destroyed ? *keyboard : nullptr;
+        }
+
+        static bool vrTyping()
+        {
+            const uint32_t* open = vrField<uint32_t>(vrKeyboard(), "bOpen");
+            return open && *open;
+        }
+
+        // The keyboard has capitals only. This gives it small letters too, with "^" as the shift key.
+        void vrSetCapitals(dx::UObject* keyboard, bool capitals)
+        {
+            static constexpr std::array<const char*, 4> large = { "1234567890", "QWERTYUIOP", "ASDFGHJKL#", "ZXCVBNM,'^" };
+            static constexpr std::array<const char*, 4> small = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._^" };
+            std::string* rows = vrField<std::string>(keyboard, "kbRows");
+            for (size_t i = 0; rows && i < large.size(); i++) {
+                rows[i] = capitals ? large[i] : small[i];
+            }
+            vrCapitals = capitals;
+        }
+
+        void vrOpenKeyboard(dx::UObject* field)
+        {
+            dx::UObject* keyboard = vrKeyboard();
+            if (!keyboard) {
+                return;
+            }
+            const std::string* allowed = vrField<std::string>(field, "filterString");
+            // Opening moves the cursor to the end. Typing should replace what the field has selected, such as a suggested name.
+            const std::array<int32_t*, 3> places { vrField<int32_t>(field, "selectStart"), vrField<int32_t>(field, "selectEnd"), vrField<int32_t>(field, "insertPos") };
+            std::array<int32_t, 3> kept {};
+            for (size_t i = 0; i < places.size(); i++) {
+                kept[i] = places[i] ? *places[i] : 0;
+            }
+            dx::vm::Call(keyboard, dx::Name("Open")).obj(field).obj(field).s("ENTER TEXT").s(allowed ? *allowed : std::string()).run();
+            for (size_t i = 0; i < places.size(); i++) {
+                if (places[i]) {
+                    *places[i] = kept[i];
+                }
+            }
+            // A solid background, since the screen behind it would show through and make the keys hard to read.
+            if (uint8_t* style = vrField<uint8_t>(keyboard, "backgroundDrawStyle")) {
+                constexpr uint8_t styleNormal = 1;
+                *style = styleNormal;
+            }
+            // A new text starts with a capital.
+            vrFirstLetter = std::abs(kept[1] - kept[0]) >= vrTextLength(field);
+            vrSetCapitals(keyboard, vrFirstLetter);
+            vrEraseWait = -1;
+            SDL_Log("DeusExXR_VR: keyboard opened for %s", field->cls ? field->cls->name.str().c_str() : "?");
+        }
+
+        static int32_t vrTextLength(dx::UObject* field)
+        {
+            dx::vm::Call length(field, dx::Name("GetTextLength"));
+            if (!length.valid()) {
+                return 0;
+            }
+            length.run();
+            return *reinterpret_cast<int32_t*>(length.returnValue());
+        }
+
+        void vrCloseKeyboard()
+        {
+            dx::vm::Call(dx::extension::rootWindow(), dx::Name("CloseGamepadKeyboard")).run();
+            SDL_Log("DeusExXR_VR: keyboard closed");
+        }
+
+        // As on a phone, the keyboard opens when a text field gets the focus and closes when the field loses it.
+        void vrFollowTextField()
+        {
+            dx::UObject* field = dx::extension::focusedEdit();
+            if (field == vrTextField) {
+                return;
+            }
+            vrTextField = field;
+            if (vrTyping()) {
+                vrCloseKeyboard();
+            }
+            if (field) {
+                vrOpenKeyboard(field);
+            }
+        }
+
+        // Point at a key and pull a trigger. The buttons do what the keyboard's own hints say: A picks, X erases, B closes.
+        void vrType(float delta)
+        {
+            vrMouse(dx::IK_LeftMouse, vrFireHeld, false, true);
+            dx::UObject* keyboard = vrKeyboard();
+            float x = 0;
+            float y = 0;
+            float width = 0;
+            float height = 0;
+            int32_t* focusRow = vrField<int32_t>(keyboard, "focusRow");
+            int32_t* focusCol = vrField<int32_t>(keyboard, "focusCol");
+            if (!focusRow || !focusCol || !dx::extension::cursorInWindow(keyboard, x, y, width, height)) {
+                return;
+            }
+            // The layout of OnScreenKeyboardWindow, which is centred in its window.
+            constexpr float panelWidth = 332;
+            constexpr float panelHeight = 252;
+            constexpr float keysLeft = 18;
+            constexpr float keysTop = 76;
+            constexpr float columnStep = 30;
+            constexpr float rowStep = 26;
+            constexpr float wideKey = 130;
+            constexpr int32_t lastRow = 4;
+            x -= (width - panelWidth) / 2;
+            y -= (height - panelHeight) / 2;
+            const bool onPanel = x >= 0 && x < panelWidth && y >= 0 && y < panelHeight;
+            const float keysX = x - keysLeft;
+            const float keysY = y - keysTop;
+            constexpr float keysWidth = panelWidth - 2 * keysLeft;
+            int32_t row = -1;
+            int32_t column = -1;
+            // The gaps between the keys belong to the key before them, so that no pull is lost.
+            if (keysX >= 0 && keysX < keysWidth && keysY >= 0 && keysY < rowStep * (lastRow + 1)) {
+                row = static_cast<int32_t>(keysY / rowStep);
+                if (row < lastRow) {
+                    column = std::min(static_cast<int32_t>(keysX / columnStep), 9);
+                } else if (keysX < wideKey) {
+                    column = 0;
+                } else if (keysX >= keysWidth - wideKey) {
+                    column = 1;
+                } else {
+                    row = -1;
+                }
+            }
+            *focusRow = row;
+            *focusCol = column;
+
+            const bool pick = vrPressed(vrPointerHand, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Lower);
+            const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) || (vrHeld[1] & vr::BUTTON_Lower);
+            const bool close = vrPressed(1, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Menu)
+                || vrPressed(0, vr::BUTTON_Grip) || (pick && !onPanel);
+            if (close) {
+                vrCloseKeyboard();
+                return;
+            }
+            const bool onErase = row == lastRow && column == 1;
+            if (vrPressed(0, vr::BUTTON_Lower) || (pick && onErase)) {
+                dx::vm::Call(keyboard, dx::Name("DoBackspace")).run();
+                vrEraseWait = 0.45f;
+                return;
+            }
+            // Erases on while the button is held.
+            if (vrEraseWait >= 0 && ((vrHeld[0] & vr::BUTTON_Lower) || (pickHeld && onErase))) {
+                vrEraseWait -= delta;
+                if (vrEraseWait < 0) {
+                    dx::vm::Call(keyboard, dx::Name("DoBackspace")).run();
+                    vrEraseWait = 0.08f;
+                }
+                return;
+            }
+            vrEraseWait = -1;
+            if (!pick || row < 0) {
+                return;
+            }
+            const std::string* rows = vrField<std::string>(keyboard, "kbRows");
+            const char key = row < lastRow && rows ? rows[row][static_cast<size_t>(column)] : ' ';
+            if (key == '^') {
+                vrFirstLetter = false;
+                vrSetCapitals(keyboard, !vrCapitals);
+                return;
+            }
+            dx::vm::Call(keyboard, dx::Name("ActivateFocusedKey")).run();
+            if (vrFirstLetter && std::isalpha(static_cast<unsigned char>(key))) {
+                vrFirstLetter = false;
+                vrSetCapitals(keyboard, false);
             }
         }
 
@@ -2444,7 +2686,21 @@ namespace {
                     dx::extension::mouseMove(hit.u * static_cast<float>(vr::Session::SheetWidth), hit.v * static_cast<float>(vr::Session::SheetHeight));
                 }
             }
+            if (vrTyping()) {
+                vrType(delta);
+                return;
+            }
             vrMouse(dx::IK_LeftMouse, vrFireHeld, (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) != 0, true);
+            // A click on the field that already has the focus brings its keyboard back.
+            if (vrTextField && vrPressed(vrPointerHand, vr::BUTTON_Trigger) && dx::extension::focusedEdit() == vrTextField) {
+                float x = 0;
+                float y = 0;
+                float width = 0;
+                float height = 0;
+                if (dx::extension::cursorInWindow(vrTextField, x, y, width, height) && x >= 0 && y >= 0 && x < width && y < height) {
+                    vrOpenKeyboard(vrTextField);
+                }
+            }
             const bool closing = vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper)
                 || vrPressed(0, vr::BUTTON_Grip) || vrPressed(1, vr::BUTTON_Upper);
             if (closing) {
@@ -2549,12 +2805,19 @@ namespace {
                     vrScopeTime = viewportTime;
                 }
             }
+            // X and Y: a tap opens a window, holding them loads and saves.
+            const VrPress lower = vrTapOrHold(vrLoadHold, 0, vr::BUTTON_Lower, delta, VrSaveSeconds);
+            const VrPress upper = vrTapOrHold(vrSaveHold, 0, vr::BUTTON_Upper, delta, VrSaveSeconds);
             if (vrPressed(0, vr::BUTTON_Menu)) {
                 vrTapKey(dx::IK_Escape);
-            } else if (vrPressed(0, vr::BUTTON_Lower)) {
+            } else if (lower == VrPress::Tap) {
                 vrCommand("ShowInventoryWindow");
-            } else if (vrPressed(0, vr::BUTTON_Upper)) {
+            } else if (upper == VrPress::Tap) {
                 vrCommand("ShowGoalsWindow");
+            } else if (lower == VrPress::Hold) {
+                vrQuickLoad(player);
+            } else if (upper == VrPress::Hold) {
+                vrQuickSave(player);
             }
         }
 
@@ -5731,6 +5994,14 @@ namespace {
         size_t vrPointerHand = 1;
         bool vrFireHeld = false;
         VrHold vrGripHold;
+        // The text field that had the focus last. Only compared, since the game may have removed it.
+        dx::UObject* vrTextField = nullptr;
+        bool vrCapitals = false;
+        bool vrFirstLetter = false;
+        float vrEraseWait = -1;
+        VrHold vrLoadHold;
+        VrHold vrSaveHold;
+        static constexpr float VrSaveSeconds = 0.6f;
         // The hand that opened a wheel, or -1.
         int vrWheelHand = -1;
         vr::EyePose vrWheelAim;

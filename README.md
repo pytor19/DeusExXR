@@ -52,7 +52,9 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 | Left trigger | Turn the selected augmentation on or off |
 | Left grip, hold | Augmentation wheel |
 | X | Inventory |
+| X, hold | Quick load. The game asks first |
 | Y | Goals and notes |
+| Y, hold | Quick save |
 | Left menu button | Game menu |
 | Left thumb rest, double tap | Switch between walking and running |
 | Right stick, left or right | Turn |
@@ -69,6 +71,8 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 To face forward again, hold the Meta button on the right controller.
 
+**Saving:** there is one quick save, and each new one replaces it. The game cannot save during a radio message, and tells you so. It also saves by itself every five minutes and keeps the last three of these saves. You can change or turn off the autosave in the game's settings. Use the game menu for saves that you want to keep.
+
 To keep a browser open beside the game, turn on **Seamless Multitasking** in the headset's experimental settings. See [below](#using-a-browser-or-another-window-while-you-play).
 
 In menus and conversations:
@@ -81,6 +85,8 @@ In menus and conversations:
 | Right grip | Right-click |
 | X, Y, B, left grip or left menu button | Close the menu |
 | X or left menu button | Leave a conversation or cutscene, where the game allows it |
+
+A keyboard opens when you select a text field, such as your character's name, a saved game or a computer login. Point at a key and pull a trigger. X erases, B or a pull beside the keyboard closes it, and `^` switches between capitals and small letters. Select the field again to bring the keyboard back.
 
 ### Using a browser or another window while you play
 

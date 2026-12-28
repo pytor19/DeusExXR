@@ -14,6 +14,8 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 - Tech goggles, Vision Enhancement and the haze from drink fill the whole view. Vision Enhancement shows people through walls.
 - Drink makes your hand sway, but never your view.
 - The game pauses while you use the headset's menu or another window. Look up at the sign for about a second to return, or turn on the headset's experimental Seamless Multitasking setting to keep the window open while you play.
+- A keyboard to point at for names, saved games and computer logins.
+- Quick save and quick load by holding Y or X, and an autosave every five minutes.
 - A **VR Visual Enhancements** switch for things that the original game did not have: a laser beam, visible gun mods, cloak shimmer, shield ripples, and glows for healing, tools and items.
 - The launcher from OpenDE-Android, which can download the game from Steam or unpack a GOG installer on the headset.
 
