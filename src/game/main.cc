@@ -2910,6 +2910,7 @@ namespace {
         // "vrlook UNATCOTroop" points the right hand at the nearest such character.
         // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
         // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
+        // "vrradio DL_StartGame" plays that radio message.
         bool vrTestCommand(const std::string& verb, const std::string& rest)
         {
             if (verb == "vrtalk") {
@@ -2928,6 +2929,13 @@ namespace {
                     dx::vm::Call(player, dx::Name("StartConversation")).obj(nearest).byte(frobbed).run();
                 }
                 return nearest != nullptr;
+            }
+            if (verb == "vrradio") {
+                if (dx::UObject* player = vrPlayer()) {
+                    dx::vm::Call(player, dx::Name("StartDataLinkTransmission")).s(rest).run();
+                    return true;
+                }
+                return false;
             }
             if (verb == "vrgive") {
                 dx::UObject* player = vrPlayer();
@@ -4784,6 +4792,8 @@ namespace {
             }
             dx::extension::setBackdropHidden(true);
             dx::extension::setDialogueOnTop(true);
+            // Streaming to a headset blurs the picture away from its middle, so text stays closer to it.
+            dx::extension::setDialogueDrop(pcVr ? VrDialogueDrop : 0.0f);
             if (world) {
                 renderer->setTime(world->timeSeconds);
             }
@@ -4836,6 +4846,7 @@ namespace {
                     dx::actor::bHidden(actor) = 1;
                 }
                 for (size_t i = 0; i < poses.size(); i++) {
+                    const float eyeStart = dx::profNowMs();
                     if (vrSession->beginEye(i)) {
                         if (i == 0) {
                             renderer->beginFrame(vrSession->width(), vrSession->height());
@@ -4899,6 +4910,7 @@ namespace {
                         saveVrShot(i == 0 ? "" : ".right.bmp");
                     }
                     vrSession->endEye(i);
+                    vrEyeMs[i] = dx::profNowMs() - eyeStart;
                 }
                 for (dx::UObject* actor : vrShotHidden) {
                     dx::actor::bHidden(actor) = 0;
@@ -4919,6 +4931,14 @@ namespace {
             vrTickMs += tickMs;
             vrDrawMs += drawMs;
             vrWorstMs = std::max(vrWorstMs, tickMs + drawMs);
+            const auto& slow = renderer->stats();
+            if (pcVr && tickMs + drawMs > 9.0f && viewportTime - vrSlowLogged > 0.5) {
+                vrSlowLogged = viewportTime;
+                SDL_Log("DeusExXR_VR: slow frame, game=%.1fms eyes=%.1fms: left=%.1f right=%.1f(occ=%.1f sky=%.1f bsp=%.1f act=%.1f lightmaps=%d) hud=%.1f",
+                    static_cast<double>(tickMs), static_cast<double>(drawMs), static_cast<double>(vrEyeMs[0]), static_cast<double>(vrEyeMs[1]),
+                    static_cast<double>(slow.occludeMs), static_cast<double>(slow.skyMs), static_cast<double>(slow.bspMs), static_cast<double>(slow.actorsMs),
+                    slow.lightmapUploads, static_cast<double>(profHudMs));
+            }
             if (++vrFrames < 360) {
                 return;
             }
@@ -5920,6 +5940,8 @@ namespace {
         static constexpr float VrHudWidth = 1.78f;
         static constexpr float VrHudHeight = VrHudWidth * 0.75f;
         static constexpr float VrHudDrop = VrHudHeight / 2 - 0.61f;
+        // Puts dialogue 9 degrees above eye level instead.
+        static constexpr float VrDialogueDrop = 0.21f;
         static constexpr float VrTurnSpeed = 180.0f;
         // Anybody closer than three feet makes a cutscene camera step back by three feet.
         static constexpr float VrMetre = vr::UnitsPerMetre;
@@ -6075,6 +6097,8 @@ namespace {
         float vrTickMs = 0;
         float vrDrawMs = 0;
         float vrWorstMs = 0;
+        std::array<float, 2> vrEyeMs {};
+        double vrSlowLogged = 0;
 #endif
         Options options;
         std::unique_ptr<dx::SceneRenderer> renderer;

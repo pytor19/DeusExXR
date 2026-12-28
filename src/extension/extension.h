@@ -77,6 +77,8 @@ namespace dx {
         // For headsets: shows conversation text in a box at the top centre instead of a bar across the
         // bottom, and the cursor only while there is something to click.
         void setDialogueOnTop(bool onTop);
+        // Moves spoken lines, radio messages and the skip prompt down, as a share of the height.
+        void setDialogueDrop(float share);
         // True while there is something to click: a menu, or a conversation with answers to pick.
         // The game also counts a conversation without answers as a modal window.
         bool isPointerNeeded();
