@@ -24,7 +24,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 - This is an alpha. The first level has been played through in VR, but not the whole game yet, so keep several saves.
 - Tested on a Quest 3 only.
 - Weapons are held in the right hand. There is no left-handed mode yet.
-- Removing the app deletes its saves. Copy them to a computer first.
+- Saves are kept in `OpenDE/DeusExXR/Save`, next to your game files, and stay there when you remove the app. Settings do not.
 
 ## Thanks
 

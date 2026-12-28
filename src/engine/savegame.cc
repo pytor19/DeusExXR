@@ -47,9 +47,7 @@ namespace dx {
 
             std::filesystem::path defaultRoot()
             {
-                std::string savePath = config::system().get("Core.System", "SavePath").value_or("..\\Save");
-                std::replace(savePath.begin(), savePath.end(), '\\', '/');
-                return (config::userDirectory() / "System" / savePath).lexically_normal();
+                return config::saveDirectory(config::modDirectory().filename().string());
             }
 
             bool classNamed(const UClass* cls, std::initializer_list<const char*> names)

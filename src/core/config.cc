@@ -4,9 +4,11 @@
 #include "engine/package.h"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_log.h>
 #include <SDL3/SDL_stdinc.h>
 #ifdef __ANDROID__
 #include <SDL3/SDL_system.h>
+#include <SDL3/SDL_timer.h>
 #endif
 
 #include <algorithm>
@@ -17,6 +19,9 @@
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
+#ifdef __ANDROID__
+#include <unistd.h>
+#endif
 
 namespace dx {
     namespace {
@@ -725,6 +730,91 @@ namespace dx {
             std::error_code error;
             std::filesystem::create_directories(directory, error);
             return directory;
+#endif
+        }
+
+#ifdef __ANDROID__
+        namespace {
+            // Copies the saves that an earlier version kept with the app. The originals stay. The copy gets its name
+            // only when it is complete, so a copy that was cut short is made again.
+            bool bringSaves(const std::filesystem::path& from, const std::filesystem::path& to)
+            {
+                std::error_code error;
+                bool any = false;
+                for (std::filesystem::recursive_directory_iterator it(from, error), end; !error && it != end; it.increment(error)) {
+                    if (it->is_regular_file(error)) {
+                        any = true;
+                        break;
+                    }
+                }
+                if (!any) {
+                    return true;
+                }
+                const std::filesystem::path part = to.parent_path() / "Save.part";
+                std::filesystem::remove_all(part, error);
+                error.clear();
+                std::filesystem::create_directories(to.parent_path(), error);
+                if (!error) {
+                    std::filesystem::copy(from, part, std::filesystem::copy_options::recursive, error);
+                }
+                if (!error) {
+                    std::filesystem::rename(part, to, error);
+                }
+                if (error) {
+                    SDL_Log("DeusExXR: could not copy the saves to %s: %s", to.c_str(), error.message().c_str());
+                    std::error_code ignored;
+                    std::filesystem::remove_all(part, ignored);
+                    return false;
+                }
+                SDL_Log("DeusExXR: copied the saves to %s", to.c_str());
+                return true;
+            }
+        }
+#endif
+
+        std::filesystem::path saveDirectory(const std::string& mod)
+        {
+            std::string savePath = system().get("Core.System", "SavePath").value_or("..\\Save");
+            std::replace(savePath.begin(), savePath.end(), '\\', '/');
+#ifdef __ANDROID__
+            std::filesystem::path own;
+            if (const char* ext = SDL_GetAndroidExternalStoragePath()) {
+                own = ext;
+            } else {
+                own = "/storage/emulated/0/OpenDE/User";
+            }
+            if (!mod.empty()) {
+                own = own / "mods" / mod;
+            }
+            own = (own / "System" / savePath).lexically_normal();
+            if (savePath != "../Save") {
+                return own;
+            }
+            // The launcher asks for every frame it draws.
+            static std::string lastMod;
+            static std::filesystem::path last;
+            static uint64_t lastTime = 0;
+            const uint64_t now = SDL_GetTicks();
+            if (!last.empty() && lastMod == mod && now - lastTime < 2000) {
+                return last;
+            }
+            // Android deletes the app's own folder with the app. The game folder stays.
+            const std::filesystem::path root = findGameRoot({});
+            std::filesystem::path shared = root / "DeusExXR";
+            if (!mod.empty()) {
+                shared = shared / "mods" / mod;
+            }
+            shared /= "Save";
+            std::error_code error;
+            const bool there = std::filesystem::is_directory(shared, error);
+            const bool usable = ::access(there ? shared.c_str() : root.c_str(), W_OK) == 0;
+            last = usable && (there || bringSaves(own, shared)) ? shared : own;
+            lastMod = mod;
+            lastTime = now;
+            return last;
+#else
+            (void)mod;
+            return (userDirectory() / "System" / savePath).lexically_normal();
 #endif
         }
 

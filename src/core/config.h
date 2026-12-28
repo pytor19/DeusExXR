@@ -37,6 +37,8 @@ namespace dx {
         std::filesystem::path findGameRoot(const std::filesystem::path& fallback);
         std::filesystem::path resolveSubdir(const std::filesystem::path& root, std::string_view name);
         std::filesystem::path userDirectory();
+        // Where a mod keeps its saves, or the game itself when the name is empty.
+        std::filesystem::path saveDirectory(const std::string& mod);
         void useMod(const std::filesystem::path& directory);
         const std::filesystem::path& modDirectory();
         std::filesystem::path resolveCase(const std::filesystem::path& path);

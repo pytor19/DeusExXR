@@ -284,9 +284,7 @@ namespace game {
 
         std::filesystem::path currentSaveDir()
         {
-            std::string savePath = dx::config::system().get("Core.System", "SavePath").value_or("..\\Save");
-            std::replace(savePath.begin(), savePath.end(), '\\', '/');
-            return (dx::config::userDirectory() / "System" / savePath).lexically_normal();
+            return dx::config::saveDirectory(dx::config::modDirectory().filename().string());
         }
 
         std::filesystem::path currentShotDir()
@@ -795,10 +793,11 @@ namespace game {
                             }
                         }
                     }
+#ifdef __ANDROID__
+                    std::filesystem::path modSaveDir = dx::config::saveDirectory(id);
+#else
                     std::filesystem::path modSaveDir = dx::config::userDirectory() / "mods" / id / "Save";
-                    if (st.activeModId.empty()) {
-                        modSaveDir = (dx::config::userDirectory() / "mods" / id / "Save").lexically_normal();
-                    }
+#endif
                     mod.saveCount = dxl_saves_count(modSaveDir.c_str());
                     st.mods.push_back(std::move(mod));
                 }

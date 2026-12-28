@@ -153,8 +153,7 @@ Press **Play**. The launcher is a flat window, and the game itself starts in VR.
 
 Install a newer version over the old one, or use **Check for Updates** in the launcher. Your saves and settings stay.
 
-> [!WARNING]
-> Removing the app also deletes its saves. Before you uninstall, copy `Android/data/com.pytor19.deusexxr/files/Save` to a computer.
+Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. They stay there when you remove the app, and a new installation finds them again. Copy that folder to take your saves to another headset. Settings are deleted with the app.
 
 ### If something is wrong
 
@@ -208,7 +207,7 @@ apksigner sign --ks my-key.jks deusexxr.apk
 adb install -r deusexxr.apk
 ```
 
-An app signed with a different key cannot replace one that is already installed. Copy your saves first, then uninstall the old one.
+An app signed with a different key cannot replace one that is already installed. Uninstall the old one first. Your saves stay, but not your settings.
 
 ### Where the VR code is
 
@@ -234,7 +233,5 @@ An app signed with a different key cannot replace one that is already installed.
 - Other libraries: SDL3, SDL3_ttf, FreeType, OpenXR, libxmp, miniaudio, glad, stb, ZXing, BouncyCastle, Apache Commons Compress and XZ.
 
 The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.
-
-*Deus Ex* belongs to its owners, and this project is not connected with them. The app does not contain the game's files. DXController needs changes to the game's `DeusEx.u` script package, so the app carries only the differences and applies them to your own copy during setup. `android/tools/MakePatch.java` makes that patch.
 
 This project was made with the help of AI tools.
