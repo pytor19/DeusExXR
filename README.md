@@ -80,7 +80,7 @@ In menus and conversations:
 | Control | Action |
 | :--- | :--- |
 | Either trigger | Select what you point at, or go to the next line |
-| A | Next line of a conversation |
+| A or B | Next line of a conversation, or skip a cutscene |
 | Right stick, up or down | Scroll a list |
 | Right grip | Right-click |
 | X, Y, B, left grip or left menu button | Close the menu |

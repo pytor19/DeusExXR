@@ -2726,7 +2726,9 @@ namespace {
                 vrTapKey(dx::IK_Escape);
                 return;
             }
-            const bool next = vrPressed(1, vr::BUTTON_Trigger) || vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Lower);
+            // The game's own prompts name B for cutscenes and A for conversations, so both work in both.
+            const bool next = vrPressed(1, vr::BUTTON_Trigger) || vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Lower)
+                || vrPressed(1, vr::BUTTON_Upper);
             if (!next) {
                 vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
                 return;
