@@ -3349,7 +3349,7 @@ namespace {
                 const dx::Vector offset = dx::transformVector(aim, location - eyes) - vrGrip;
                 dx::actor::Location(actor) = hand.location + dx::untransformVector(hand.axes, offset);
                 dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
-                vrFindMuzzle(actor, hand.axes.xAxis);
+                vrFindLaserMount(actor);
             }
             renderer->drawEyeActor(actor, eye);
             dx::actor::Location(actor) = location;
@@ -3357,57 +3357,39 @@ namespace {
             dx::actor::DrawScale(actor) = size;
         }
 
-        // The front end of a held gun whose laser is on, for the start of the beam.
-        void vrFindMuzzle(dx::UObject* gun, const dx::Vector& ahead)
+        // Where the beam leaves a held gun whose laser is on: a mount under the barrel. The crossbow's is on top,
+        // because the fist is in front of the stock.
+        void vrFindLaserMount(dx::UObject* gun)
         {
+            struct Mount {
+                const char* mesh;
+                // Two corners of the model that the mount moves with, and its place from the middle between them.
+                int32_t corners[2];
+                dx::Vector offset;
+            };
+            static const std::array<Mount, 6> mounts { {
+                { "Glock", { 42, 42 }, { -0.8f, 1.5f, -0.6f } },
+                { "StealthPistol", { 142, 143 }, { 0.5f, 0, 0 } },
+                { "AssaultGun", { 227, 227 }, { -0.2f, 0.4f, -0.3f } },
+                { "SniperRifle", { 52, 128 }, { -1.0f, 0, -0.4f } },
+                { "PlasmaRifle", { 55, 58 }, { 0, 0, -0.3f } },
+                { "MiniCrossbow", { 118, 118 }, { -0.4f, -0.4f, 1.2f } },
+            } };
             dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
             if (!gunClass || !gun->cls->isChildOf(gunClass) || !dx::deusexweapon::bLasing(gun)) {
                 return;
             }
             const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
-            if (!mesh || mesh->frameVerts <= 0) {
+            const auto mount = std::find_if(mounts.begin(), mounts.end(), [&](const Mount& m) { return mesh && mesh->name == dx::Name(m.mesh); });
+            if (mount == mounts.end() || mesh->frameVerts <= std::max(mount->corners[0], mount->corners[1])) {
                 return;
-            }
-            if (vrMuzzleMesh != mesh) {
-                vrMuzzleMesh = mesh;
-                vrMuzzlePoints.clear();
-                const bool flash = dx::deusexweapon::bHasMuzzleFlash(gun) != 0;
-                for (const dx::MeshTriangle& triangle : mesh->triangles()) {
-                    // The third texture is the flash, which floats in front of the barrel.
-                    if (!flash || triangle.textureIndex != 2) {
-                        vrMuzzlePoints.insert(vrMuzzlePoints.end(), std::begin(triangle.vertex), std::end(triangle.vertex));
-                    }
-                }
-                std::sort(vrMuzzlePoints.begin(), vrMuzzlePoints.end());
-                vrMuzzlePoints.erase(std::unique(vrMuzzlePoints.begin(), vrMuzzlePoints.end()), vrMuzzlePoints.end());
             }
             std::vector<dx::Vector> pose;
             mesh->framePose(dx::actor::AnimSequence(gun), dx::actor::AnimFrame(gun), pose);
-            const dx::Coords axes = dx::rotationAxes(dx::actor::Rotation(gun));
-            const float size = dx::actor::DrawScale(gun);
-            const dx::Vector origin = dx::actor::Location(gun) + dx::actor::PrePivot(gun);
-            float front = -1.0e9f;
-            for (dx::Vector& point : pose) {
-                point = origin + (axes.xAxis * point.x + axes.yAxis * point.y + axes.zAxis * point.z) * size;
-            }
-            for (const int32_t index : vrMuzzlePoints) {
-                if (static_cast<size_t>(index) < pose.size()) {
-                    front = std::max(front, pose[static_cast<size_t>(index)].dot(ahead));
-                }
-            }
-            // The middle of the foremost points is the middle of the barrel.
-            dx::Vector sum;
-            int count = 0;
-            for (const int32_t index : vrMuzzlePoints) {
-                if (static_cast<size_t>(index) < pose.size() && pose[static_cast<size_t>(index)].dot(ahead) > front - 0.4f) {
-                    sum += pose[static_cast<size_t>(index)];
-                    count++;
-                }
-            }
-            if (count > 0) {
-                vrMuzzle = sum / static_cast<float>(count);
-                vrLaserGun = gun;
-            }
+            const dx::Vector place = (pose[static_cast<size_t>(mount->corners[0])] + pose[static_cast<size_t>(mount->corners[1])]) * 0.5f + mount->offset;
+            const dx::Vector turned = dx::untransformVector(dx::rotationAxes(dx::actor::Rotation(gun)), place);
+            vrLaserMount = dx::actor::Location(gun) + dx::actor::PrePivot(gun) + turned * dx::actor::DrawScale(gun);
+            vrLaserGun = gun;
         }
 
         // The game shows only the laser's dot. In VR a faint beam leads to it from the gun.
@@ -3417,7 +3399,7 @@ namespace {
             const uint32_t* lit = emitter ? vrField<uint32_t>(*emitter, "bIsOn") : nullptr;
             dx::UObject** dot = lit && *lit ? vrField<dx::UObject*>(*emitter, "spot") : nullptr;
             if (dot && *dot && !(*dot)->destroyed && (*dot)->data) {
-                renderer->drawEyeBeam(vrMuzzle, dx::actor::Location(*dot), VrBeamColour, eye);
+                renderer->drawEyeBeam(vrLaserMount, dx::actor::Location(*dot), VrBeamColour, eye);
             }
         }
 
@@ -4858,9 +4840,7 @@ namespace {
         int32_t vrAimYaw = 0;
         dx::Vector vrTarget;
         dx::UObject* vrLaserGun = nullptr;
-        dx::Vector vrMuzzle;
-        const dx::UMesh* vrMuzzleMesh = nullptr;
-        std::vector<int32_t> vrMuzzlePoints;
+        dx::Vector vrLaserMount;
         static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };
