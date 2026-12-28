@@ -30,7 +30,7 @@ This is an early alpha. The whole game has not been played through in VR yet, so
 | **Menus and HUD** | Large floating panels. Point with a controller and pull a trigger to select. |
 | **Subtitles** | Outlined text that stays in view. |
 
-Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game pauses while you use the headset's menu or another window; look up at the sign for a moment to return. All of this is always on in VR.
+Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game [pauses while you use another window](#using-a-browser-or-another-window-while-you-play). All of this is always on in VR.
 
 **VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in the launcher's graphics settings turns it all off:
 
@@ -69,6 +69,27 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 To face forward again, hold the Meta button on the right controller.
 
+In menus and conversations:
+
+| Control | Action |
+| :--- | :--- |
+| Either trigger | Select what you point at, or go to the next line |
+| A | Next line of a conversation |
+| Right stick, up or down | Scroll a list |
+| Right grip | Right-click |
+| X, Y, B, left grip or left menu button | Close the menu |
+| X or left menu button | Leave a conversation or cutscene, where the game allows it |
+
+### Using a browser or another window while you play
+
+You can read hints without leaving the game:
+
+1. Press the Meta button on the right controller and open the browser. The game pauses, with its sound, as soon as the menu or a window has the controllers.
+2. To return, **look up at the "Game paused" sign** above you for about a second, until its bar fills. The headset puts the window away and the game goes on.
+
+The sign is always above the way you face. If you lean back, look straight ahead first, then up.
+
+An open window keeps the controllers, so pressing the Meta button again only opens and closes the headset's menu. A button that you still hold when you return does nothing until you let go of it.
 ### Known limits
 
 - Tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.

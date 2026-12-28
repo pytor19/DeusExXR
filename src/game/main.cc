@@ -5631,7 +5631,7 @@ namespace {
         float vrTestLookUp = 0;
         // Up from level, in radians: about 32 degrees, clear of a window in front.
         static constexpr float VrSignHeight = 0.56f;
-        static constexpr float VrLookSeconds = 1.5f;
+        static constexpr float VrLookSeconds = 1.0f;
         bool vrLookReady = false;
         float vrLookTime = 0;
         bool vrHadFocus = false;
