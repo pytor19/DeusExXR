@@ -2625,10 +2625,11 @@ namespace {
             *focusRow = row;
             *focusCol = column;
 
-            const bool pick = vrPressed(vrPointerHand, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Lower);
+            const bool pull = vrPressed(vrPointerHand, vr::BUTTON_Trigger);
+            const bool pick = pull || vrPressed(1, vr::BUTTON_Lower);
             const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) || (vrHeld[1] & vr::BUTTON_Lower);
             const bool close = vrPressed(1, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Menu)
-                || vrPressed(0, vr::BUTTON_Grip) || (pick && !onPanel);
+                || vrPressed(0, vr::BUTTON_Grip) || (pull && !onPanel);
             if (close) {
                 vrCloseKeyboard();
                 return;
