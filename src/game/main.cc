@@ -2440,6 +2440,7 @@ namespace {
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
         // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
+        // "vraug AugCloak" switches an augmentation on or off.
         // "vrlaser" gives the held gun a laser and switches it on.
         // "vrkit" lays one of everything on the floor, "vrkit x y z yaw" goes to that place first. "vropen tag" opens the doors
         // with that tag. Both are meant for the map 00_TrainingCombat.
@@ -2505,6 +2506,23 @@ namespace {
                     return true;
                 }
                 return false;
+            }
+            if (verb == "vraug") {
+                dx::UObject* player = vrPlayer();
+                dx::UObject* system = player ? dx::deusexplayer::AugmentationSystem(player) : nullptr;
+                dx::UClass* wanted = dx::objects::findClass("DeusEx." + rest);
+                if (!system || !wanted) {
+                    return false;
+                }
+                dx::vm::Call found(system, dx::Name("FindAugmentation"));
+                found.obj(wanted).run();
+                dx::UObject* aug = found.returnValue() ? *reinterpret_cast<dx::UObject**>(found.returnValue()) : nullptr;
+                const uint32_t* active = vrField<uint32_t>(aug, "bIsActive");
+                if (active) {
+                    dx::vm::Call(aug, dx::Name(*active ? "Deactivate" : "Activate")).run();
+                    SDL_Log("DeusExXR_VR: %s active %d, cloaked %d", rest.c_str(), *active ? 1 : 0, vrCloaked(player) ? 1 : 0);
+                }
+                return active != nullptr;
             }
             if (verb == "vrlaser") {
                 dx::UObject* player = vrPlayer();
@@ -3351,10 +3369,82 @@ namespace {
                 dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
                 vrFindLaserMount(actor);
             }
-            renderer->drawEyeActor(actor, eye);
+            if (player && vrCloaked(player)) {
+                drawVrCloaked(actor, eye);
+            } else {
+                renderer->drawEyeActor(actor, eye);
+            }
             dx::actor::Location(actor) = location;
             dx::actor::Rotation(actor) = rotation;
             dx::actor::DrawScale(actor) = size;
+        }
+
+        // The cloak augmentation or adaptive armour hides the player from people.
+        static bool vrCloaked(dx::UObject* player)
+        {
+            dx::UClass* cloak = dx::objects::findClass("DeusEx.AugCloak");
+            dx::UClass* armor = dx::objects::findClass("DeusEx.AdaptiveArmor");
+            dx::UObject* system = dx::deusexplayer::AugmentationSystem(player);
+            if (cloak && system && !system->destroyed) {
+                dx::vm::Call level(system, dx::Name("GetAugLevelValue"));
+                level.obj(cloak).run();
+                if (level.returnValue() && *reinterpret_cast<const float*>(level.returnValue()) >= 0.0f) {
+                    return true;
+                }
+            }
+            if (armor) {
+                dx::vm::Call wearing(player, dx::Name("UsingChargedPickup"));
+                wearing.obj(armor).run();
+                return wearing.returnValue() && *reinterpret_cast<const uint32_t*>(wearing.returnValue()) != 0;
+            }
+            return false;
+        }
+
+        // The game gives the player's own cloak no look. Here the hand and what it holds get the moving static
+        // of its cloaked enemies, but brighter, so that they can still be used.
+        void drawVrCloaked(dx::UObject* actor, const dx::EyeView& eye)
+        {
+            // The game's numbers for a see-through surface and a see-through object.
+            constexpr uint32_t translucentFlag = 4;
+            constexpr uint8_t translucentStyle = 3;
+            static const std::string staticName = "Effects.UserInterface.WhiteStatic";
+            dx::UObject* shimmer = dx::objects::loadObject(staticName, dx::objects::findClass("Engine.Texture"));
+            const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(actor));
+            if (!shimmer || !mesh) {
+                renderer->drawEyeActor(actor, eye);
+                return;
+            }
+            // Parts that glow, such as the muzzle flash, stay as they are.
+            std::array<bool, 8> glows {};
+            for (const dx::MeshTriangle& triangle : mesh->triangles()) {
+                if (triangle.textureIndex >= 0 && triangle.textureIndex < 8 && (triangle.polyFlags & translucentFlag)) {
+                    glows[static_cast<size_t>(triangle.textureIndex)] = true;
+                }
+            }
+            std::array<dx::UObject*, 8> skins {};
+            for (int i = 0; i < 8; i++) {
+                dx::UObject*& skin = dx::actor::MultiSkins(actor, i);
+                skins[static_cast<size_t>(i)] = skin;
+                if (!glows[static_cast<size_t>(i)] && !(skin && skin->name == dx::Name("BlackMaskTex"))) {
+                    skin = shimmer;
+                }
+            }
+            dx::UObject* skin = dx::actor::Skin(actor);
+            const uint8_t style = dx::actor::Style(actor);
+            const float glow = dx::actor::ScaleGlow(actor);
+            const uint32_t unlit = dx::actor::bUnlit(actor);
+            dx::actor::Skin(actor) = shimmer;
+            dx::actor::Style(actor) = translucentStyle;
+            dx::actor::ScaleGlow(actor) = VrCloakGlow;
+            dx::actor::bUnlit(actor) = 1;
+            renderer->drawEyeActor(actor, eye);
+            for (int i = 0; i < 8; i++) {
+                dx::actor::MultiSkins(actor, i) = skins[static_cast<size_t>(i)];
+            }
+            dx::actor::Skin(actor) = skin;
+            dx::actor::Style(actor) = style;
+            dx::actor::ScaleGlow(actor) = glow;
+            dx::actor::bUnlit(actor) = unlit;
         }
 
         // Where the beam leaves a held gun whose laser is on: a mount under the barrel. The crossbow's is on top,
@@ -4841,6 +4931,7 @@ namespace {
         dx::Vector vrTarget;
         dx::UObject* vrLaserGun = nullptr;
         dx::Vector vrLaserMount;
+        static constexpr float VrCloakGlow = 0.35f;
         static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };
