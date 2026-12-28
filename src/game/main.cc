@@ -2440,6 +2440,7 @@ namespace {
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
         // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
+        // "vrlaser" gives the held gun a laser and switches it on.
         // "vrkit" lays one of everything on the floor, "vrkit x y z yaw" goes to that place first. "vropen tag" opens the doors
         // with that tag. Both are meant for the map 00_TrainingCombat.
         // "vrcarry" picks up the nearest object that can be carried, with empty hands.
@@ -2504,6 +2505,16 @@ namespace {
                     return true;
                 }
                 return false;
+            }
+            if (verb == "vrlaser") {
+                dx::UObject* player = vrPlayer();
+                dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
+                uint32_t* laser = vrField<uint32_t>(item, "bHasLaser");
+                if (laser) {
+                    *laser = 1;
+                    dx::vm::Call(item, dx::Name("LaserOn")).run();
+                }
+                return laser != nullptr;
             }
             if (verb == "vrheld") {
                 dx::UObject* player = vrPlayer();
@@ -3338,11 +3349,76 @@ namespace {
                 const dx::Vector offset = dx::transformVector(aim, location - eyes) - vrGrip;
                 dx::actor::Location(actor) = hand.location + dx::untransformVector(hand.axes, offset);
                 dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
+                vrFindMuzzle(actor, hand.axes.xAxis);
             }
             renderer->drawEyeActor(actor, eye);
             dx::actor::Location(actor) = location;
             dx::actor::Rotation(actor) = rotation;
             dx::actor::DrawScale(actor) = size;
+        }
+
+        // The front end of a held gun whose laser is on, for the start of the beam.
+        void vrFindMuzzle(dx::UObject* gun, const dx::Vector& ahead)
+        {
+            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+            if (!gunClass || !gun->cls->isChildOf(gunClass) || !dx::deusexweapon::bLasing(gun)) {
+                return;
+            }
+            const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
+            if (!mesh || mesh->frameVerts <= 0) {
+                return;
+            }
+            if (vrMuzzleMesh != mesh) {
+                vrMuzzleMesh = mesh;
+                vrMuzzlePoints.clear();
+                const bool flash = dx::deusexweapon::bHasMuzzleFlash(gun) != 0;
+                for (const dx::MeshTriangle& triangle : mesh->triangles()) {
+                    // The third texture is the flash, which floats in front of the barrel.
+                    if (!flash || triangle.textureIndex != 2) {
+                        vrMuzzlePoints.insert(vrMuzzlePoints.end(), std::begin(triangle.vertex), std::end(triangle.vertex));
+                    }
+                }
+                std::sort(vrMuzzlePoints.begin(), vrMuzzlePoints.end());
+                vrMuzzlePoints.erase(std::unique(vrMuzzlePoints.begin(), vrMuzzlePoints.end()), vrMuzzlePoints.end());
+            }
+            std::vector<dx::Vector> pose;
+            mesh->framePose(dx::actor::AnimSequence(gun), dx::actor::AnimFrame(gun), pose);
+            const dx::Coords axes = dx::rotationAxes(dx::actor::Rotation(gun));
+            const float size = dx::actor::DrawScale(gun);
+            const dx::Vector origin = dx::actor::Location(gun) + dx::actor::PrePivot(gun);
+            float front = -1.0e9f;
+            for (dx::Vector& point : pose) {
+                point = origin + (axes.xAxis * point.x + axes.yAxis * point.y + axes.zAxis * point.z) * size;
+            }
+            for (const int32_t index : vrMuzzlePoints) {
+                if (static_cast<size_t>(index) < pose.size()) {
+                    front = std::max(front, pose[static_cast<size_t>(index)].dot(ahead));
+                }
+            }
+            // The middle of the foremost points is the middle of the barrel.
+            dx::Vector sum;
+            int count = 0;
+            for (const int32_t index : vrMuzzlePoints) {
+                if (static_cast<size_t>(index) < pose.size() && pose[static_cast<size_t>(index)].dot(ahead) > front - 0.4f) {
+                    sum += pose[static_cast<size_t>(index)];
+                    count++;
+                }
+            }
+            if (count > 0) {
+                vrMuzzle = sum / static_cast<float>(count);
+                vrLaserGun = gun;
+            }
+        }
+
+        // The game shows only the laser's dot. In VR a faint beam leads to it from the gun.
+        void drawVrBeam(const dx::EyeView& eye)
+        {
+            dx::UObject** emitter = vrField<dx::UObject*>(vrLaserGun, "Emitter");
+            const uint32_t* lit = emitter ? vrField<uint32_t>(*emitter, "bIsOn") : nullptr;
+            dx::UObject** dot = lit && *lit ? vrField<dx::UObject*>(*emitter, "spot") : nullptr;
+            if (dot && *dot && !(*dot)->destroyed && (*dot)->data) {
+                renderer->drawEyeBeam(vrMuzzle, dx::actor::Location(*dot), VrBeamColour, eye);
+            }
         }
 
         // Zero is a perfect aim. It shrinks while standing still.
@@ -3717,8 +3793,12 @@ namespace {
                                 dx::CanvasHooks& hooks = dx::canvasHooks();
                                 hooks.target = nullptr;
                                 vrEye = &eye;
+                                vrLaserGun = nullptr;
                                 dx::vm::Call(viewActor, nameRenderOverlays).obj(canvasActor).run();
                                 vrEye = nullptr;
+                                if (vrLaserGun) {
+                                    drawVrBeam(eye);
+                                }
                                 hooks.target = &renderer->canvas();
                             }
                             if (aiming && !scope && dx::deusexplayer::bCrosshairVisible(hero)) {
@@ -4777,6 +4857,11 @@ namespace {
         float vrBodyYaw = 0;
         int32_t vrAimYaw = 0;
         dx::Vector vrTarget;
+        dx::UObject* vrLaserGun = nullptr;
+        dx::Vector vrMuzzle;
+        const dx::UMesh* vrMuzzleMesh = nullptr;
+        std::vector<int32_t> vrMuzzlePoints;
+        static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };
         // Where items without a hand sit, seen from the head: 28 degrees below eye level.

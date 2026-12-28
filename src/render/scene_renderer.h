@@ -139,6 +139,8 @@ namespace dx {
         void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
         // Draws a held item into the eye, in the same space as the world.
         void drawEyeActor(UObject* actor, const EyeView& eye);
+        // A thin glowing line in the world, with soft edges. The world and held items can hide it.
+        void drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye);
         // A transparent picture for menus and the HUD, after both eyes.
         void beginSheet(int width, int height);
         void endSheet();

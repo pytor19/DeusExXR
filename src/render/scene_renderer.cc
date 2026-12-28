@@ -7481,6 +7481,71 @@ namespace dx {
         eyeView = nullptr;
     }
 
+    void SceneRenderer::drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye)
+    {
+        const Vector along = to - from;
+        const float length = along.size();
+        if (length < 1.0f || frameWidth <= 0) {
+            return;
+        }
+        device->flushCanvas();
+        eyeView = &eye;
+        const View view = makeView(eye.location, eye.axes, 90.0f, sceneNearPlane);
+        eyeView = nullptr;
+        // Never thinner than about a pixel to each side, so that it does not break up far away.
+        const float pixel = (eye.tanRight - eye.tanLeft) / static_cast<float>(frameWidth);
+        constexpr int steps = 24;
+        Vector middle[steps + 1];
+        Vector side[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            // Shorter pieces near the gun, where the width changes fastest.
+            const float part = static_cast<float>(i) / static_cast<float>(steps);
+            middle[i] = from + along * (part * part);
+            const Vector toEye = eye.location - middle[i];
+            const Vector across { along.y * toEye.z - along.z * toEye.y, along.z * toEye.x - along.x * toEye.z, along.x * toEye.y - along.y * toEye.x };
+            const float size = across.size();
+            const float half = std::max(0.08f, toEye.size() * pixel * 1.25f);
+            side[i] = size > 0.001f ? across * (half / size) : Vector {};
+        }
+        std::vector<GLVertex> vertices;
+        vertices.reserve(steps * 12);
+        auto add = [&](int i, float edge) {
+            GLVertex vertex;
+            const Vector place = middle[i] + side[i] * edge;
+            vertex.x = place.x;
+            vertex.y = place.y;
+            vertex.z = place.z;
+            const float glow = edge == 0.0f ? 1.0f : 0.0f;
+            vertex.setColor(color.x * glow, color.y * glow, color.z * glow);
+            vertices.push_back(vertex);
+        };
+        for (int i = 0; i < steps; i++) {
+            for (const float edge : { -1.0f, 1.0f }) {
+                add(i, 0);
+                add(i, edge);
+                add(i + 1, edge);
+                add(i, 0);
+                add(i + 1, edge);
+                add(i + 1, 0);
+            }
+        }
+        device->setViewport(0, 0, frameWidth, frameHeight);
+        device->useShader();
+        device->setViewProj(view.viewProj);
+        device->setPan(0, 0);
+        device->setScale(1, 1);
+        device->setTint(1, 1, 1, 1);
+        device->setClipPlanes(nullptr, 0);
+        device->setCulling(false);
+        device->setDepthTest(true);
+        device->setDepthFunc(DepthFunc::LessEqual);
+        device->setFlags(0);
+        device->setBlend(BlendMode::Translucent);
+        device->draw(vertices, Primitive::Triangles);
+        device->setBlend(BlendMode::Opaque);
+        device->setDepthTest(false);
+    }
+
     void SceneRenderer::drawActorOverlay(UObject* actor, const Vector& viewLocation, const Rotator& viewRotation, float fov, bool clearZ)
     {
         device->flushCanvas();
