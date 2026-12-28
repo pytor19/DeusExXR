@@ -16,7 +16,7 @@ DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE
 
 ## Overview
 
-This is an early alpha. The whole game has not been played through in VR yet, so keep several saves.
+This is an early alpha. The first level has been played through in VR, but not the whole game yet, so keep several saves.
 
 ### What it does
 
@@ -233,7 +233,7 @@ An app signed with a different key cannot replace one that is already installed.
 - [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls. None of their code is used.
 - Other libraries: SDL3, SDL3_ttf, FreeType, OpenXR, libxmp, miniaudio, glad, stb, ZXing, BouncyCastle, Apache Commons Compress and XZ.
 
-The OpenDE code and the VR code are under the [MIT licence](LICENSE).
+The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.
 
 *Deus Ex* belongs to its owners, and this project is not connected with them. The app does not contain the game's files. DXController needs changes to the game's `DeusEx.u` script package, so the app carries only the differences and applies them to your own copy during setup. `android/tools/MakePatch.java` makes that patch.
 

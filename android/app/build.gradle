@@ -17,7 +17,7 @@ android {
         }
         externalNativeBuild {
             cmake {
-                def cmakeArgs = ["-DANDROID_STL=c++_shared", "-DSKIP_UT=ON", "-DSKIP_QA=ON", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SHARED_LINKER_FLAGS=-flto=thin"]
+                def cmakeArgs = ["-DANDROID_STL=c++_shared", "-DSKIP_UT=ON", "-DSKIP_QA=ON", "-DDEUSEX_GAME_DATA:STRING=game-data", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SHARED_LINKER_FLAGS=-flto=thin"]
                 if (project.hasProperty('opendePgoGen') && project.property('opendePgoGen').toString().toBoolean()) {
                     cmakeArgs.add("-DOPENDE_PGO_GEN=ON")
                 }
