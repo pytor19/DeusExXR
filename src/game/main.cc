@@ -2116,7 +2116,7 @@ namespace {
             constexpr int32_t augWheel = 2;
             dx::vm::Call(radial, dx::Name("Open")).i(hand == 1 ? itemWheel : augWheel).run();
             vrWheelHand = hand;
-            vrWheelAim = vrHands[static_cast<size_t>(hand)].aim;
+            vrWheelAim = vrSteadyAims[static_cast<size_t>(hand)];
             SDL_Log("DeusExXR_VR: %s wheel opened", hand == 1 ? "item" : "augmentation");
         }
 
@@ -2137,7 +2137,7 @@ namespace {
                 if (state.tracked) {
                     // Sideways and up relative to the way the hand pointed when the wheel opened, without its roll.
                     const dx::Vector from = -vrWheelAim.back;
-                    const dx::Vector to = -state.aim.back;
+                    const dx::Vector to = -vrSteadyAims[hand].back;
                     const dx::Vector angle {
                         std::remainder(std::atan2(to.x, -to.z) - std::atan2(from.x, -from.z), 2 * dx::Pi),
                         std::asin(std::clamp(to.y, -1.0f, 1.0f)) - std::asin(std::clamp(from.y, -1.0f, 1.0f)), 0
@@ -2225,6 +2225,63 @@ namespace {
             return true;
         }
 
+        // The game stands still while the player uses the headset's menu or another window, and goes on afterwards.
+        void vrCheckFocus()
+        {
+            const bool focused = vrSession->focused();
+            vrHadFocus = vrHadFocus || focused;
+            const bool away = vrTestAway || (vrHadFocus && !focused);
+            if (away == vrAway) {
+                return;
+            }
+            vrAway = away;
+            SDL_Log("DeusExXR_VR: game %s", vrAway ? "paused, something else has the controllers" : "goes on");
+            if (vrAway) {
+                rumble.stopAll();
+                dx::audio::suspend();
+            } else if (!inBackground) {
+                dx::audio::resume();
+            }
+        }
+
+        // The game lets the aim of a drunk player wander in a circle, faster the more there is to sleep off. Here the hand
+        // sets the aim, so the hand wanders, with all that it holds. The view stays with the head, or it would be sickening.
+        void vrSwayHand(dx::UObject* player, float delta)
+        {
+            vrSteadyAims = { vrHands[0].aim, vrHands[1].aim };
+            const float left = std::max(dx::deusexplayer::drugEffectTimer(player), 0.0f);
+            const float wanted = std::min(left / 3.0f, 1.0f);
+            vrSwayPart += std::clamp(wanted - vrSwayPart, -delta, delta);
+            if (vrSwayPart <= 0) {
+                vrSwayTurn = 0;
+                return;
+            }
+            vrSwayTurn = std::fmod(vrSwayTurn + std::clamp(left / 10.0f, 0.5f, 3.0f) * delta, 2.0f * dx::Pi);
+            // The game's 1024 of 65536 parts of a turn. A scope magnifies the sway, so it is less there.
+            const float reach = vrSwayPart * dx::Pi / 32.0f * (vrScopeView(player) ? 0.35f : 1.0f);
+            const float yaw = -std::cos(vrSwayTurn) * reach;
+            const float pitch = std::sin(vrSwayTurn) * reach;
+            vr::EyePose& aim = vrHands[1].aim;
+            const dx::Vector right = aim.right * std::cos(yaw) + aim.back * std::sin(yaw);
+            const dx::Vector back = aim.back * std::cos(yaw) - aim.right * std::sin(yaw);
+            aim.right = right;
+            aim.back = back * std::cos(pitch) - aim.up * std::sin(pitch);
+            aim.up = aim.up * std::cos(pitch) + back * std::sin(pitch);
+        }
+
+        // Lets go of everything. The press that brings the player back must end before it can do anything here.
+        void vrLetGo()
+        {
+            vrDropWheel();
+            vrMouse(dx::IK_LeftMouse, vrFireHeld, false, vrGui);
+            vrMouse(dx::IK_RightMouse, vrUseHeld, false, vrGui);
+            vrHeld = {};
+            vrWasHeld = {};
+            vrIgnored.fill(~0u);
+            vrMove = {};
+            vrAimed = false;
+        }
+
         void pollVrInput(float delta)
         {
             lastInputWasGamepad = true;
@@ -2244,6 +2301,10 @@ namespace {
             }
             vrSession->readHands(vrHands);
             applyVrTestInput();
+            if (vrAway) {
+                vrLetGo();
+                return;
+            }
 
             dx::UObject* player = vrPlayer();
             if (player != vrLastPlayer) {
@@ -2287,6 +2348,7 @@ namespace {
             if (gui) {
                 vrMenuInput(delta);
             } else if (playing) {
+                vrSwayHand(player, delta);
                 vrPlayInput(player, delta);
             } else {
                 vrSceneInput(player);
@@ -2653,12 +2715,20 @@ namespace {
                 const int32_t* fired = vrField<int32_t>(item, "ClipCount");
                 const uint32_t* ready = vrField<uint32_t>(item, "bReadyToFire");
                 if (item) {
+                    const dx::Rotator& aim = dx::pawn::ViewRotation(player);
+                    SDL_Log("DeusExXR_VR: level time %.2f, aim %.1f sideways and %.1f up", static_cast<double>(world->timeSeconds),
+                        static_cast<double>(static_cast<int16_t>(aim.yaw - vrViewYaw(player))) * 360.0 / 65536.0, static_cast<double>(static_cast<int16_t>(aim.pitch)) * 360.0 / 65536.0);
                     SDL_Log("DeusExXR_VR: %d shots gone from the magazine, ready %d, is the weapon %d, firing key %d, playing %d", fired ? *fired : -1, ready && *ready,
                         dx::pawn::Weapon(player) == item ? 1 : 0, vrFireHeld ? 1 : 0, vrPlaying(player) ? 1 : 0);
                     SDL_Log("DeusExXR_VR: holding %s in state %s, scope %d, zoomed %d, view %.1f", item->cls->name.str().c_str(), dx::vm::stateName(item).c_str(),
                         scope && *scope, zoomed && *zoomed, static_cast<double>(dx::pawn::FovAngle(player)));
                 }
                 return item != nullptr;
+            }
+            // "vraway 1" acts as if another window had the controllers.
+            if (verb == "vraway") {
+                vrTestAway = rest != "0";
+                return true;
             }
             // "vrlevel 1" looks straight ahead however the headset lies on the table.
             if (verb == "vrlevel") {
@@ -2723,6 +2793,7 @@ namespace {
                 vrTest = {};
                 vrTestTurn = 0;
                 vrTestLevel = false;
+                vrTestAway = false;
                 vrTestSide = 0;
                 vrTestTilt = 0;
                 return true;
@@ -2986,6 +3057,11 @@ namespace {
                     frameDeadline = 0;
                     gyroAim.setSuspended(false);
                     gyroAim.refreshDisplayRotation();
+#ifdef OPENDEX_HAS_VR
+                    if (vrAway) {
+                        break;
+                    }
+#endif
                     dx::audio::resume();
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
@@ -4389,7 +4465,8 @@ namespace {
                             eye.tanUp = poses[i].tanUp;
                             eye.tanDown = poses[i].tanDown;
                             renderer->drawEye(world->level, world->actors, eye, viewActor);
-                            if (canvasActor && viewActor) {
+                            // The headset shows its own controllers while the game is paused.
+                            if (canvasActor && viewActor && !vrAway) {
                                 // Held items draw themselves from script. Flat drawing there would land in the
                                 // eye picture, so it is switched off.
                                 static const dx::Name nameRenderOverlays("RenderOverlays");
@@ -4397,7 +4474,20 @@ namespace {
                                 hooks.target = nullptr;
                                 vrEye = &eye;
                                 vrLaserGun = nullptr;
+                                // Drink narrows the flat game's view, and guns are left out of a narrowed view. The headset's
+                                // view never narrows.
+                                const bool narrowed = hero && !scope && dx::deusexplayer::drugEffectTimer(hero) > 0;
+                                const float angle = narrowed ? dx::pawn::FovAngle(hero) : 0;
+                                const float wantedAngle = narrowed ? dx::playerpawn::DesiredFOV(hero) : 0;
+                                if (narrowed) {
+                                    dx::pawn::FovAngle(hero) = dx::playerpawn::DefaultFOV(hero);
+                                    dx::playerpawn::DesiredFOV(hero) = dx::playerpawn::DefaultFOV(hero);
+                                }
                                 dx::vm::Call(viewActor, nameRenderOverlays).obj(canvasActor).run();
+                                if (narrowed) {
+                                    dx::pawn::FovAngle(hero) = angle;
+                                    dx::playerpawn::DesiredFOV(hero) = wantedAngle;
+                                }
                                 vrEye = nullptr;
                                 if (vrLaserGun) {
                                     drawVrBeam(eye);
@@ -4410,7 +4500,7 @@ namespace {
                             if (aiming && vrEnhanced) {
                                 drawVrEffects(hero, eye);
                             }
-                            if (aiming && !scope && dx::deusexplayer::bCrosshairVisible(hero)) {
+                            if (aiming && !scope && !vrAway && dx::deusexplayer::bCrosshairVisible(hero)) {
                                 drawVrCrosshair(hero, eye);
                             }
                             if (player && player->hasClassBit(dx::CLS_PlayerPawn)) {
@@ -5124,6 +5214,7 @@ namespace {
                     running = false;
                     return;
                 }
+                vrCheckFocus();
                 if (!vrSession->running() || !vrSession->beginFrame()) {
                     SDL_Delay(10);
                     last = SDL_GetPerformanceCounter();
@@ -5192,7 +5283,12 @@ namespace {
             uint64_t tTick0 = SDL_GetPerformanceCounter();
             {
                 DX_TRACE_SCOPE("DX_Tick");
-                if (world && !touchOverlay.isEditorOpen()) {
+#ifdef OPENDEX_HAS_VR
+                const bool away = vrAway;
+#else
+                constexpr bool away = false;
+#endif
+                if (world && !touchOverlay.isEditorOpen() && !away) {
                     if (renderer) {
                         renderer->beginAsyncProcedural(viewportTime);
                     }
@@ -5200,7 +5296,9 @@ namespace {
                 }
                 dx::deusex::flushPendingLocalization(world.get());
                 uint64_t tExt0 = SDL_GetPerformanceCounter();
-                dx::extension::tick(delta);
+                if (!away) {
+                    dx::extension::tick(delta);
+                }
                 lastExtMs = static_cast<float>(static_cast<double>(SDL_GetPerformanceCounter() - tExt0) / perfFreqMs);
 #ifdef __ANDROID__
                 {
@@ -5216,7 +5314,7 @@ namespace {
                 }
 #endif
                 dx::UObject* console = scriptConsole();
-                if (console) {
+                if (console && !away) {
                     static const dx::Name nameConsoleTick("Tick");
                     dx::vm::Call(console, nameConsoleTick).f(delta).run();
                     int consoleWidth = 0;
@@ -5230,9 +5328,9 @@ namespace {
                     lastProcWaitMs = static_cast<float>(static_cast<double>(SDL_GetPerformanceCounter() - tProc0) / perfFreqMs);
                 }
                 handleTravel();
-                bool rumbleGameplay = !gui && !inBackground && world && !world->paused && !touchOverlay.isEditorOpen();
+                bool rumbleGameplay = !gui && !inBackground && !away && world && !world->paused && !touchOverlay.isEditorOpen();
                 rumble.samplePlayerState(world ? world->player() : nullptr, delta, rumbleGameplay);
-                rumble.update(delta, gui || inBackground || !world || world->paused || touchOverlay.isEditorOpen(), lastInputWasGamepad);
+                rumble.update(delta, gui || inBackground || away || !world || world->paused || touchOverlay.isEditorOpen(), lastInputWasGamepad);
             }
             uint64_t tTick1 = SDL_GetPerformanceCounter();
             int width = 0;
@@ -5299,7 +5397,11 @@ namespace {
                 audioRot = dx::vectorRotation(vrHeadCamera.axes.xAxis);
             }
 #endif
+#ifdef OPENDEX_HAS_VR
+            const float audioDelta = vrAway ? 0.0f : delta;
+#else
             const float audioDelta = delta;
+#endif
             dx::World* syncWorld = (world && world->levelInfo && !world->paused) ? world.get() : nullptr;
             audioWorker.run([audioLoc, audioRot, audioDelta, syncWorld]() {
                 dx::audio::update(audioLoc, audioRot, audioDelta);
@@ -5453,6 +5555,13 @@ namespace {
         std::array<VrTestHand, 2> vrTest {};
         float vrTestTurn = 0;
         bool vrTestLevel = false;
+        bool vrTestAway = false;
+        bool vrHadFocus = false;
+        // Where the hands really point, for the wheels.
+        std::array<vr::EyePose, 2> vrSteadyAims {};
+        float vrSwayPart = 0;
+        float vrSwayTurn = 0;
+        bool vrAway = false;
         float vrTestSide = 0;
         float vrTestTilt = 0;
         std::array<vr::HandState, 2> vrHands {};

@@ -759,6 +759,11 @@ void main()
         return impl->active;
     }
 
+    bool Session::focused() const
+    {
+        return impl->state == XR_SESSION_STATE_FOCUSED;
+    }
+
     bool Session::beginFrame()
     {
         Impl& s = *impl;

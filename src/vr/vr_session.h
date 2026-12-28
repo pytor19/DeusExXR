@@ -71,6 +71,8 @@ namespace vr {
         // Handles headset events. Returns false once the app should close.
         bool poll();
         bool running() const;
+        // False while something else has the controllers, such as the headset's menu or a browser window.
+        bool focused() const;
 
         // Waits for the headset's next frame. After true, endFrame() must follow.
         bool beginFrame();
