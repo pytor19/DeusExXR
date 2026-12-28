@@ -2440,6 +2440,7 @@ namespace {
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
         // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
+        // "vrkit" lays one of everything on the floor. Meant for the map 00_TrainingCombat.
         // "vrcarry" picks up the nearest object that can be carried, with empty hands.
         // "vrlook UNATCOTroop" points the right hand at the nearest such character.
         // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
@@ -2472,6 +2473,13 @@ namespace {
                     dx::vm::Call(player, dx::Name("PutInHand")).obj(item).run();
                 }
                 return item != nullptr;
+            }
+            if (verb == "vrkit") {
+                if (dx::UObject* player = vrPlayer()) {
+                    vrLayOutKit(player);
+                    return true;
+                }
+                return false;
             }
             if (verb == "vrheld") {
                 dx::UObject* player = vrPlayer();
@@ -2580,6 +2588,59 @@ namespace {
                 return false;
             }
             return true;
+        }
+
+        // For trying everything out: lays one of each weapon, ammunition and item on the floor around the
+        // player, in that order, and gives all augmentations and full energy.
+        void vrLayOutKit(dx::UObject* player)
+        {
+            static constexpr const char* kit[] = {
+                "WeaponPistol", "WeaponStealthPistol", "WeaponAssaultGun", "WeaponAssaultShotgun", "WeaponSawedOffShotgun", "WeaponRifle",
+                "WeaponMiniCrossbow", "WeaponPlasmaRifle", "WeaponFlamethrower", "WeaponGEPGun", "WeaponLAW", "WeaponHideAGun", "WeaponPepperGun",
+                "WeaponProd", "WeaponBaton", "WeaponCrowbar", "WeaponCombatKnife", "WeaponSword", "WeaponNanoSword", "WeaponShuriken",
+                "WeaponLAM", "WeaponGasGrenade", "WeaponEMPGrenade", "WeaponNanoVirusGrenade",
+                "Ammo10mm", "Ammo10mm", "Ammo762mm", "Ammo762mm", "Ammo20mm", "AmmoShell", "AmmoSabot", "Ammo3006", "Ammo3006", "AmmoDart",
+                "AmmoDartPoison", "AmmoDartFlare", "AmmoPlasma", "AmmoNapalm", "AmmoRocket", "AmmoRocketWP", "AmmoPepper", "AmmoBattery",
+                "Lockpick", "Multitool", "MedKit", "BioelectricCell", "Binoculars", "TechGoggles", "Rebreather", "HazMatSuit", "BallisticArmor",
+                "AdaptiveArmor", "FireExtinguisher", "Flare", "Candybar", "Sodacan", "SoyFood", "Cigarettes", "WineBottle", "WeaponModScope",
+                "WeaponModLaser", "WeaponModSilencer", "WeaponModAccuracy", "WeaponModClip", "WeaponModRange", "WeaponModRecoil", "WeaponModReload",
+            };
+            const dx::Vector& stand = dx::actor::Location(player);
+            std::vector<dx::Vector> places;
+            for (int column = -14; column <= 14; column++) {
+                for (int row = -14; row <= 14; row++) {
+                    const dx::Vector place = stand + dx::Vector { static_cast<float>(column) * 34.0f, static_cast<float>(row) * 34.0f, 0 };
+                    dx::CheckResult floor;
+                    // In sight, and on the floor that the player stands on.
+                    if ((place - stand).size2D() > 60.0f && world->fastLineCheck(place, stand)
+                        && world->bspLineCheck(floor, place, place - dx::Vector { 0, 0, 200 }, {})
+                        && std::fabs(floor.location.z - (stand.z - dx::actor::CollisionHeight(player))) < 24.0f) {
+                        places.push_back(floor.location + dx::Vector { 0, 0, 16 });
+                    }
+                }
+            }
+            std::sort(places.begin(), places.end(), [&](const dx::Vector& a, const dx::Vector& b) { return (a - stand).size2D() < (b - stand).size2D(); });
+            places.resize(std::min(places.size(), std::size(kit)));
+            // Around the player, starting straight ahead.
+            const float ahead = dx::unrToRad(dx::actor::Rotation(player).yaw);
+            auto around = [&](const dx::Vector& place) {
+                const float angle = std::remainder(std::atan2(place.y - stand.y, place.x - stand.x) - ahead, 2 * dx::Pi);
+                return angle < -0.6f ? angle + 2 * dx::Pi : angle;
+            };
+            std::sort(places.begin(), places.end(), [&](const dx::Vector& a, const dx::Vector& b) { return around(a) < around(b); });
+            int made = 0;
+            for (size_t i = 0; i < places.size(); i++) {
+                dx::UClass* wanted = dx::objects::findClass(std::string("DeusEx.") + kit[i]);
+                if (wanted && world->spawn(wanted, nullptr, {}, places[i], {}, nullptr, true)) {
+                    made++;
+                } else {
+                    SDL_Log("DeusExXR_VR: could not lay out %s", kit[i]);
+                }
+            }
+            dx::playerpawn::bCheatsEnabled(player) = 1;
+            dx::console::execute(player, "AllAugs");
+            dx::console::execute(player, "AllEnergy");
+            SDL_Log("DeusExXR_VR: laid out %d of %d things", made, static_cast<int>(std::size(kit)));
         }
 
         void applyVrTestInput()
