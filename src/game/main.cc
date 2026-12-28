@@ -2440,7 +2440,8 @@ namespace {
         // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
         // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
         // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
-        // "vrkit" lays one of everything on the floor. Meant for the map 00_TrainingCombat.
+        // "vrkit" lays one of everything on the floor, "vrkit x y z yaw" goes to that place first. "vropen tag" opens the doors
+        // with that tag. Both are meant for the map 00_TrainingCombat.
         // "vrcarry" picks up the nearest object that can be carried, with empty hands.
         // "vrlook UNATCOTroop" points the right hand at the nearest such character.
         // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
@@ -2474,8 +2475,31 @@ namespace {
                 }
                 return item != nullptr;
             }
+            if (verb == "vropen") {
+                int opened = 0;
+                for (dx::UObject* actor : world->actors) {
+                    uint32_t* locked = actor && !actor->destroyed && actor->data ? vrField<uint32_t>(actor, "bLocked") : nullptr;
+                    if (locked && dx::actor::Tag(actor) == dx::Name(rest)) {
+                        *locked = 0;
+                        dx::vm::Call(actor, dx::Name("DoOpen")).run();
+                        opened++;
+                    }
+                }
+                SDL_Log("DeusExXR_VR: opened %d doors named %s", opened, rest.c_str());
+                return opened > 0;
+            }
             if (verb == "vrkit") {
                 if (dx::UObject* player = vrPlayer()) {
+                    dx::Vector place;
+                    int yaw = 0;
+                    if (std::sscanf(rest.c_str(), "%f %f %f %d", &place.x, &place.y, &place.z, &yaw) == 4) {
+                        if (!world->farMoveActor(player, place, false, false)) {
+                            SDL_Log("DeusExXR_VR: no room to stand there");
+                            return false;
+                        }
+                        dx::actor::Rotation(player) = { 0, yaw, 0 };
+                        dx::pawn::ViewRotation(player) = { 0, yaw, 0 };
+                    }
                     vrLayOutKit(player);
                     return true;
                 }
