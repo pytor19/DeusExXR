@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <string_view>
 
@@ -63,44 +64,70 @@ namespace game::vrtracker {
             }
         }
 
-        // Strokes on a grid of 4 by 6, as pairs of corners "xyxy" from the bottom left.
-        std::string_view strokes(char letter)
+        dx::UFont* font(const char* name);
+
+        // A letter of the game's own font as bars of light, in the font's pixels from the bottom left.
+        struct Letter {
+            struct Bar {
+                float left, bottom, right, top;
+            };
+            std::vector<Bar> bars;
+            float width = 0;
+        };
+
+        const Letter& letterOf(char which)
         {
-            switch (letter) {
-            case '0': return "0040404646060600";
-            case '1': return "20260526";
-            case '2': return "0646464343030300" "0040";
-            case '3': return "0646464040000343";
-            case '4': return "060303434640";
-            case '5': return "4606060303434340" "4000";
-            case '6': return "4606060000404043" "4303";
-            case '7': return "06464610";
-            case '8': return "0040404646060600" "0343";
-            case '9': return "4303030606464640" "4000";
-            case 'm': return "00040444202444" "40";
-            default: return {};
+            static std::map<char, Letter> known;
+            const auto [it, first] = known.try_emplace(which);
+            Letter& letter = it->second;
+            dx::UFont* face = first ? font("FontMenuHeaders") : nullptr;
+            dx::UTexture* texture = nullptr;
+            const dx::FontCharacter* glyph = face ? face->glyph(static_cast<uint8_t>(which), &texture) : nullptr;
+            if (!glyph || !texture) {
+                return letter;
             }
+            letter.width = static_cast<float>(glyph->width);
+            const std::vector<uint8_t> pixels = texture->rgba(0);
+            const auto wide = static_cast<int32_t>(texture->width());
+            auto lit = [&](int32_t x, int32_t y) {
+                const auto at = static_cast<size_t>((glyph->v + y) * wide + glyph->u + x) * 4;
+                return x < glyph->width && at + 3 < pixels.size() && pixels[at + 3] > 127 && pixels[at] > 127;
+            };
+            for (int32_t y = 0; y < glyph->height; y++) {
+                for (int32_t x = 0; x < glyph->width; x++) {
+                    const int32_t start = x;
+                    while (lit(x, y)) {
+                        x++;
+                    }
+                    if (x > start) {
+                        letter.bars.push_back({ static_cast<float>(start), static_cast<float>(glyph->height - y - 1), static_cast<float>(x), static_cast<float>(glyph->height - y) });
+                    }
+                }
+            }
+            return letter;
         }
 
         // Starts just right of a place on the ray, so the line does not cross it.
-        void addNumber(std::vector<dx::GlowPoint>& out, const std::string& text, const dx::Vector& place, const dx::Vector& eye, const dx::Vector& head,
-            float height, float pixel, const dx::Vector& colour)
+        void addNumber(std::vector<dx::GlowPoint>& out, const std::string& text, const dx::Vector& place, const dx::Vector& head, float unit, const dx::Vector& colour)
         {
             const dx::Vector toHead = (head - place).normal();
             // Right as the player sees it. The world is left handed: x forward, y right, z up.
             const dx::Vector right = dx::Vector { 0, 0, 1 }.cross(dx::Vector {} - toHead).normal();
             const dx::Vector up = (dx::Vector {} - toHead).cross(right);
-            const float unit = height / 6.0f;
-            const float step = unit * 5.6f;
-            for (size_t i = 0; i < text.size(); i++) {
-                const std::string_view lines = strokes(text[i]);
-                const dx::Vector corner = place + right * (unit * 3 + step * static_cast<float>(i));
-                auto at = [&](size_t place) {
-                    return corner + right * (static_cast<float>(lines[place] - '0') * unit) + up * (static_cast<float>(lines[place + 1] - '0') * unit);
-                };
-                for (size_t k = 0; k + 3 < lines.size(); k += 4) {
-                    addLine(out, at(k), at(k + 2), eye, unit * 0.55f, pixel, colour, colour);
+            float along = 3;
+            for (const char which : text) {
+                const Letter& letter = letterOf(which);
+                for (const Letter::Bar& bar : letter.bars) {
+                    auto at = [&](float x, float y) { return place + right * ((along + x) * unit) + up * (y * unit); };
+                    const dx::Vector a = at(bar.left, bar.bottom);
+                    const dx::Vector b = at(bar.right, bar.bottom);
+                    const dx::Vector c = at(bar.right, bar.top);
+                    const dx::Vector d = at(bar.left, bar.top);
+                    for (const dx::Vector& corner : { a, b, c, a, c, d }) {
+                        out.push_back({ corner, colour });
+                    }
                 }
+                along += letter.width;
             }
         }
 
@@ -233,7 +260,7 @@ namespace game::vrtracker {
         }
         addDot(out, ray.end, eye, std::max(0.05f * metre, (ray.end - eye).size() * pixel * 5.0f), clear);
         const dx::Vector label = ray.start + along * (std::min(0.5f * metre, length * 0.5f) / length);
-        addNumber(out, std::to_string(static_cast<int>(std::lround(ray.distance))) + " m", label, eye, head, 0.05f * metre, pixel, clear);
+        addNumber(out, std::to_string(static_cast<int>(std::lround(ray.distance))) + " m", label, head, 0.0065f * metre, clear);
     }
 
     namespace {

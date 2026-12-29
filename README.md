@@ -50,7 +50,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 - a page beside the Goals screen counts what you have found in the current mission: experience awards, upgrades, data cubes, nanokeys and the types of weapon you are not carrying
 - it lists what is left in this level, with the distance
-- faint rays can point the way, to the nearest one or the nearest three within 100 metres, or at any distance to those that you pick
+- faint rays can point the way, to the nearest one or the nearest three within 100 metres, or at any distance to those that you pick; they go out for things within your reach
 - each type has its own colour: blue for experience, gold for upgrades, green for data cubes, purple for nanokeys, red for weapons and white for supplies
 - tick **Supplies** on the page to have rays to all ammunition, armour, medkits, tools and food within 25 metres; this is off at first
 - the label of a body says whether it has credits or items on it
@@ -74,7 +74,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 | Right stick, hold fully down | Drop the held item |
 | Right stick, click | Change ammunition |
 | Right stick, hold click | Laser on or off |
-| Right trigger | Fire, or use the held item. With empty hands, the same as A |
+| Right trigger | Fire, or use the held item. With empty hands, the same as A. Throws a box or other object that you carry |
 | Right grip, tap | Reload |
 | Right grip, hold | Item wheel |
 | A | Use, open, talk |

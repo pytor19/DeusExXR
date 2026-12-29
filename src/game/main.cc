@@ -2738,7 +2738,9 @@ namespace {
             }
             const vr::HandState& hand = vrHands[vrPointerHand];
             const bool onTracker = vrPointAtTracker(vrPlayer(), hand);
-            if (hand.tracked) {
+            // The tracker shows a cursor of its own.
+            dx::extension::setCursorHidden(onTracker);
+            if (hand.tracked && !onTracker) {
                 const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
                     vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
                 if (hit.hit) {
@@ -2846,8 +2848,13 @@ namespace {
             // that picking up a gun does not fire it.
             if (vrPressed(1, vr::BUTTON_Trigger)) {
                 vrTriggerUses = vrHandsEmpty(player);
+                // A carried object is thrown, and the rest of the pull does nothing.
+                vrTriggerThrows = dx::pawn::carriedDecoration(player) && !dx::deusexplayer::bSpyDroneActive(player);
+                if (vrTriggerThrows) {
+                    dropHeld(false);
+                }
             }
-            const bool pulled = (vrHeld[1] & vr::BUTTON_Trigger) != 0;
+            const bool pulled = (vrHeld[1] & vr::BUTTON_Trigger) != 0 && !vrTriggerThrows;
             vrMouse(dx::IK_LeftMouse, vrFireHeld, pulled && !vrTriggerUses, false);
             // Use acts on what is highlighted. With nothing there, it puts the held item away.
             vrMouse(dx::IK_RightMouse, vrUseHeld, (vrHeld[1] & vr::BUTTON_Lower) != 0 || (pulled && vrTriggerUses), false);
@@ -4630,6 +4637,15 @@ namespace {
                 const dx::Vector body = dx::actor::Location(player);
                 vrCompletion.update(*world, player, VrMetre);
                 rays = vrCompletion.rays(body, VrMetre);
+                // What can be picked up from here needs no pointing out, and the light would cover the crosshair.
+                const dx::Vector eyes = body + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
+                dx::UClass* item = dx::objects::findClass("Engine.Inventory");
+                dx::UClass* thing = dx::objects::findClass("DeusEx.DeusExDecoration");
+                std::erase_if(rays, [&](const game::vrtracker::Ray& ray) {
+                    dx::CheckResult hit;
+                    return ray.target && ((item && ray.target->isA(item)) || (thing && ray.target->isA(thing))) && (ray.end - eyes).size() < VrReach
+                        && !world->lineCheck(hit, eyes, ray.end, {}, player, dx::TRACE_World);
+                });
                 game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
             }
             vrRays = std::move(rays);
@@ -6405,6 +6421,9 @@ namespace {
         size_t vrPointerHand = 1;
         bool vrFireHeld = false;
         bool vrTriggerUses = false;
+        bool vrTriggerThrows = false;
+        // How far the game lets the player reach.
+        static constexpr float VrReach = 112.0f;
         VrHold vrGripHold;
         // The text field that had the focus last. Only compared, since the game may have removed it.
         dx::UObject* vrTextField = nullptr;

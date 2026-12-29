@@ -77,6 +77,8 @@ namespace dx {
         // For headsets: shows conversation text in a box at the top centre instead of a bar across the
         // bottom, and the cursor only while there is something to click.
         void setDialogueOnTop(bool onTop);
+        // Leaves the cursor out while the player points at something beside the game's windows.
+        void setCursorHidden(bool hidden);
         // Moves the text and the skip prompt of cutscenes down, as a share of the height.
         void setCutsceneDrop(float share);
         // True while there is something to click: a menu, or a conversation with answers to pick.

@@ -1767,7 +1767,7 @@ namespace dx::extension {
     void URootWindow::postDrawWindow(UGC* gc)
     {
         UModalWindow::postDrawWindow(gc);
-        if (!isCursorVisible() || (state().dialogueOnTop && !pointerNeeded(this))) {
+        if (!isCursorVisible() || state().cursorHidden || (state().dialogueOnTop && !pointerNeeded(this))) {
             return;
         }
         const bool touchActive = state().touchInputActive;
@@ -4230,6 +4230,11 @@ namespace dx::extension {
     bool isChoosingAnswer()
     {
         return state().choosingAnswer;
+    }
+
+    void setCursorHidden(bool hidden)
+    {
+        state().cursorHidden = hidden;
     }
 
     void setDialogueOnTop(bool onTop)

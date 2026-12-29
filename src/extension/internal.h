@@ -62,6 +62,7 @@ namespace dx::extension {
         bool aimMarksHidden = false;
         bool backdropHidden = false;
         bool dialogueOnTop = false;
+        bool cursorHidden = false;
         float cutsceneDrop = 0;
         bool cutscene = false;
         bool choosingAnswer = false;
