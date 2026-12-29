@@ -714,7 +714,8 @@ namespace dx {
 #ifdef _WIN32
             if (!xdg) {
                 if (char* pref = SDL_GetPrefPath("", OPENDEX_USER_FOLDER)) {
-                    std::filesystem::path directory = takeUtf8(pref);
+                    // SDL ends the path with a separator, which would make it differ from the parent of its own folders.
+                    std::filesystem::path directory = takeUtf8(pref).parent_path();
                     if (!state().modDirectory.empty()) {
                         directory /= "mods";
                         directory /= state().modDirectory.filename();
