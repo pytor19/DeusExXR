@@ -1,11 +1,11 @@
-# How to Contribute
+# How to contribute
 
-Just send a PR, but make sure you test with real game data.
+Send a pull request to the `vr` branch, and test it with real game data first. Say what you tested it on: Quest, PC VR or both.
 
-# AI Contributions Policy
+Not sure whether something fits? Ask in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 
-We do not accept contributions that had Artificial Intelligence, specifically Large Language Models or Image Diffusion Models involved in any step. We ask contributors to refrain from contributing code made with such tools.
+## AI tools
 
-This includes, but isn't limited to GitHub Copilot, Zed AI, Cursor.dev's AI features and other "Coding Assistants", as well as full-on code generation through the likes of GitHub Copilot, ChatGPT and others.
+DeusExXR is made with the help of AI tools, and you may use them too. Please say so in your pull request, and check and test the result yourself.
 
-This system works based on trust. We trust that you do not lie to us about your usage. We will ask about the usage of AI tools if we see the need, and we will deny pull requests that have Generative AI use in them.
+[OpenDE](https://github.com/jarmitage99/OpenDE), which DeusExXR is based on, does not accept contributions made with AI. Do not send AI-made changes from here to OpenDE.
