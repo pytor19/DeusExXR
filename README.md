@@ -46,14 +46,34 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 - a stream of bubbles from the rebreather
 - speed streaks with the speed augmentation
 
-**Completion Tracker** helps you find everything. It is off at first, and has its own switch in **Settings → VR**:
+### Completion Tracker
 
-- a page beside the Goals screen counts what you have found in the current mission: experience awards, upgrades, data cubes, nanokeys and the types of weapon you are not carrying
-- it lists what is left in this level, with the distance
-- faint rays can point the way, to the nearest one or the nearest three within 100 metres, or at any distance to those that you pick; they go out for things within your reach
-- each type has its own colour: blue for experience, gold for upgrades, green for data cubes, purple for nanokeys, red for weapons and white for supplies
-- tick **Supplies** on the page to have rays to all ammunition, armour, medkits, tools and food within 25 metres; this is off at first
-- the label of a body says whether it has credits or items on it
+For players who want to find everything. It covers the current mission, and is off at first.
+
+1. Turn on **Completion Tracker** in **Settings → VR**.
+2. Press **Y** for the Goals screen. The tracker is the page to the right of it.
+3. Select a type, such as **Data cubes**, to list what is left in this level and how far away it is.
+4. To be shown the way, choose which **Rays** you want, and tick the types they should point to.
+
+| Rays | Points to |
+| :--- | :--- |
+| **Off** | Nothing |
+| **Nearest** | The nearest thing of the ticked types, within 100 metres |
+| **Nearest 3** | The nearest three, within 100 metres |
+| **Tracked** | Only what you selected in the lists, at any distance in this level. Select it again to remove it |
+
+| Type | Ray | What counts |
+| :--- | :--- | :--- |
+| **Experience** | Blue | Places, goals and conversations that give skill points |
+| **Upgrades** | Gold | Augmentation canisters, augmentation upgrades and weapon mods |
+| **Data cubes** | Green | Data cubes that add a note |
+| **Nanokeys** | Purple | Keys for the nanokey ring |
+| **Weapon types** | Red | Weapons you are not carrying, the nearest of each type |
+| **Supplies** | White | Ammunition, armour, medkits, tools, food and drink within 25 metres. If ticked, all of them get a ray |
+
+Rays start around your waist, show the distance in metres, and go through walls. They go out for things within your reach. Some experience comes from events, so it is listed without a distance or a ray.
+
+While the tracker is on, the label of a body also says whether it has credits or items on it. What you have found is kept in your saved games.
 
 ### Controls
 

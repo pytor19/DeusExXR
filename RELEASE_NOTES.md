@@ -23,7 +23,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 ## New in both versions
 
 - **Settings → VR:** all VR options are now on one page in the game's own menu.
-- **Completion Tracker:** a page beside the Goals screen counts the experience awards, upgrades, data cubes and nanokeys of the current mission, and the types of weapon you are not carrying. Faint rays, in a colour for each type, can point the way to them, and to supplies nearby. The label of a body says whether it has anything on it. The tracker is off at first; turn it on in Settings → VR.
+- **Completion Tracker:** a page beside the Goals screen counts the experience awards, upgrades, data cubes and nanokeys of the current mission, and the types of weapon you are not carrying. Faint rays, in a colour for each type, can point the way to them, and to supplies nearby. The label of a body says whether it has anything on it. The tracker is off at first; turn it on in Settings → VR. [How it works](https://github.com/pytor19/DeusExXR/blob/vr/README.md#completion-tracker)
 - **New versions:** a short message in the game tells you when there is one.
 - **Vibration:** weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both.
 - **Comfort:** the view no longer bobs as you walk, or shakes when something heavy steps nearby.
