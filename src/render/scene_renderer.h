@@ -148,7 +148,7 @@ namespace dx {
         // A thin glowing line in the world, with soft edges. The world and held items can hide it.
         void drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye);
         // Adds light to the picture. The world and held items can hide it.
-        void drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye);
+        void drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye, bool throughWalls = false);
         // Colours the whole picture with a texture that stays in front of the head, the way the game's modulated
         // surfaces do: middle grey changes nothing.
         void tintEye(UTexture* texture, const EyeView& eye);

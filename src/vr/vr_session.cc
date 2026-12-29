@@ -76,6 +76,9 @@ namespace vr {
         Eye sheet;
         GLuint sheetDepth = 0;
         bool sheetReady = false;
+        Eye side;
+        GLuint sideDepth = 0;
+        bool sideReady = false;
         Eye scope;
         GLuint scopeDepth = 0;
         bool scopeReady = false;
@@ -364,6 +367,12 @@ namespace vr {
         glBindRenderbuffer(GL_RENDERBUFFER, sheetDepth);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, SheetWidth, SheetHeight);
         if (!createImages(sheet, SheetWidth, SheetHeight, sheetDepth, 1)) {
+            return false;
+        }
+        glGenRenderbuffers(1, &sideDepth);
+        glBindRenderbuffer(GL_RENDERBUFFER, sideDepth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, SideWidth, SideHeight);
+        if (!createImages(side, SideWidth, SideHeight, sideDepth, 1)) {
             return false;
         }
         const int smoothing = MaxEyeSamples;
@@ -678,6 +687,8 @@ void main()
             destroyImages(eye);
         }
         destroyImages(sheet);
+        destroyImages(side);
+        glDeleteRenderbuffers(1, &sideDepth);
         destroyImages(scope);
         glDeleteRenderbuffers(1, &scopeDepth);
         glDeleteProgram(maskProgram);
@@ -790,6 +801,7 @@ void main()
         Impl& s = *impl;
         s.layerReady = false;
         s.sheetReady = false;
+        s.sideReady = false;
         s.scopeReady = false;
         s.panels.clear();
         s.frame = make<XrFrameState>(XR_TYPE_FRAME_STATE);
@@ -933,6 +945,20 @@ void main()
         impl->sheetReady = impl->release(impl->sheet);
     }
 
+    bool Session::beginSide()
+    {
+        if (!impl->framePending || !impl->acquire(impl->side)) {
+            impl->release(impl->side);
+            return false;
+        }
+        return true;
+    }
+
+    void Session::endSide()
+    {
+        impl->sideReady = impl->release(impl->side);
+    }
+
     bool Session::beginScope()
     {
         if (!impl->framePending || !impl->acquire(impl->scope)) {
@@ -944,7 +970,7 @@ void main()
 
     void Session::prepareRead()
     {
-        for (const Impl::Eye* target : { &impl->eyes[0], &impl->eyes[1], &impl->sheet, &impl->scope }) {
+        for (const Impl::Eye* target : { &impl->eyes[0], &impl->eyes[1], &impl->sheet, &impl->side, &impl->scope }) {
             if (target->acquired && target->smoothFramebuffer) {
                 impl->copySmooth(*target);
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, target->framebuffers[target->image]);
@@ -1038,16 +1064,17 @@ void main()
             layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads.back()));
         }
         for (const Panel& panel : s.panels) {
-            if (!s.sheetReady) {
-                break;
+            if (!(panel.side ? s.sideReady : s.sheetReady)) {
+                continue;
             }
+            const int whole = panel.side ? SideHeight : SheetHeight;
             auto quad = make<XrCompositionLayerQuad>(XR_TYPE_COMPOSITION_LAYER_QUAD);
             quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
             quad.space = panel.followsHead ? s.headSpace : s.space;
             quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-            quad.subImage.swapchain = s.sheet.swapchain;
+            quad.subImage.swapchain = panel.side ? s.side.swapchain : s.sheet.swapchain;
             // OpenGL counts rows from the bottom.
-            quad.subImage.imageRect.offset = { panel.sheetX, platform::bridged() ? panel.sheetY : SheetHeight - panel.sheetY - panel.sheetHeight };
+            quad.subImage.imageRect.offset = { panel.sheetX, platform::bridged() ? panel.sheetY : whole - panel.sheetY - panel.sheetHeight };
             quad.subImage.imageRect.extent = { panel.sheetWidth, panel.sheetHeight };
             quad.pose.orientation = { 0, std::sin(panel.yaw * 0.5f), 0, std::cos(panel.yaw * 0.5f) };
             quad.pose.position = { panel.position.x, panel.position.y, panel.position.z };

@@ -57,6 +57,8 @@ namespace vr {
         int sheetY = 0;
         int sheetWidth = 0;
         int sheetHeight = 0;
+        // Shows the side sheet instead.
+        bool side = false;
     };
 
     // The headset session. Every call belongs on the thread that owns the GL context.
@@ -95,6 +97,11 @@ namespace vr {
         static constexpr int SheetHeight = 960;
         bool beginSheet();
         void endSheet();
+        // A second, smaller sheet for a panel beside the menu. It is drawn only when needed.
+        static constexpr int SideWidth = 640;
+        static constexpr int SideHeight = 800;
+        bool beginSide();
+        void endSide();
         // Shows part of the sheet this frame. Ignored unless the sheet was drawn.
         void showPanel(const Panel& panel);
 

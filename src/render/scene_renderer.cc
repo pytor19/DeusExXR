@@ -7515,7 +7515,7 @@ namespace dx {
         drawEyeGlow(triangles, eye);
     }
 
-    void SceneRenderer::drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye)
+    void SceneRenderer::drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye, bool throughWalls)
     {
         if (triangles.empty() || frameWidth <= 0) {
             return;
@@ -7540,7 +7540,7 @@ namespace dx {
         device->setTint(1, 1, 1, 1);
         device->setClipPlanes(nullptr, 0);
         device->setCulling(false);
-        device->setDepthTest(true);
+        device->setDepthTest(!throughWalls);
         device->setDepthFunc(DepthFunc::LessEqual);
         device->setFlags(0);
         device->setBlend(BlendMode::Translucent);

@@ -23,6 +23,7 @@
 #include "game/rumble.h"
 #include "game/touch_overlay.h"
 #include "game/vr_effects.h"
+#include "game/vr_tracker.h"
 #include "game/vr_graphics.h"
 #include "game/vr_gun.h"
 #ifdef OPENDEX_HAS_DXLAUNCHER
@@ -2971,6 +2972,11 @@ namespace {
                 }
                 return nearest != nullptr;
             }
+            // "vrtracker 1" shows the sample of the completion tracker: its panel beside the goals, and three rays.
+            if (verb == "vrtracker") {
+                vrTracker = rest != "0";
+                return true;
+            }
             if (verb == "vrradio") {
                 if (dx::UObject* player = vrPlayer()) {
                     dx::vm::Call(player, dx::Name("StartDataLinkTransmission")).s(rest).run();
@@ -4509,6 +4515,112 @@ namespace {
             renderer->drawEyeGlow(glow, eye);
         }
 
+        // The nearest places on this level that still give experience to whoever walks into them.
+        void vrFindRays(dx::UObject* player)
+        {
+            std::vector<game::vrtracker::Ray> rays;
+            dx::UClass* award = dx::objects::findClass("DeusEx.SkillAwardTrigger");
+            if (vrTracker && vrEnhanced && player && award) {
+                const dx::Vector body = dx::actor::Location(player);
+                for (dx::UObject* actor : world->actors) {
+                    if (actor && !actor->destroyed && actor->data && actor->cls->isChildOf(award) && dx::actor::bCollideActors(actor)) {
+                        game::vrtracker::Ray ray;
+                        ray.target = actor;
+                        ray.end = dx::actor::Location(actor);
+                        rays.push_back(ray);
+                    }
+                }
+                std::sort(rays.begin(), rays.end(), [&](const auto& a, const auto& b) { return (a.end - body).sizeSquared() < (b.end - body).sizeSquared(); });
+                constexpr size_t most = 3;
+                rays.resize(std::min(rays.size(), most));
+                game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
+            }
+            vrRays = std::move(rays);
+        }
+
+        void drawVrRays(const dx::EyeView& eye)
+        {
+            std::vector<dx::GlowPoint> glow;
+            const float pixel = (eye.tanRight - eye.tanLeft) / static_cast<float>(vrSession->width());
+            for (const game::vrtracker::Ray& ray : vrRays) {
+                game::vrtracker::addRay(glow, ray, eye.location, eye.headLocation, pixel, VrMetre);
+            }
+            renderer->drawEyeGlow(glow, eye, true);
+        }
+
+        dx::UObject* vrGoalsScreen() const
+        {
+            dx::UObject* root = dx::extension::rootWindow();
+            if (!vrTracker || !vrEnhanced || !vrGui || !vrMenuPlaced || !root || root->destroyed) {
+                return nullptr;
+            }
+            dx::vm::Call top(root, dx::Name("GetTopWindow"));
+            if (!top.valid()) {
+                return nullptr;
+            }
+            top.run();
+            dx::UObject* window = *reinterpret_cast<dx::UObject**>(top.returnValue());
+            return window && !window->destroyed && window->cls->name == dx::Name("PersonaScreenGoals") ? window : nullptr;
+        }
+
+        // Beside the goals screen and turned towards the player, in the colours that the player chose for it.
+        void drawVrTracker(dx::UObject* player)
+        {
+            if (!player || !vrGoalsScreen() || !vrSession->beginSide()) {
+                return;
+            }
+            game::vrtracker::Colours colours;
+            dx::UObject** manager = vrField<dx::UObject*>(player, "ThemeManager");
+            dx::UObject* theme = nullptr;
+            if (manager && *manager) {
+                dx::vm::Call current(*manager, dx::Name("GetCurrentHUDColorTheme"));
+                current.run();
+                theme = *reinterpret_cast<dx::UObject**>(current.returnValue());
+            }
+            auto themed = [&](const char* name) -> dx::LinearColor {
+                if (!theme) {
+                    return {};
+                }
+                dx::vm::Call colour(theme, dx::Name("GetColorFromName"));
+                colour.n(dx::Name(name)).run();
+                const auto* c = reinterpret_cast<const dx::Color*>(colour.returnValue());
+                return { static_cast<float>(c->r) / 255.0f, static_cast<float>(c->g) / 255.0f, static_cast<float>(c->b) / 255.0f, 1 };
+            };
+            colours.background = themed("HUDColor_Background");
+            colours.border = themed("HUDColor_Borders");
+            colours.title = themed("HUDColor_TitleText");
+            colours.header = themed("HUDColor_HeaderText");
+            colours.text = themed("HUDColor_NormalText");
+            colours.face = themed("HUDColor_ButtonFace");
+            colours.focus = themed("HUDColor_ButtonTextFocus");
+            dx::vm::Call seeThrough(player, dx::Name("GetHUDBackgroundTranslucency"));
+            if (seeThrough.valid()) {
+                seeThrough.run();
+                colours.seeThrough = *reinterpret_cast<const uint32_t*>(seeThrough.returnValue()) != 0;
+            }
+            renderer->beginSheet(vr::Session::SideWidth, vr::Session::SideHeight);
+            game::vrtracker::drawPage(renderer->canvas(), game::vrtracker::samplePage(), colours);
+            renderer->endSheet();
+            saveVrShot(".side.bmp");
+            
+            vrSession->endSide();
+
+            vr::Panel panel;
+            panel.side = true;
+            panel.followsHead = false;
+            panel.sheetWidth = vr::Session::SideWidth;
+            panel.sheetHeight = vr::Session::SideHeight;
+            // As large as the goals screen beside it.
+            constexpr float scale = VrPanelWidth / static_cast<float>(vr::Session::SheetWidth);
+            panel.width = scale * static_cast<float>(vr::Session::SideWidth);
+            panel.height = scale * static_cast<float>(vr::Session::SideHeight);
+            panel.yaw = vrMenuYaw - VrSideTurn;
+            const dx::Vector along { std::cos(vrMenuYaw), 0, -std::sin(vrMenuYaw) };
+            const dx::Vector turned { std::cos(panel.yaw), 0, -std::sin(panel.yaw) };
+            panel.position = vrMenuPosition + along * VrSideEdge + turned * (panel.width / 2);
+            vrSession->showPanel(panel);
+        }
+
         // Regeneration turns the whole view blue every second. The light on the hand says the same.
         dx::Vector vrFlashFog(dx::UObject* player) const
         {
@@ -4892,6 +5004,7 @@ namespace {
                     dx::vm::Call(player, namePreRender).obj(canvasActor).run();
                 }
                 vrUpdateEffects(hero, aiming);
+                vrFindRays(aiming ? hero : nullptr);
                 vrFindVision(aiming ? hero : nullptr);
                 for (dx::UObject* actor : vrShotHidden) {
                     dx::actor::bHidden(actor) = 1;
@@ -4949,6 +5062,9 @@ namespace {
                             if (aiming && vrEnhanced) {
                                 drawVrEffects(hero, eye);
                             }
+                            if (!vrRays.empty() && !scope && !vrAway) {
+                                drawVrRays(eye);
+                            }
                             if (aiming && !scope && !vrAway && dx::deusexplayer::bCrosshairVisible(hero)) {
                                 drawVrCrosshair(hero, eye);
                             }
@@ -4969,6 +5085,7 @@ namespace {
                 }
                 const float hudStart = dx::profNowMs();
                 drawVrSheet(player, canvasActor);
+                drawVrTracker(hero);
                 profHudMs = dx::profNowMs() - hudStart;
                 pendingShot.clear();
             }
@@ -6076,6 +6193,11 @@ namespace {
         float vrStreaks = 0;
         float vrTravelled = 0;
         dx::Vector vrVelocity;
+        // The tracker starts just right of the goals screen's frame, and turns towards the player.
+        static constexpr float VrSideEdge = 1.06f;
+        static constexpr float VrSideTurn = 0.75f;
+        bool vrTracker = false;
+        std::vector<game::vrtracker::Ray> vrRays;
         static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };
