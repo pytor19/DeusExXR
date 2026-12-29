@@ -27,7 +27,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 - **New versions:** a short message in the game tells you when there is one.
 - **Vibration:** weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both.
 - **Comfort:** the view no longer bobs as you walk, or shakes when something heavy steps nearby.
-- With empty hands, the right trigger uses and opens things, just like A. While you carry a box or another object, it throws it.
+- With empty hands, the right trigger uses and opens things, just like A. While you carry a box or another object, it throws it. A sets it down gently.
 - Hold A to put the held item away. A tap that just misses something no longer does that.
 - Items on the floor are easier to pick up: your reach now also counts from your hand.
 - The game pauses while an item or augmentation wheel is open.

@@ -2907,12 +2907,27 @@ namespace {
                 dx::UObject** lit = vrField<dx::UObject*>(player, "FrobTarget");
                 dx::UObject* item = dx::deusexplayer::inHand(player);
                 dx::UClass* body = dx::objects::findClass("DeusEx.POVCorpse");
-                vrStashes = item && !(lit && *lit && !(*lit)->destroyed) && !dx::pawn::carriedDecoration(player) && !(body && item->isA(body));
+                dx::UObject* target = lit && *lit && !(*lit)->destroyed ? *lit : nullptr;
+                dx::UObject* box = dx::pawn::carriedDecoration(player);
+                dx::UObject* carried = box ? box : (body && item && item->isA(body) ? item : nullptr);
+                // Another box cannot be used while carrying one.
+                dx::UClass* decoration = dx::objects::findClass("Engine.Decoration");
+                const uint32_t* pushable = vrField<uint32_t>(target, "bPushable");
+                const bool another = target && decoration && target->isA(decoration) && pushable && *pushable;
+                vrStashes = item && !target && !carried;
+                vrSetsDown = carried && (!target || another);
+                if (vrSetsDown) {
+                    // Like the stick held down. The game's own use button would throw it.
+                    const std::string name = carried->cls->name.str();
+                    dropHeld(true);
+                    SDL_Log("DeusExXR_VR: set down %s, let go %d, speed %.0f", name.c_str(), dx::pawn::carriedDecoration(player) != carried ? 1 : 0,
+                        carried->destroyed || !carried->data ? 0.0 : static_cast<double>(std::sqrt(dx::actor::Velocity(carried).sizeSquared())));
+                }
             }
             if (vrTapOrHold(vrStashHold, 1, vr::BUTTON_Lower, delta, 0.35f) == VrPress::Hold && vrStashes) {
                 dx::vm::Call(player, dx::Name("PutInHand")).obj(nullptr).run();
             }
-            vrMouse(dx::IK_RightMouse, vrUseHeld, ((vrHeld[1] & vr::BUTTON_Lower) != 0 && !vrStashes) || (pulled && vrTriggerUses), false);
+            vrMouse(dx::IK_RightMouse, vrUseHeld, ((vrHeld[1] & vr::BUTTON_Lower) != 0 && !vrStashes && !vrSetsDown) || (pulled && vrTriggerUses), false);
             if (vrPressed(1, vr::BUTTON_Upper)) {
                 vrCommand("Jump");
             }
@@ -6497,6 +6512,7 @@ namespace {
         VrHold vrSaveHold;
         VrHold vrStashHold;
         bool vrStashes = false;
+        bool vrSetsDown = false;
         static constexpr float VrSaveSeconds = 0.6f;
         // The hand that opened a wheel, or -1.
         int vrWheelHand = -1;
