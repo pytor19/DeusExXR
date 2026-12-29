@@ -161,6 +161,12 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 - about 1 GB of free space on the headset
 - a computer with [SideQuest](https://sidequestvr.com/) or `adb`, for step 1 only
 
+### The easy way: SideQuest
+
+With the SideQuest app on your computer and the headset connected, open [DeusExXR on SideQuest](https://sidequestvr.com/app/66811) and press **Sideload**. It installs the app and can copy the game files from your Steam version. Then open **DeusExXR** under **Unknown Sources** on the headset, and allow access to files.
+
+To install it by hand, or with the GOG version, follow these steps instead.
+
 ### 1. Install the app
 
 Download the latest `DeusExXR-*-arm64-v8a.apk` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page.
