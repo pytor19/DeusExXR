@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <unordered_map>
 
 namespace game::vrcompletion {
@@ -21,6 +22,7 @@ namespace game::vrcompletion {
         using vrtracker::AwardPlace;
         using vrtracker::AwardTalk;
         using vrtracker::LevelItems;
+        using vrtracker::WeaponPlace;
 
         constexpr const char* RaysKey = "VRTrackerRays";
         constexpr const char* TypesKey = "VRTrackerTypes";
@@ -65,6 +67,11 @@ namespace game::vrcompletion {
         std::string countFlag(std::string_view map, int type)
         {
             return "VRT_" + std::string(map) + "_Found" + std::to_string(type);
+        }
+
+        std::string weaponFlag(std::string_view kind)
+        {
+            return "VRT_Had_" + std::string(kind);
         }
 
         dx::UObject* levelInfo(const dx::World& world)
@@ -192,6 +199,30 @@ namespace game::vrcompletion {
         dx::UClass* cube = dx::objects::findClass("DeusEx.DataCube");
         dx::UClass* key = dx::objects::findClass("DeusEx.NanoKey");
         dx::UClass* box = dx::objects::findClass("DeusEx.Containers");
+        dx::UClass* weapon = dx::objects::findClass("Engine.Weapon");
+        // One of each kind of weapon that the player has never had, the nearest.
+        const dx::Vector body = dx::actor::Location(player);
+        std::set<std::string> had;
+        std::map<std::string, Left> weapons;
+        auto offer = [&](const dx::UClass* kind, dx::UObject* actor) {
+            const std::string name = kind->name.str();
+            const dx::Vector place = dx::actor::Location(actor);
+            const auto it = weapons.find(name);
+            if (it == weapons.end() || (place - body).sizeSquared() < (it->second.place - body).sizeSquared()) {
+                weapons[name] = { Weapons, itemName(kind->defaultObject), 0, actor, place, name };
+            }
+        };
+        int most = 256;
+        for (dx::UObject* item = dx::actor::Inventory(player); weapon && item && !item->destroyed && most > 0; item = dx::actor::Inventory(item), most--) {
+            if (item->cls->isChildOf(weapon)) {
+                had.insert(item->cls->name.str());
+                const std::string flag = weaponFlag(item->cls->name.str());
+                if (readFlag(flags, flag) == 0) {
+                    // Kept for the whole game, not only for this mission.
+                    writeFlag(flags, flag, 1, 1000);
+                }
+            }
+        }
         std::unordered_map<std::string, dx::UObject*> awards;
         std::vector<dx::UObject*> speakers;
         auto leave = [&](Type type, std::string name, dx::UObject* actor) {
@@ -219,6 +250,10 @@ namespace game::vrcompletion {
                         leave(DataCubes, itemName(actor), actor);
                     }
                 }
+            } else if (weapon && cls->isChildOf(weapon)) {
+                if (!dx::actor::Owner(actor)) {
+                    offer(cls, actor);
+                }
             } else if (box && cls->isChildOf(box)) {
                 for (const char* slot : { "contents", "content2", "content3" }) {
                     dx::UObject** held = field<dx::UObject*>(actor, slot);
@@ -227,6 +262,8 @@ namespace game::vrcompletion {
                         leave(Upgrades, itemName(inside->defaultObject), actor);
                     } else if (inside && key && inside->isChildOf(key)) {
                         leave(Nanokeys, itemName(inside->defaultObject), actor);
+                    } else if (inside && weapon && inside->isChildOf(weapon)) {
+                        offer(inside, actor);
                     }
                 }
             } else if (upgrade(cls)) {
@@ -246,8 +283,8 @@ namespace game::vrcompletion {
             if (other.map.substr(0, 3) != mission) {
                 continue;
             }
-            const std::array<int, TypeCount> held { 0, other.upgrades, other.dataCubes, other.nanokeys };
-            for (size_t type = Upgrades; type < TypeCount; type++) {
+            const std::array<int, TypeCount> held { 0, other.upgrades, other.dataCubes, other.nanokeys, 0 };
+            for (size_t type = Upgrades; type <= Nanokeys; type++) {
                 const std::string name = countFlag(other.map, static_cast<int>(type));
                 int count = readFlag(flags, name);
                 if (&other == level) {
@@ -260,6 +297,24 @@ namespace game::vrcompletion {
                 }
                 found[type] += count;
                 total[type] += held[type];
+            }
+        }
+        // What lies here because somebody dropped it counts as well.
+        std::set<std::string> kinds;
+        for (const WeaponPlace& place : vrtracker::WeaponPlaces) {
+            if (place.map.substr(0, 3) == mission) {
+                kinds.insert(std::string(place.kind));
+            }
+        }
+        for (const auto& [kind, one] : weapons) {
+            kinds.insert(kind);
+        }
+        for (const std::string& kind : kinds) {
+            total[Weapons]++;
+            if (had.contains(kind) || readFlag(flags, weaponFlag(kind)) != 0) {
+                found[Weapons]++;
+            } else if (const auto it = weapons.find(kind); it != weapons.end()) {
+                left.push_back(it->second);
             }
         }
         auto addAward = [&](int worth, int given) {
@@ -312,7 +367,8 @@ namespace game::vrcompletion {
             return "not known";
         }
         std::string text = map;
-        const std::array<int, TypeCount> held { 0, level->upgrades, level->dataCubes, level->nanokeys };
+        const auto weapons = std::count_if(std::begin(vrtracker::WeaponPlaces), std::end(vrtracker::WeaponPlaces), [&](const WeaponPlace& place) { return place.map == level->map; });
+        const std::array<int, TypeCount> held { 0, level->upgrades, level->dataCubes, level->nanokeys, static_cast<int>(weapons) };
         for (size_t type = Upgrades; type < TypeCount; type++) {
             const auto here = std::count_if(left.begin(), left.end(), [&](const Left& one) { return one.type == static_cast<Type>(type); });
             text += " " + std::to_string(here) + "/" + std::to_string(held[type]);
@@ -322,7 +378,13 @@ namespace game::vrcompletion {
             const auto place = std::find_if(std::begin(vrtracker::AwardPlaces), std::end(vrtracker::AwardPlaces), [&](const AwardPlace& award) { return award.map == level->map && award.actor == one.key; });
             lost += one.type == Experience && !one.actor && (place == std::end(vrtracker::AwardPlaces) || !place->byEvent) ? 1 : 0;
         }
-        return text + " missing " + std::to_string(lost) + " found " + std::to_string(found[Experience]);
+        text += " missing " + std::to_string(lost) + " found " + std::to_string(found[Experience]);
+        for (const WeaponPlace& place : vrtracker::WeaponPlaces) {
+            if (place.map == level->map && std::none_of(left.begin(), left.end(), [&](const Left& one) { return one.type == Weapons && one.key == place.kind; })) {
+                text += ", no " + std::string(place.kind);
+            }
+        }
+        return text;
     }
 
     std::vector<const Tracker::Left*> Tracker::listed(const dx::Vector& body) const
@@ -345,7 +407,7 @@ namespace game::vrcompletion {
 
     vrtracker::Page Tracker::page(const dx::Vector& body, float metre) const
     {
-        static constexpr std::array<const char*, TypeCount> names { "Experience", "Upgrades", "Data cubes", "Nanokeys" };
+        static constexpr std::array<const char*, TypeCount> names { "Experience", "Upgrades", "Data cubes", "Nanokeys", "Weapon types" };
         vrtracker::Page page;
         page.choice = choice;
         page.shown = shown;

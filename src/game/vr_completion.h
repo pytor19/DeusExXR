@@ -27,7 +27,8 @@ namespace game::vrcompletion {
         bool press(const vrtracker::Spot& spot, const dx::Vector& body);
 
     private:
-        enum Type { Experience, Upgrades, DataCubes, Nanokeys, TypeCount };
+        // The numbers are kept in saved games, so new ones go last.
+        enum Type { Experience, Upgrades, DataCubes, Nanokeys, Weapons, TypeCount };
 
         struct Left {
             Type type = Experience;

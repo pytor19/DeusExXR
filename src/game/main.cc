@@ -3028,6 +3028,32 @@ namespace {
                 }
                 return false;
             }
+            // "vrtravel 01_NYC_UNATCOHQ" leaves for another level as the game's own exits do.
+            if (verb == "vrtravel") {
+                dx::UObject* hero = vrPlayer();
+                dx::UObject** flags = hero ? vrField<dx::UObject*>(hero, "FlagBase") : nullptr;
+                if (!flags || !*flags || !world->gameInfo) {
+                    return false;
+                }
+                dx::vm::Call(*flags, dx::Name("SetBool")).n(dx::Name("PlayerTraveling")).b(true).b(true).i(0).run();
+                dx::vm::Call(world->gameInfo, dx::Name("SendPlayer")).obj(hero).s(rest).run();
+                return true;
+            }
+            // "vrtake WeaponCrowbar0", or "vrtake WeaponCrowbar" for any, picks it up from anywhere.
+            if (verb == "vrtake") {
+                dx::UObject* hero = vrPlayer();
+                for (dx::UObject* actor : world->actors) {
+                    if (hero && actor && !actor->destroyed && actor->data && !dx::actor::Owner(actor) && (actor->name == dx::Name(rest) || actor->cls->name == dx::Name(rest))) {
+                        world->farMoveActor(hero, dx::actor::Location(actor), false, true);
+                        if (dx::UObject** target = reinterpret_cast<dx::UObject**>(hero->propertyAddress(dx::Name("FrobTarget"), 0))) {
+                            *target = actor;
+                        }
+                        dx::vm::Call(hero, dx::Name("HandleItemPickup")).obj(actor).run();
+                        return true;
+                    }
+                }
+                return false;
+            }
             // "vrkill Terrorist" kills the nearest such character and puts the player next to the place.
             if (verb == "vrkill") {
                 dx::UObject* hero = vrPlayer();

@@ -71,7 +71,7 @@ namespace game::vrtracker {
     // In the units of the game's own screens, which are shown at twice their size.
     constexpr int PageWidth = 320;
     constexpr int PageHeight = 400;
-    constexpr size_t PageEntries = 7;
+    constexpr size_t PageEntries = 6;
 
     // Something on the page that can be pressed.
     struct Spot {
