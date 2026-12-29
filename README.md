@@ -10,6 +10,7 @@ DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE
 - [Overview](#overview)
 - [Installation](#installation)
 - [PC VR](#pc-vr)
+- [Help](#help)
 - [Build](#build)
 - [Credits and licences](#credits-and-licences)
 
