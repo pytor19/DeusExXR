@@ -2995,6 +2995,9 @@ namespace {
                         line += ", " + group.name + " " + std::to_string(group.found) + "/" + std::to_string(group.total);
                     }
                     SDL_Log("DeusExXR_VR: tracker: %s; %s %s", line.c_str(), page.listed.c_str(), page.elsewhere.c_str());
+                    for (const game::vrtracker::Entry& entry : page.entries) {
+                        SDL_Log("DeusExXR_VR: entry: %s, %s %s%s", entry.name.c_str(), entry.worth.c_str(), entry.distance.c_str(), entry.tracked ? ", tracked" : "");
+                    }
                     for (const game::vrtracker::Ray& ray : vrRays) {
                         const dx::Vector way = ray.end - dx::actor::Location(hero);
                         SDL_Log("DeusExXR_VR: ray %.0f m away, %.0f degrees left of ahead", static_cast<double>(way.size() / VrMetre), static_cast<double>((dx::unrToRad(vrViewYaw(hero)) - std::atan2(way.y, way.x)) * 180.0f / dx::Pi));

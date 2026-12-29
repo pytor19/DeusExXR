@@ -69,11 +69,6 @@ namespace game::vrcompletion {
             return "VRT_" + std::string(map) + "_Found" + std::to_string(type);
         }
 
-        std::string weaponFlag(std::string_view kind)
-        {
-            return "VRT_Had_" + std::string(kind);
-        }
-
         dx::UObject* levelInfo(const dx::World& world)
         {
             dx::UClass* cls = dx::objects::findClass("DeusEx.DeusExLevelInfo");
@@ -200,9 +195,9 @@ namespace game::vrcompletion {
         dx::UClass* key = dx::objects::findClass("DeusEx.NanoKey");
         dx::UClass* box = dx::objects::findClass("DeusEx.Containers");
         dx::UClass* weapon = dx::objects::findClass("Engine.Weapon");
-        // One of each kind of weapon that the player has never had, the nearest.
+        // One of each kind of weapon that lies here, the nearest.
         const dx::Vector body = dx::actor::Location(player);
-        std::set<std::string> had;
+        std::set<std::string> carried;
         std::map<std::string, Left> weapons;
         auto offer = [&](const dx::UClass* kind, dx::UObject* actor) {
             const std::string name = kind->name.str();
@@ -215,12 +210,7 @@ namespace game::vrcompletion {
         int most = 256;
         for (dx::UObject* item = dx::actor::Inventory(player); weapon && item && !item->destroyed && most > 0; item = dx::actor::Inventory(item), most--) {
             if (item->cls->isChildOf(weapon)) {
-                had.insert(item->cls->name.str());
-                const std::string flag = weaponFlag(item->cls->name.str());
-                if (readFlag(flags, flag) == 0) {
-                    // Kept for the whole game, not only for this mission.
-                    writeFlag(flags, flag, 1, 1000);
-                }
+                carried.insert(item->cls->name.str());
             }
         }
         std::unordered_map<std::string, dx::UObject*> awards;
@@ -299,7 +289,7 @@ namespace game::vrcompletion {
                 total[type] += held[type];
             }
         }
-        // What lies here because somebody dropped it counts as well.
+        // Whatever is not carried now is shown, also what the player dropped.
         std::set<std::string> kinds;
         for (const WeaponPlace& place : vrtracker::WeaponPlaces) {
             if (place.map.substr(0, 3) == mission) {
@@ -311,7 +301,7 @@ namespace game::vrcompletion {
         }
         for (const std::string& kind : kinds) {
             total[Weapons]++;
-            if (had.contains(kind) || readFlag(flags, weaponFlag(kind)) != 0) {
+            if (carried.contains(kind)) {
                 found[Weapons]++;
             } else if (const auto it = weapons.find(kind); it != weapons.end()) {
                 left.push_back(it->second);

@@ -48,7 +48,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 **Completion Tracker** helps you find everything. It is off at first, and has its own switch in **Settings → VR**:
 
-- a page beside the Goals screen counts what you have found in the current mission: experience awards, upgrades, data cubes, nanokeys and the types of weapon you have never had
+- a page beside the Goals screen counts what you have found in the current mission: experience awards, upgrades, data cubes, nanokeys and the types of weapon you are not carrying
 - it lists what is left in this level, with the distance
 - faint rays can point the way, to the nearest one, the nearest three, or those that you pick
 - the label of a body says whether it has credits or items on it
