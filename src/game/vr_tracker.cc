@@ -10,8 +10,8 @@
 
 namespace game::vrtracker {
     namespace {
-        constexpr dx::Vector RayColour { 0.13f, 0.13f, 0.14f };
-        constexpr dx::Vector NumberColour { 0.36f, 0.36f, 0.38f };
+        constexpr float RayStrength = 0.13f;
+        constexpr float NumberStrength = 0.36f;
 
         dx::Vector outwards(float angle)
         {
@@ -84,7 +84,7 @@ namespace game::vrtracker {
 
         // Starts just right of a place on the ray, so the line does not cross it.
         void addNumber(std::vector<dx::GlowPoint>& out, const std::string& text, const dx::Vector& place, const dx::Vector& eye, const dx::Vector& head,
-            float height, float pixel)
+            float height, float pixel, const dx::Vector& colour)
         {
             const dx::Vector toHead = (head - place).normal();
             // Right as the player sees it. The world is left handed: x forward, y right, z up.
@@ -99,7 +99,7 @@ namespace game::vrtracker {
                     return corner + right * (static_cast<float>(lines[place] - '0') * unit) + up * (static_cast<float>(lines[place + 1] - '0') * unit);
                 };
                 for (size_t k = 0; k + 3 < lines.size(); k += 4) {
-                    addLine(out, at(k), at(k + 2), eye, unit * 0.55f, pixel, NumberColour, NumberColour);
+                    addLine(out, at(k), at(k + 2), eye, unit * 0.55f, pixel, colour, colour);
                 }
             }
         }
@@ -215,23 +215,25 @@ namespace game::vrtracker {
 
     void addRay(std::vector<dx::GlowPoint>& out, const Ray& ray, const dx::Vector& eye, const dx::Vector& head, float pixel, float metre)
     {
+        const dx::Vector faint = ray.colour * RayStrength;
+        const dx::Vector clear = ray.colour * NumberStrength;
         if (ray.near) {
-            addDot(out, ray.end, eye, 0.06f * metre, NumberColour);
+            addDot(out, ray.end, eye, 0.06f * metre, clear);
             return;
         }
         const dx::Vector along = ray.end - ray.start;
         const float length = along.size();
-        addDot(out, ray.start, eye, 0.012f * metre, NumberColour);
+        addDot(out, ray.start, eye, 0.012f * metre, clear);
         constexpr int steps = 16;
         for (int i = 0; i < steps; i++) {
             // Shorter pieces near the player, where the width changes fastest.
             const float a = static_cast<float>(i) / static_cast<float>(steps);
             const float b = static_cast<float>(i + 1) / static_cast<float>(steps);
-            addLine(out, ray.start + along * (a * a), ray.start + along * (b * b), eye, 0.004f * metre, pixel, RayColour, RayColour);
+            addLine(out, ray.start + along * (a * a), ray.start + along * (b * b), eye, 0.004f * metre, pixel, faint, faint);
         }
-        addDot(out, ray.end, eye, std::max(0.05f * metre, (ray.end - eye).size() * pixel * 5.0f), NumberColour);
+        addDot(out, ray.end, eye, std::max(0.05f * metre, (ray.end - eye).size() * pixel * 5.0f), clear);
         const dx::Vector label = ray.start + along * (std::min(0.5f * metre, length * 0.5f) / length);
-        addNumber(out, std::to_string(static_cast<int>(std::lround(ray.distance))) + " m", label, eye, head, 0.05f * metre, pixel);
+        addNumber(out, std::to_string(static_cast<int>(std::lround(ray.distance))) + " m", label, eye, head, 0.05f * metre, pixel, clear);
     }
 
     namespace {

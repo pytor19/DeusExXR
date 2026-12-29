@@ -19,6 +19,8 @@ namespace game::vrtracker {
         float distance = 0;
         // Closer than the circle, only the place itself is marked.
         bool near = false;
+        // One is as bright as white is.
+        dx::Vector colour { 1, 1, 1 };
     };
 
     // Places the start of every ray one metre around the middle of the body. The old rays keep their

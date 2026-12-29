@@ -27,6 +27,10 @@ namespace game::vrcompletion {
         constexpr const char* RaysKey = "VRTrackerRays";
         constexpr const char* TypesKey = "VRTrackerTypes";
 
+        // In metres. What the player picks from the list has rays at any distance.
+        constexpr float SupplyReach = 25;
+        constexpr float RayReach = 100;
+
         dx::UFunction* addPoints = nullptr;
 
         template <typename T>
@@ -234,8 +238,9 @@ namespace game::vrcompletion {
         auto leave = [&](Type type, std::string name, dx::UObject* actor) {
             left.push_back({ type, std::move(name), 0, actor, dx::actor::Location(actor), actor->name.str() });
         };
-        const float reach = 10.0f * metre;
-        auto nearby = [&](dx::UObject* actor) { return (dx::actor::Location(actor) - body).sizeSquared() <= reach * reach; };
+        const float reach = SupplyReach * metre;
+        auto close = [&](const dx::Vector& place) { return (place - body).sizeSquared() <= reach * reach; };
+        auto nearby = [&](dx::UObject* actor) { return close(dx::actor::Location(actor)) || (!tracked.empty() && tracked.contains(actor->name.str())); };
         for (dx::UObject* actor : world.actors) {
             if (!actor || actor->destroyed || !actor->data) {
                 continue;
@@ -334,7 +339,7 @@ namespace game::vrcompletion {
                 left.push_back(it->second);
             }
         }
-        found[Supplies] = static_cast<int>(std::count_if(left.begin(), left.end(), [](const Left& one) { return one.type == Supplies; }));
+        found[Supplies] = static_cast<int>(std::count_if(left.begin(), left.end(), [&](const Left& one) { return one.type == Supplies && close(one.place); }));
         auto addAward = [&](int worth, int given) {
             total[Experience]++;
             found[Experience] += given > 0 ? 1 : 0;
@@ -441,7 +446,7 @@ namespace game::vrcompletion {
         const std::vector<const Left*> list = listed(body);
         page.listed = list.empty() ? std::string(names[shown]) + ": nothing left here" : std::string(names[shown]) + " left here";
         if (shown == Supplies) {
-            page.listed = list.empty() ? "No supplies within 10 m" : "Supplies within 10 m";
+            page.listed = list.empty() ? "No supplies within 25 m" : "Supplies within 25 m";
         }
         const int elsewhere = total[shown] - found[shown] - static_cast<int>(list.size());
         page.elsewhere = elsewhere > 0 ? std::to_string(elsewhere) + " elsewhere" : std::string();
@@ -456,40 +461,48 @@ namespace game::vrcompletion {
         return page;
     }
 
-    std::vector<vrtracker::Ray> Tracker::rays(const dx::Vector& body) const
+    std::vector<vrtracker::Ray> Tracker::rays(const dx::Vector& body, float metre) const
     {
+        // Blue, gold, green, purple, red and white.
+        static constexpr std::array<dx::Vector, TypeCount> colours { { { 0.35f, 0.8f, 2.0f }, { 1.5f, 1.0f, 0.15f }, { 0.3f, 1.5f, 0.4f }, { 1.2f, 0.4f, 2.0f }, { 2.0f, 0.3f, 0.25f }, { 1, 1, 1 } } };
         constexpr int nearest = 1;
-        constexpr int nearestThree = 2;
         constexpr int chosen = 3;
         std::vector<vrtracker::Ray> rays;
         if (!known || choice == 0) {
             return rays;
         }
+        auto add = [&](std::vector<vrtracker::Ray>& to, const Left& one) {
+            vrtracker::Ray ray;
+            ray.target = one.actor;
+            ray.end = one.place;
+            ray.colour = colours[one.type];
+            to.push_back(ray);
+        };
+        auto within = [&](const Left& one, float reach) { return (one.place - body).sizeSquared() <= reach * reach * metre * metre; };
+        auto closer = [&](const vrtracker::Ray& a, const vrtracker::Ray& b) { return (a.end - body).sizeSquared() < (b.end - body).sizeSquared(); };
         for (const Left& one : left) {
-            const bool wanted = choice == chosen ? tracked.contains(one.key) : one.type != Supplies && (types & (1 << one.type)) != 0;
+            const bool wanted = choice == chosen ? tracked.contains(one.key) : one.type != Supplies && (types & (1 << one.type)) != 0 && within(one, RayReach);
             if (one.actor && wanted) {
-                vrtracker::Ray ray;
-                ray.target = one.actor;
-                ray.end = one.place;
-                rays.push_back(ray);
+                add(rays, one);
             }
         }
-        std::sort(rays.begin(), rays.end(), [&](const auto& a, const auto& b) { return (a.end - body).sizeSquared() < (b.end - body).sizeSquared(); });
+        std::stable_sort(rays.begin(), rays.end(), closer);
         // A crate can hold two things that are looked for.
         rays.erase(std::unique(rays.begin(), rays.end(), [](const auto& a, const auto& b) { return a.target == b.target; }), rays.end());
-        const size_t most = choice == nearest ? 1 : nearestThree + 1;
+        constexpr size_t crowd = 20;
+        const size_t most = choice == chosen ? crowd : choice == nearest ? 1 : 3;
         rays.resize(std::min(rays.size(), most));
         // All supplies nearby, besides whatever else is pointed at.
-        constexpr size_t crowd = 20;
+        std::vector<vrtracker::Ray> supplies;
         for (const Left& one : left) {
-            if (one.type == Supplies && (types & (1 << Supplies)) != 0 && rays.size() < crowd
+            if (one.type == Supplies && (types & (1 << Supplies)) != 0 && within(one, SupplyReach)
                 && std::none_of(rays.begin(), rays.end(), [&](const vrtracker::Ray& ray) { return ray.target == one.actor; })) {
-                vrtracker::Ray ray;
-                ray.target = one.actor;
-                ray.end = one.place;
-                rays.push_back(ray);
+                add(supplies, one);
             }
         }
+        std::stable_sort(supplies.begin(), supplies.end(), closer);
+        supplies.resize(std::min(supplies.size(), crowd - rays.size()));
+        rays.insert(rays.end(), supplies.begin(), supplies.end());
         return rays;
     }
 

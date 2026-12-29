@@ -22,7 +22,7 @@ namespace game::vrcompletion {
         std::string check() const;
         vrtracker::Page page(const dx::Vector& body, float metre) const;
         // What the player chose to have rays to, the nearest first.
-        std::vector<vrtracker::Ray> rays(const dx::Vector& body) const;
+        std::vector<vrtracker::Ray> rays(const dx::Vector& body, float metre) const;
         // Returns whether there was something to press.
         bool press(const vrtracker::Spot& spot, const dx::Vector& body);
 

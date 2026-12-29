@@ -50,8 +50,9 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 - a page beside the Goals screen counts what you have found in the current mission: experience awards, upgrades, data cubes, nanokeys and the types of weapon you are not carrying
 - it lists what is left in this level, with the distance
-- faint rays can point the way, to the nearest one, the nearest three, or those that you pick
-- tick **Supplies** on the page to have rays to all ammunition, armor, medkits, tools and food within 10 metres; this is off at first
+- faint rays can point the way, to the nearest one or the nearest three within 100 metres, or at any distance to those that you pick
+- each type has its own color: blue for experience, gold for upgrades, green for data cubes, purple for nanokeys, red for weapons and white for supplies
+- tick **Supplies** on the page to have rays to all ammunition, armor, medkits, tools and food within 25 metres; this is off at first
 - the label of a body says whether it has credits or items on it
 
 ### Controls

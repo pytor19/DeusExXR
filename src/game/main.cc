@@ -4629,7 +4629,7 @@ namespace {
             if (vrTracker && player) {
                 const dx::Vector body = dx::actor::Location(player);
                 vrCompletion.update(*world, player, VrMetre);
-                rays = vrCompletion.rays(body);
+                rays = vrCompletion.rays(body, VrMetre);
                 game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
             }
             vrRays = std::move(rays);
