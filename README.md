@@ -94,10 +94,11 @@ While the tracker is on, the label of a body also says whether it has credits or
 | Right stick, hold fully down | Drop the held item |
 | Right stick, click | Change ammunition |
 | Right stick, hold click | Laser on or off |
-| Right trigger | Fire, or use the held item. With empty hands, the same as A. Throws a box or other object that you carry |
+| Right trigger | Fire, or use the held item. With empty hands, the same as tapping A. Throws a box or other object that you carry |
 | Right grip, tap | Reload |
 | Right grip, hold | Item wheel |
-| A | Use, open, talk |
+| A | Use, open, talk. Sets down a box or body that you carry |
+| A, hold | Put the held item away, with nothing highlighted |
 | B | Jump |
 | Right thumb rest, double tap | Scope or binoculars |
 

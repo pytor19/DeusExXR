@@ -2323,6 +2323,7 @@ namespace {
         void vrDropWheel()
         {
             vrGripHold = {};
+            vrStashHold = {};
             vrAmmoPending = false;
             vrPushDone = true;
             if (vrWheelHand >= 0) {
@@ -2880,6 +2881,7 @@ namespace {
                 vrMove = {};
                 vrLoadHold = {};
                 vrSaveHold = {};
+                vrStashHold = {};
                 vrAmmoPending = false;
                 vrPushDone = true;
                 vrPushTime = 0;
@@ -2899,8 +2901,18 @@ namespace {
             }
             const bool pulled = (vrHeld[1] & vr::BUTTON_Trigger) != 0 && !vrTriggerThrows;
             vrMouse(dx::IK_LeftMouse, vrFireHeld, pulled && !vrTriggerUses, false);
-            // Use acts on what is highlighted. With nothing there, it puts the held item away.
-            vrMouse(dx::IK_RightMouse, vrUseHeld, (vrHeld[1] & vr::BUTTON_Lower) != 0 || (pulled && vrTriggerUses), false);
+            // Use acts on what is highlighted, or sets down what is carried. With nothing there, holding the button puts the
+            // held item away, and a tap that just missed something does nothing. What a press means is settled when it starts.
+            if (vrPressed(1, vr::BUTTON_Lower)) {
+                dx::UObject** lit = vrField<dx::UObject*>(player, "FrobTarget");
+                dx::UObject* item = dx::deusexplayer::inHand(player);
+                dx::UClass* body = dx::objects::findClass("DeusEx.POVCorpse");
+                vrStashes = item && !(lit && *lit && !(*lit)->destroyed) && !dx::pawn::carriedDecoration(player) && !(body && item->isA(body));
+            }
+            if (vrTapOrHold(vrStashHold, 1, vr::BUTTON_Lower, delta, 0.35f) == VrPress::Hold && vrStashes) {
+                dx::vm::Call(player, dx::Name("PutInHand")).obj(nullptr).run();
+            }
+            vrMouse(dx::IK_RightMouse, vrUseHeld, ((vrHeld[1] & vr::BUTTON_Lower) != 0 && !vrStashes) || (pulled && vrTriggerUses), false);
             if (vrPressed(1, vr::BUTTON_Upper)) {
                 vrCommand("Jump");
             }
@@ -6483,6 +6495,8 @@ namespace {
         float vrEraseWait = -1;
         VrHold vrLoadHold;
         VrHold vrSaveHold;
+        VrHold vrStashHold;
+        bool vrStashes = false;
         static constexpr float VrSaveSeconds = 0.6f;
         // The hand that opened a wheel, or -1.
         int vrWheelHand = -1;
