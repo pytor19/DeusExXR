@@ -9,15 +9,15 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 | Headset | Download | How to install |
 | :--- | :--- | :--- |
 | Meta Quest 3, without a PC | `DeusExXR-0.2.0-alpha-arm64-v8a.apk` | [Quest instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#installation) |
-| PC VR, on Windows 10 or 11 | `DeusExXR-0.2.0-alpha-PCVR.zip` | [PC instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#pc-vr) |
+| PC VR, on Windows 10 or 11 | `DeusExXR-0.2.0-alpha-PCVR-Setup.exe` | [PC instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#pc-vr) |
 
-Windows may warn that it does not know `DeusExXR.exe`, because the program is not signed.
+`DeusExXR-0.2.0-alpha-PCVR.zip` is the PC version without an installer. Windows may warn that it does not know the PC version, because it is not signed.
 
 ## New: the PC version
 
 - The same game, controls and VR features as on the Quest.
 - It finds your Steam or GOG copy, and never changes it.
-- It can have its own icon in the SteamVR library.
+- The installer can add it to the SteamVR library, with its own icon.
 - It draws at the resolution that you set in SteamVR.
 
 ## New in both versions
