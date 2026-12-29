@@ -173,7 +173,7 @@ Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. The
 
 ## PC VR
 
-The PC version is the same game with the same VR features and controls. It has no release yet, so for now you have to [build it](#build-the-pc-version).
+The PC version is the same game with the same VR features and controls.
 
 ### You need
 
@@ -181,11 +181,20 @@ The PC version is the same game with the same VR features and controls. It has n
 - a headset that works with SteamVR or another OpenXR runtime, and controllers with thumbsticks
 - your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG, installed on the PC. DeusExXR only reads it and never changes it
 
+### Install
+
+1. Download the latest `DeusExXR-*-PCVR.zip` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page.
+2. Unpack the whole zip to a folder of its own, outside your *Deus Ex* folder.
+
+Windows may warn that it does not know `DeusExXR.exe`, because the program is not signed. **More info**, then **Run anyway** starts it.
+
+To update, unpack the new version over the old one. Your saves and settings stay.
+
 ### Play
 
 Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts straight in VR, without a launcher, and a window on the monitor shows what you see. It finds the Steam and GOG versions by itself, and asks for the folder if it finds neither.
 
-**In the SteamVR library:** run `Add to SteamVR.bat` once, or tick the box in the installer. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
+**In the SteamVR library:** run `Add to SteamVR.bat` once. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
 
 **Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y, and the touchpad is the thumb rest. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
 

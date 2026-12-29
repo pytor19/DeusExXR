@@ -37,6 +37,9 @@ set(DEUSEX_GAME_DATA "${CMAKE_SOURCE_DIR}/game-data" CACHE PATH "Path to the ori
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc> /utf-8 /MP)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    # Keeps the folder it was built in out of the program.
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/" DEUSEX_SOURCE_PREFIX)
+    add_compile_options("/d1trimfile:${DEUSEX_SOURCE_PREFIX}")
     # No extra Visual C++ files have to be installed with the game.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()

@@ -5,7 +5,7 @@ if (-not (Get-Command $CMake -ErrorAction SilentlyContinue)) {
     throw 'CMake was not found. Install it, or give its path: build-pcvr.ps1 -CMake "C:\...\cmake.exe"'
 }
 $out = Join-Path $PSScriptRoot 'build-pcvr'
-& $CMake -S $PSScriptRoot -B $out -G 'Visual Studio 17 2022' -A x64 -DDEUSEXXR_PCVR=ON -DSKIP_UT=ON -DSKIP_QA=ON
+& $CMake -S $PSScriptRoot -B $out -G 'Visual Studio 17 2022' -A x64 -DDEUSEXXR_PCVR=ON '-DDEUSEX_GAME_DATA:STRING=game-data' -DSKIP_UT=ON -DSKIP_QA=ON
 if ($LASTEXITCODE) { throw 'CMake failed' }
 & $CMake --build $out --config Release --target deusex --parallel
 if ($LASTEXITCODE) { throw 'The build failed' }

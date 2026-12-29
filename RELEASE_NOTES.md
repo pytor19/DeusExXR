@@ -1,30 +1,44 @@
-# DeusExXR 0.1.0 alpha
+# DeusExXR 0.2.0 alpha
 
-The first release of DeusExXR: *Deus Ex* (2000) in VR, running directly on a Meta Quest 3.
+*Deus Ex* (2000) in VR now also runs on a PC, in SteamVR and other OpenXR headsets. The Quest version gets controller vibration and a steadier view.
 
-You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG. The [README](https://github.com/pytor19/DeusExXR/blob/vr/README.md) explains how to install it, and lists the controls.
+You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 
-## What is in it
+## Which file
 
-- Stereo 3D with head tracking, head leaning, and aiming with the right controller.
-- Wheels for items and augmentations.
-- Floating menus and HUD, and subtitles that stay in view.
-- The game's own crosshair at the target, and a magnified view for scopes and binoculars.
-- Bullet trails, empty cases and muzzle light that start at the gun.
-- Tech goggles, Vision Enhancement and the haze from drink fill the whole view. Vision Enhancement shows people through walls.
-- Drink makes your hand sway, but never your view.
-- The game pauses while you use the headset's menu or another window. Look up at the sign for about a second to return, or turn on the headset's experimental Seamless Multitasking setting to keep the window open while you play.
-- A keyboard to point at for names, saved games and computer logins.
-- Quick save and quick load by holding Y or X, and an autosave every five minutes.
-- A **VR Visual Enhancements** switch for things that the original game did not have: a laser beam, visible gun mods, cloak shimmer, shield ripples, and glows for healing, tools and items.
-- The launcher from OpenDE-Android, which can download the game from Steam or unpack a GOG installer on the headset.
+| Headset | Download | How to install |
+| :--- | :--- | :--- |
+| Meta Quest 3, without a PC | `DeusExXR-0.2.0-alpha-arm64-v8a.apk` | [Quest instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#installation) |
+| PC VR, on Windows 10 or 11 | `DeusExXR-0.2.0-alpha-PCVR.zip` | [PC instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#pc-vr) |
+
+Windows may warn that it does not know `DeusExXR.exe`, because the program is not signed.
+
+## New: the PC version
+
+- The same game, controls and VR features as on the Quest.
+- It finds your Steam or GOG copy, and never changes it.
+- It can have its own icon in the SteamVR library.
+- It draws at the resolution that you set in SteamVR.
+
+## New in both versions
+
+- **Vibration:** weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both.
+- **Comfort:** the view no longer bobs as you walk, or shakes when something heavy steps nearby.
+- With empty hands, the right trigger uses and opens things, just like A.
+- The game pauses while an item or augmentation wheel is open.
+- The text and skip prompt of cutscenes sit lower, where they are easier to read.
+
+## Updating on the Quest
+
+Install it over the old version, or use **Check for Updates** in the launcher. Your saves and settings stay.
 
 ## Good to know
 
-- This is an alpha. The first level has been played through in VR, but not the whole game yet, so keep several saves.
-- Tested on a Quest 3 only.
+- This is an alpha. The whole game has not been played through in VR yet, so keep several saves.
+- The Quest version was tested on a Quest 3 only.
+- The PC version was tested with a Quest 3 over Steam Link, the Steam copy of the game and an AMD graphics card. Other headsets, Index controllers, the GOG copy and NVIDIA cards are untested, so reports are welcome.
 - Weapons are held in the right hand. There is no left-handed mode yet.
-- Saves are kept in `OpenDE/DeusExXR/Save`, next to your game files, and stay there when you remove the app. Settings do not.
+- PC and Quest saves are separate.
 
 ## Thanks
 

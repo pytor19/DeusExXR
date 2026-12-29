@@ -1,7 +1,7 @@
 ; Makes DeusExXR_PCVR_Setup.exe with Inno Setup 6. Run build-pcvr.ps1 first.
 
 #define MyAppName "DeusExXR"
-#define MyAppVersion "0.1.0-alpha"
+#define MyAppVersion "0.2.0-alpha"
 #define MyAppURL "https://github.com/pytor19/DeusExXR"
 #define MyAppExeName "DeusExXR.exe"
 #define BuildDir "..\build-pcvr\bin\Release"
