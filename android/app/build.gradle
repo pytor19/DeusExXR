@@ -17,7 +17,7 @@ android {
         }
         externalNativeBuild {
             cmake {
-                def cmakeArgs = ["-DANDROID_STL=c++_shared", "-DSKIP_UT=ON", "-DSKIP_QA=ON", "-DDEUSEX_GAME_DATA:STRING=game-data", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SHARED_LINKER_FLAGS=-flto=thin"]
+                def cmakeArgs = ["-DDEUSEXXR_VERSION=" + versionName, "-DANDROID_STL=c++_shared", "-DSKIP_UT=ON", "-DSKIP_QA=ON", "-DDEUSEX_GAME_DATA:STRING=game-data", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SHARED_LINKER_FLAGS=-flto=thin"]
                 if (project.hasProperty('opendePgoGen') && project.property('opendePgoGen').toString().toBoolean()) {
                     cmakeArgs.add("-DOPENDE_PGO_GEN=ON")
                 }
@@ -45,10 +45,16 @@ android {
 
     androidResources {
         noCompress 'u', 'int'
+        // The launcher's files stay in the source, but are not used.
+        ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!dxlauncher'
     }
 
     sourceSets.main {
         jniLibs.srcDir 'libs'
+        // OpenDE-Android's launcher and what only it uses. Kept as they are, so that its updates still merge.
+        java.exclude 'com/opende/deusex/AndroidBridge.java', 'com/opende/deusex/BootActivity.java', 'com/opende/deusex/GogInstaller.java',
+            'com/opende/deusex/ModInstaller.java', 'com/opende/deusex/ModManager.java', 'com/opende/deusex/OpenDEActivity.java',
+            'com/opende/deusex/OverlayInstaller.java', 'com/opende/deusex/SteamInstaller.java', 'com/opende/deusex/UpdateChecker.java'
     }
 
     externalNativeBuild {
@@ -70,11 +76,5 @@ android {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation 'in.dragonbra:javasteam:1.8.0'
-    implementation 'in.dragonbra:javasteam-depotdownloader:1.8.0'
-    implementation 'org.bouncycastle:bcprov-jdk15to18:1.78.1'
-    implementation 'com.google.zxing:core:3.5.3'
-    implementation 'org.apache.commons:commons-compress:1.26.2'
-    implementation 'org.tukaani:xz:1.9'
     implementation 'org.khronos.openxr:openxr_loader_for_android:1.1.54'
 }

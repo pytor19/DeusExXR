@@ -5,8 +5,11 @@
 #include "vr/windows/d3d_bridge.h"
 
 #include <SDL3/SDL.h>
+#include <winhttp.h>
 
 #include <algorithm>
+#include <cstring>
+#include <string>
 
 namespace vr {
     namespace {
@@ -162,6 +165,39 @@ namespace vr::platform {
             mirrorReady = false;
             SDL_GL_SwapWindow(gameWindow);
         }
+    }
+
+    std::string download(const char* address)
+    {
+        struct Closer {
+            void operator()(void* handle) const { WinHttpCloseHandle(handle); }
+        };
+        using Handle = std::unique_ptr<void, Closer>;
+        const std::wstring wide(address, address + std::strlen(address));
+        URL_COMPONENTS parts {};
+        parts.dwStructSize = sizeof(parts);
+        parts.dwHostNameLength = static_cast<DWORD>(-1);
+        parts.dwUrlPathLength = static_cast<DWORD>(-1);
+        if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts)) {
+            return {};
+        }
+        const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+        const Handle session(WinHttpOpen(L"DeusExXR", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
+        const Handle connection(session ? WinHttpConnect(session.get(), host.c_str(), parts.nPort, 0) : nullptr);
+        const Handle request(connection ? WinHttpOpenRequest(connection.get(), L"GET", parts.lpszUrlPath, nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr);
+        DWORD status = 0;
+        DWORD size = sizeof(status);
+        if (!request || !WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0) || !WinHttpReceiveResponse(request.get(), nullptr)
+            || !WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) || status != 200) {
+            return {};
+        }
+        std::string text;
+        char buffer[8192];
+        DWORD count = 0;
+        while (WinHttpReadData(request.get(), buffer, sizeof(buffer), &count) && count > 0) {
+            text.append(buffer, count);
+        }
+        return text;
     }
 }
 

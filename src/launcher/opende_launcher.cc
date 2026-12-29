@@ -2,7 +2,6 @@
 
 #include "core/config.h"
 #include "game/rumble.h"
-#include "game/vr_graphics.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
@@ -284,7 +283,9 @@ namespace game {
 
         std::filesystem::path currentSaveDir()
         {
-            return dx::config::saveDirectory(dx::config::modDirectory().filename().string());
+            std::string savePath = dx::config::system().get("Core.System", "SavePath").value_or("..\\Save");
+            std::replace(savePath.begin(), savePath.end(), '\\', '/');
+            return (dx::config::userDirectory() / "System" / savePath).lexically_normal();
         }
 
         std::filesystem::path currentShotDir()
@@ -793,11 +794,10 @@ namespace game {
                             }
                         }
                     }
-#ifdef __ANDROID__
-                    std::filesystem::path modSaveDir = dx::config::saveDirectory(id);
-#else
                     std::filesystem::path modSaveDir = dx::config::userDirectory() / "mods" / id / "Save";
-#endif
+                    if (st.activeModId.empty()) {
+                        modSaveDir = (dx::config::userDirectory() / "mods" / id / "Save").lexically_normal();
+                    }
                     mod.saveCount = dxl_saves_count(modSaveDir.c_str());
                     st.mods.push_back(std::move(mod));
                 }
@@ -908,31 +908,6 @@ namespace game {
                 goPage(st, Page::Home);
                 showToast(st, tr("Deus Ex installed and ready!", "Deus Ex pronto para jogar!"));
             }
-        }
-
-        bool onHeadset()
-        {
-#ifdef __ANDROID__
-            static const bool headset = [] {
-                JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-                jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
-                if (!env || !activity) {
-                    return false;
-                }
-                jclass cls = env->GetObjectClass(activity);
-                jmethodID mid = env->GetStaticMethodID(cls, "isHeadset", "()Z");
-                const bool found = mid && env->CallStaticBooleanMethod(cls, mid) == JNI_TRUE;
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                }
-                env->DeleteLocalRef(cls);
-                env->DeleteLocalRef(activity);
-                return found;
-            }();
-            return headset;
-#else
-            return false;
-#endif
         }
 
         void pollAndroidBridge(LauncherState& st)
@@ -2453,7 +2428,7 @@ namespace game {
             std::string audSec = audioSection();
 
             // Each tab declares rows dynamically using a small lambda helper inside a fixed-count dxl_list
-            const int rowCounts[] = { onHeadset() ? 14 : 12, 6, 6, 13, 8, 12, 3 };
+            const int rowCounts[] = { 12, 6, 6, 13, 8, 12, 3 };
             int count = rowCounts[std::clamp(st.settingsTab, 0, kTabCount - 1)];
 
             dxl_list list {};
@@ -2510,9 +2485,7 @@ namespace game {
                 static const char* const aoLabelsPt[] = { "Desl.", "Baixo", "Médio", "Alto" };
                 static const char* const detLabelsEn[] = { "Normal", "Far", "Very Far" };
                 static const char* const detLabelsPt[] = { "Normal", "Longe", "Muito Longe" };
-                static const char* const flatPresetLabels[] = { "As in 2000", "Enhanced", "Performance", "Custom" };
-                static const char* const headsetPresetLabels[] = { "As in 2000", "Enhanced", "VR", "Performance", "Custom" };
-                constexpr int kVrPreset = 2;
+                static const char* const presetLabels[] = { "As in 2000", "Enhanced", "Performance", "Custom" };
 
                 int curMsaa = std::clamp(readSysInt(vidSec.c_str(), "Multisampling", 0), 0, 3);
                 int curAniso = std::clamp(readSysInt(vidSec.c_str(), "Anisotropy", 0), 0, 4);
@@ -2525,29 +2498,9 @@ namespace game {
                 if (curMsaa == 0 && !curFxaa && curAo == 0 && curAniso == 0) presetIdx = 2;
                 else if (curMsaa == 2 && curFxaa && curAo >= 2 && curAniso >= 2) presetIdx = 1;
                 else if (curMsaa == 0 && !curFxaa && curAo == 0 && curDet == 0) presetIdx = 0;
-                if (onHeadset()) {
-                    if (game::vrgraphics::selected()) {
-                        presetIdx = kVrPreset;
-                    } else if (presetIdx >= kVrPreset) {
-                        presetIdx++;
-                    }
-                }
 
-                doSpinner(0, tr("Preset", "Predefinição"), tr("Quickly applies a visual quality profile.", "Aplica rapidamente um perfil visual."), presetIdx, onHeadset() ? headsetPresetLabels : flatPresetLabels, onHeadset() ? 5 : 4, [&](int v) {
-                    if (onHeadset()) {
-                        if (v == kVrPreset) {
-                            game::vrgraphics::select();
-                            return;
-                        }
-                        v -= v > kVrPreset ? 1 : 0;
-                        if (v < 3) {
-                            game::vrgraphics::setResolution(game::vrgraphics::StandardResolution);
-                        }
-                    }
+                doSpinner(0, tr("Preset", "Predefinição"), tr("Quickly applies a visual quality profile.", "Aplica rapidamente um perfil visual."), presetIdx, presetLabels, 4, [&](int v) {
                     if (v == 0) {
-                        if (onHeadset()) {
-                            game::vrgraphics::setEnhancements(false);
-                        }
                         writeSysInt(vidSec.c_str(), "Multisampling", 0);
                         writeSysInt(vidSec.c_str(), "Anisotropy", 0);
                         writeSysBool(vidSec.c_str(), "FXAA", false);
@@ -2573,10 +2526,10 @@ namespace game {
                         writeSysInt(vidSec.c_str(), "DetailDistance", 0);
                     }
                 });
-                doSpinner(1, tr("Multisample AA (MSAA)", "Anti-Aliasing MSAA"), onHeadset() ? tr("Smooths geometry edges. VR uses 4x at most.", "Suaviza bordas da geometria. O VR usa no máximo 4x.") : tr("Smooths geometry edges. Higher costs GPU.", "Suaviza bordas da geometria."), curMsaa, msaaLabels, 4, [&](int v) {
+                doSpinner(1, tr("Multisample AA (MSAA)", "Anti-Aliasing MSAA"), tr("Smooths geometry edges. Higher costs GPU.", "Suaviza bordas da geometria."), curMsaa, msaaLabels, 4, [&](int v) {
                     writeSysInt(vidSec.c_str(), "Multisampling", v);
                 });
-                doToggle(2, "FXAA", onHeadset() ? tr("Fast edge smoothing. Flat screen only; VR uses MSAA.", "Somente na tela plana; o VR usa MSAA.") : tr("Fast post-process edge smoothing (includes fences).", "Suavização rápida pós-processamento."), curFxaa, [&](bool v) {
+                doToggle(2, "FXAA", tr("Fast post-process edge smoothing (includes fences).", "Suavização rápida pós-processamento."), curFxaa, [&](bool v) {
                     writeSysBool(vidSec.c_str(), "FXAA", v);
                 });
                 doSpinner(3, tr("Anisotropic Filtering", "Filtragem Anisotrópica"), tr("Sharpens angled floor and wall textures.", "Nitidez em texturas em ângulo."), curAniso, anisoLabels, 5, [&](int v) {
@@ -2589,7 +2542,7 @@ namespace game {
                 doToggle(5, tr("Smooth Lighting", "Iluminação Suave"), tr("Bicubic filter on world lightmaps.", "Suaviza sombras de lightmaps."), curSmooth, [&](bool v) {
                     writeSysBool(vidSec.c_str(), "SmoothLightmaps", v);
                 });
-                doSpinner(6, tr("Ambient Occlusion", "Oclusão de Ambiente"), onHeadset() ? tr("Soft contact shadows. Flat screen only.", "Sombras de contato. Somente na tela plana.") : tr("Soft contact shadows under actors and props.", "Sombras de contato suaves."), curAo, isPtLanguage() ? aoLabelsPt : aoLabelsEn, 4, [&](int v) {
+                doSpinner(6, tr("Ambient Occlusion", "Oclusão de Ambiente"), tr("Soft contact shadows under actors and props.", "Sombras de contato suaves."), curAo, isPtLanguage() ? aoLabelsPt : aoLabelsEn, 4, [&](int v) {
                     writeSysInt(vidSec.c_str(), "AmbientOcclusion", v);
                 });
                 doSpinner(7, tr("Detail Distance", "Distância de Detalhe"), tr("Distance where detail textures remain visible.", "Alcance das texturas de detalhe."), curDet, isPtLanguage() ? detLabelsPt : detLabelsEn, 3, [&](int v) {
@@ -2604,15 +2557,6 @@ namespace game {
                 doToggle(10, tr("Decals", "Marcas / Decals"), tr("Bullet holes, scorch marks and blood.", "Marcas de bala e sangue."), readSysBool(vidSec.c_str(), "Decals", true), [&](bool v) {
                     writeSysBool(vidSec.c_str(), "Decals", v);
                 });
-                if (onHeadset()) {
-                    static const char* const resolutionLabels[] = { "80%", "90%", "100%", "110%", "120%", "130%" };
-                    doSpinner(12, tr("Headset Resolution", "Resolução do Visor"), tr("Size of each eye's picture. Higher is sharper and costs more.", "Tamanho da imagem de cada olho."), game::vrgraphics::resolution(), resolutionLabels, 6, [&](int v) {
-                        game::vrgraphics::setResolution(v);
-                    });
-                    doToggle(13, tr("VR Visual Enhancements", "Melhorias Visuais em VR"), tr("Laser beam, visible gun mods, cloak shimmer, shield hits, item glows.", "Feixe do laser, acess\u00F3rios nas armas, camuflagem, escudos e brilhos."), game::vrgraphics::enhancements(), [&](bool v) {
-                        game::vrgraphics::setEnhancements(v);
-                    });
-                }
                 doToggle(11, tr("Limit Texture Animation", "Limitar Anim. Textura"), tr("Caps water/fire animated textures at 60Hz.", "Mantém água e fogo a 60Hz."), readSysBool(vidSec.c_str(), "LimitTextureAnimation", true), [&](bool v) {
                     writeSysBool(vidSec.c_str(), "LimitTextureAnimation", v);
                 });
@@ -2649,7 +2593,7 @@ namespace game {
                 doSpinner(4, tr("Frame Rate Limit", "Limite de Quadros"), tr("Caps FPS to save battery and reduce heat.", "Limita quadros para economizar bateria e calor."), readSysInt(vidSec.c_str(), "FrameRateLimit", 0), fpsLabels, 8, [&](int v) {
                     writeSysInt(vidSec.c_str(), "FrameRateLimit", v);
                 });
-                doSpinner(5, tr("Language", "Idioma"), tr("Language for the launcher and settings. The game itself stays in English.", "Idioma do launcher e das opções. O jogo continua em inglês."), isPtLanguage() ? 1 : 0, langLabels, 2, [&](int v) {
+                doSpinner(5, tr("Language", "Idioma"), tr("Language for launcher and Deus Ex menus.", "Idioma do launcher e menus do jogo."), isPtLanguage() ? 1 : 0, langLabels, 2, [&](int v) {
                     dx::config::setLanguage(v == 1 ? "ptb" : "int");
                     dx::config::system().save();
                 });
@@ -2949,7 +2893,7 @@ namespace game {
                 const float lh = 26.0f;
                 std::string verStr = st.bridge.appVersion.empty() ? st.params.versionLabel : ("v" + st.bridge.appVersion);
                 dxl_field(ui, &in, lh, nw, tr("Installed", "Instalada"), verStr.c_str(), t->text_focus, 0);
-                dxl_field(ui, &in, lh, nw, tr("Source", "Origem"), "pytor19/DeusExXR", t->help, DXL_W_MAY_CUT);
+                dxl_field(ui, &in, lh, nw, tr("Source", "Origem"), "JMAccorsi/OpenDE-Android", t->help, DXL_W_MAY_CUT);
 
                 std::string updDesc;
                 dxl_rgba updColor = t->text;
@@ -3592,9 +3536,6 @@ namespace game {
             scanMods(st);
             loadPackagesAudioAndThemes(st);
             applyMenuTheme(st);
-        }
-        if (st.gameValid && onHeadset()) {
-            game::vrgraphics::selectOnFirstRun();
         }
         pollAndroidBridge(st);
         if (!st.gameValid) {

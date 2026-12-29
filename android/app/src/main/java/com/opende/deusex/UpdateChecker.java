@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
  * Updates only install over the existing app when signed with the same key as the installed build.
  */
 final class UpdateChecker {
-    static final String REPO = "pytor19/DeusExXR";
+    static final String REPO = "JMAccorsi/OpenDE-Android";
     static final String RELEASES_PAGE = "https://github.com/" + REPO + "/releases";
     static final String ACTION_INSTALL_STATUS = "com.opende.deusex.UPDATE_INSTALL_STATUS";
 

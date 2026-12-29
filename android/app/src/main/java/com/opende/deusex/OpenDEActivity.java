@@ -1,11 +1,8 @@
 package com.opende.deusex;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
@@ -16,14 +13,11 @@ import org.libsdl.app.SDLActivity;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 
 public class OpenDEActivity extends SDLActivity {
     public static final String EXTRA_MOD_ID = "mod_id";
     public static final String EXTRA_GAME_ROOT = "game_root";
     public static final String EXTRA_LAUNCHER_FONTS = "launcher_fonts";
-    /** Keeps the game on the flat screen when Play is pressed on a headset. */
-    public static final String EXTRA_FLAT = "flat";
 
     private static volatile AndroidBridge sBridge;
 
@@ -157,64 +151,6 @@ public class OpenDEActivity extends SDLActivity {
         Activity activity = getContext() instanceof Activity ? (Activity) getContext() : null;
         if (activity != null) {
             ModManager.setSelectedModId(activity, modId == null ? "" : modId);
-        }
-    }
-
-    /** Called by the launcher, which offers headset settings only where they apply. */
-    public static boolean isHeadset() {
-        Activity activity = getContext() instanceof Activity ? (Activity) getContext() : null;
-        return activity != null && isHeadset(activity);
-    }
-
-    static boolean isHeadset(Context context) {
-        PackageManager packages = context.getPackageManager();
-        // Quest reports its own feature rather than Android's.
-        return packages.hasSystemFeature(PackageManager.FEATURE_VR_HEADTRACKING)
-            || packages.hasSystemFeature("oculus.hardware.standalone_vr");
-    }
-
-    /** Opens the chosen game in the headset view. Returns false where there is no headset. */
-    public static boolean startVr(String gameRoot, String modId, String map) {
-        Activity activity = getContext() instanceof Activity ? (Activity) getContext() : null;
-        if (activity == null
-            || !isHeadset(activity)
-            || activity.getIntent().getBooleanExtra(EXTRA_FLAT, false)) {
-            return false;
-        }
-        File root = new File(gameRoot);
-        ScriptPatcher.Result scripts = OverlayInstaller.prepareScripts(activity, root);
-        if (scripts != ScriptPatcher.Result.READY && !ModManager.bringsScripts(root, modId)) {
-            explainScripts(activity, scripts);
-            restartToLauncher();
-            return true;
-        }
-        Intent intent = new Intent(activity, VrActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        intent.putExtra(EXTRA_GAME_ROOT, gameRoot);
-        intent.putExtra(EXTRA_MOD_ID, modId);
-        intent.putExtra(VrActivity.EXTRA_MAP, map);
-        activity.startActivity(intent);
-        return true;
-    }
-
-    /** Says why the game cannot start, and waits until it is read. Not for the UI thread. */
-    private static void explainScripts(Activity activity, ScriptPatcher.Result result) {
-        String message = result == ScriptPatcher.Result.OTHER_VERSION
-            ? "Your System/DeusEx.u is a different version, or a mod has changed it. DeusExXR needs the original file "
-                + "from Deus Ex: Game of the Year Edition, version 1.112fm. Install the game again without mods."
-            : "DeusExXR could not prepare System/DeusEx.u. Check that the game files are complete and that the headset "
-                + "has free space.";
-        CountDownLatch read = new CountDownLatch(1);
-        activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
-            .setTitle("The game cannot start")
-            .setMessage(message)
-            .setPositiveButton("OK", null)
-            .setOnDismissListener(dialog -> read.countDown())
-            .show());
-        try {
-            read.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 

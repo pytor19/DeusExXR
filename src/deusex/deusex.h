@@ -18,7 +18,8 @@ namespace dx {
         bool renderIterate(World& world, UObject* owner, const std::function<void(UObject* item)>& emit);
         void spliceMenuBackground(UObject* menu, int cut, int resume);
         void insertMenuButton(UObject* menu, int index, const std::string& label, UClass* invoke);
-        void configureControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics);
+        // The VR page takes the place of the keyboard and mouse page.
+        void configureControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics, UClass* vrPage = nullptr);
         void refreshControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics);
         void configureLanguageChoice(UClass* choiceClass, const std::function<void(std::string_view newLanguage)>& onChanged);
         void configureTouchEditorChoice(UClass* choiceClass, const std::function<void()>& onOpen);

@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-// What the launcher app does on the Quest and the PC version has to do by itself before the game starts.
+// What StartActivity does on the Quest: finds the game and prepares its scripts before it starts.
 namespace vr::windows {
     // Writes the log to a file, as a PC game has no console.
     void startLog();

@@ -14,7 +14,6 @@
     <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
@@ -33,35 +32,22 @@
 
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
 
+        <!-- The icon. Goes straight to the headset view once the game files are there. -->
         <activity
-            android:name="com.opende.deusex.BootActivity"
-            android:process=":boot"
-            android:theme="@android:style/Theme.NoDisplay"
-            android:noHistory="true"
-            android:excludeFromRecents="true"
-            android:exported="false" />
-
-        <activity
-            android:name="com.opende.deusex.OpenDEActivity"
+            android:name="com.opende.deusex.StartActivity"
             android:label="@string/app_name"
-            android:process=":game"
-            android:screenOrientation="sensorLandscape"
-            android:alwaysRetainTaskState="true"
-            android:launchMode="singleInstance"
-            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
-            android:preferMinimalPostProcessing="true"
+            android:process=":start"
+            android:theme="@style/AppTheme"
+            android:excludeFromRecents="true"
+            android:configChanges="density|layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-            </intent-filter>
         </activity>
 
-        <!-- The two-eye headset view. It runs apart from the flat game and its launcher, in the process with the
-             app's own name, because the headset compares the two. -->
+        <!-- The two-eye headset view. It runs in the process with the app's own name, because the headset compares the two. -->
         <activity
             android:name="com.opende.deusex.VrActivity"
             android:label="@string/app_name"

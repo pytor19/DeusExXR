@@ -43,27 +43,13 @@ final class OverlayInstaller {
         AssetManager assets = context.getAssets();
         boolean ok = true;
         ok &= installAsset(assets, "dxcontroller/DXController.u", new File(systemDir, "DXController.u"));
-        // Before the first setup there is no game to make it from yet, so the next call tries again.
-        ok &= prepareScripts(context, gameRoot(context)) == ScriptPatcher.Result.READY;
+        ok &= installAsset(assets, "dxcontroller/DeusEx.u", new File(systemDir, "DeusEx.u"));
+        ok &= installAssetDir(assets, "ptb", new File(systemDir, "ptb"));
         ok &= installAssetDir(assets, "dxlauncher/fonts", dxLauncherFontsDir);
 
         if (ok) {
             writeStamp(stampFile, currentStamp);
         }
-    }
-
-    static ScriptPatcher.Result prepareScripts(Context context, File gameRoot) {
-        File ext = context.getExternalFilesDir(null);
-        File systemDir = new File(ext, "System");
-        if (ext == null || (!systemDir.isDirectory() && !systemDir.mkdirs())) {
-            return ScriptPatcher.Result.FAILED;
-        }
-        return ScriptPatcher.install(context.getAssets(), gameRoot, new File(systemDir, "DeusEx.u"));
-    }
-
-    private static File gameRoot(Context context) {
-        File found = GameLocator.findPrivateGameRoot(context);
-        return found == null && GameLocator.hasStoragePermission(context) ? GameLocator.getCachedGameRoot(context) : found;
     }
 
     private static String computeBuildStamp(Context context) {
@@ -79,6 +65,7 @@ final class OverlayInstaller {
         if (!stampFile.isFile()
             || !new File(systemDir, "DXController.u").isFile()
             || !new File(systemDir, "DeusEx.u").isFile()
+            || !new File(systemDir, "ptb/DeusEx.int").isFile()
             || !new File(dxLauncherFontsDir, "BarlowSemiCondensed-Regular.ttf").isFile()
             || !new File(dxLauncherFontsDir, "ShareTechMono-Regular.ttf").isFile()) {
             return false;

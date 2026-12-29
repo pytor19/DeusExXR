@@ -168,6 +168,7 @@ namespace dx::deusex {
             UClass* optionsNavClass = nullptr;
             UClass* extraGameplayClass = nullptr;
             UClass* extraGraphicsClass = nullptr;
+            UClass* vrPageClass = nullptr;
             UFunction* superInitWindow = nullptr;
             UFunction* superButtonActivated = nullptr;
             UFunction* menuButtonActivated = nullptr;
@@ -605,7 +606,7 @@ namespace dx::deusex {
             if (!findFn || !regFn) {
                 return;
             }
-            for (UClass* extraCls : { state.extraGameplayClass, state.extraGraphicsClass }) {
+            for (UClass* extraCls : { state.extraGameplayClass, state.extraGraphicsClass, state.vrPageClass }) {
                 if (!extraCls) {
                     continue;
                 }
@@ -938,7 +939,7 @@ namespace dx::deusex {
             state.previousLabel = localizeOrFallback("MenuSettings", "ButtonNames[6]", "DeusEx", pt ? "Menu anterior" : "Previous Menu");
 
             const std::array<std::string, 10> labels {{
-                localizeOrFallback("MenuSettings", "ButtonNames[0]", "DeusEx", pt ? "Teclado/Mouse" : "Keyboard/Mouse"),
+                state.vrPageClass ? "VR" : localizeOrFallback("MenuSettings", "ButtonNames[0]", "DeusEx", pt ? "Teclado/Mouse" : "Keyboard/Mouse"),
                 localizeOrFallback("MenuSettings", "ButtonNames[1]", "DeusEx", pt ? "Controles" : "Controls"),
                 localizeOrFallback("MenuSettings", "ButtonNames[2]", "DeusEx", pt ? "Op\xe7\xf5" "es de jogo" : "Game Options"),
                 pt ? utf8ToCp1252("Jogabilidade Extra") : "Extra Gameplay",
@@ -1287,7 +1288,7 @@ namespace dx::deusex {
         });
     }
 
-    void configureControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics)
+    void configureControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics, UClass* vrPage)
     {
         if (!menu || !menu->cls) {
             return;
@@ -1326,6 +1327,7 @@ namespace dx::deusex {
         state.screenClass = objects::findClass("DeusEx.MenuUIScreenWindow");
         state.extraGameplayClass = extraGameplay;
         state.extraGraphicsClass = extraGraphics;
+        state.vrPageClass = vrPage;
         UClass* menuUiMenuClass = menu->cls->superClass();
         UClass* menuUiClass = menuUiMenuClass ? menuUiMenuClass->superClass() : nullptr;
         UClass* navClass = objects::findClass("DXController.MenuMainNavController");
@@ -1334,7 +1336,7 @@ namespace dx::deusex {
         objects::flushLoads();
 
         const std::array<UClass*, 10> invokes {{
-            customizeKeys,
+            vrPage ? vrPage : customizeKeys,
             controls,
             gameOptions,
             extraGameplay,

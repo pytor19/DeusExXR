@@ -15,11 +15,17 @@ namespace game::vrgraphics {
     constexpr int VrResolution = StandardResolution;
 #endif
 
+    // Settings that the VR page changes.
+    constexpr const char* EnhancementsKey = "VRVisualEnhancements";
+    constexpr const char* TrackerKey = "VRCompletionTracker";
+
     int resolution();
     void setResolution(int choice);
     // Looks for VR that the original game does not have, such as the laser's beam.
     bool enhancements();
     void setEnhancements(bool on);
+    bool tracker();
+    void setTracker(bool on);
     bool selected();
     void select();
     // Selects the VR settings the first time the game runs on a headset, unless the

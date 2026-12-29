@@ -147,19 +147,6 @@ final class ModManager {
         return false;
     }
 
-    /** True for a mod with its own DeusEx.u, which is used instead of the game's. */
-    static boolean bringsScripts(File gameRoot, String modId) {
-        if (modId == null || modId.isEmpty()) {
-            return false;
-        }
-        for (ModInfo mod : listMods(gameRoot)) {
-            if (mod.id.equals(modId)) {
-                return hasModCustomScripts(mod.directory);
-            }
-        }
-        return false;
-    }
-
     static String getSelectedModId(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String val = prefs.getString(KEY_SELECTED_MOD, "");

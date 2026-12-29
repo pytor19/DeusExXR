@@ -14,8 +14,6 @@ namespace game::vrgraphics {
             bool isSwitch;
         };
 
-        constexpr const char* EnhancementsKey = "VRVisualEnhancements";
-
         // Multisampling 2x, anisotropic filtering 4x. Ambient occlusion and FXAA are flat-screen
         // effects that the headset view doesn't draw.
         constexpr Setting Settings[] = {
@@ -67,6 +65,16 @@ namespace game::vrgraphics {
     void setEnhancements(bool on)
     {
         dx::config::system().set(videoSection(), EnhancementsKey, on ? "True" : "False");
+    }
+
+    bool tracker()
+    {
+        return read(TrackerKey, 0) != 0;
+    }
+
+    void setTracker(bool on)
+    {
+        dx::config::system().set(videoSection(), TrackerKey, on ? "True" : "False");
     }
 
     bool selected()

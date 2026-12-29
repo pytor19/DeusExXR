@@ -234,16 +234,91 @@ namespace game::vrtracker {
         addNumber(out, std::to_string(static_cast<int>(std::lround(ray.distance))) + " m", label, eye, head, 0.05f * metre, pixel);
     }
 
-    void drawPage(dx::Canvas2D& canvas, const Page& page, const Colours& colours)
+    namespace {
+        constexpr float PageLeft = 20;
+        constexpr float PageRight = PageWidth - 20;
+        constexpr float ChoicesLeft = 58;
+        constexpr float ChoicesTop = 56;
+        constexpr float ChoiceHeight = 19;
+        constexpr std::array<const char*, 4> ChoiceNames { "Off", "Nearest", "Nearest 3", "Tracked" };
+        constexpr std::array<float, 4> ChoiceWidths { 38, 62, 72, 62 };
+        constexpr float GroupsTop = 88;
+        constexpr float GroupStep = 24;
+        constexpr float BoxWidth = 20;
+        constexpr float EntryStep = 21;
+
+        float listTop(const Page& page)
+        {
+            return GroupsTop + GroupStep * static_cast<float>(page.groups.size()) + 16;
+        }
+
+        float entryTop(const Page& page, size_t index)
+        {
+            return listTop(page) + 20 + EntryStep * static_cast<float>(index);
+        }
+    }
+
+    Spot spotAt(const Page& page, float x, float y)
+    {
+        float left = ChoicesLeft;
+        for (size_t i = 0; i < ChoiceNames.size(); i++) {
+            if (x >= left && x < left + ChoiceWidths[i] && y >= ChoicesTop && y < ChoicesTop + ChoiceHeight) {
+                return { Spot::Choice, static_cast<int>(i) };
+            }
+            left += ChoiceWidths[i] + 3;
+        }
+        if (x < PageLeft - 4 || x >= PageRight + 4) {
+            return {};
+        }
+        for (size_t i = 0; i < page.groups.size(); i++) {
+            const float top = GroupsTop + GroupStep * static_cast<float>(i) - 3;
+            if (y >= top && y < top + GroupStep) {
+                return { x < PageLeft + BoxWidth ? Spot::Box : Spot::Group, static_cast<int>(i) };
+            }
+        }
+        for (size_t i = 0; i < page.entries.size(); i++) {
+            const float top = entryTop(page, i) - 3;
+            if (y >= top && y < top + EntryStep) {
+                return { Spot::Entry, static_cast<int>(i) };
+            }
+        }
+        return {};
+    }
+
+    void drawNotice(dx::Canvas2D& canvas, const std::string& words, float strength)
+    {
+        Doubled target(canvas);
+        dx::UFont* face = font("FontMenuHeaders");
+        const float wide = dx::textWidth(face, words, 0) + 24;
+        const float x = std::floor((target.width() - wide) / 2);
+        constexpr float y = 24;
+        target.drawRect(x, y, wide, 24, { 0, 0, 0, 0.75f * strength }, dx::BlendStyle::Normal);
+        // The game's fonts cannot fade, so they show while the box is nearly there.
+        if (strength > 0.6f) {
+            dx::drawText(target, face, words, x + 12, y + 6, { 1, 1, 1, 1 }, dx::BlendStyle::Masked, 0);
+        }
+    }
+
+    void drawPage(dx::Canvas2D& canvas, const Page& page, const Colours& colours, const Pointer& pointer)
     {
         Doubled target(canvas);
         dx::UFont* bold = font("FontMenuHeaders");
         dx::UFont* small = font("FontMenuSmall");
+        const Spot under = pointer.shown ? spotAt(page, pointer.x, pointer.y) : Spot {};
         auto text = [&](dx::UFont* face, const std::string& words, float x, float y, const dx::LinearColor& colour) {
             dx::drawText(target, face, words, x, y, colour, dx::BlendStyle::Masked, 0);
         };
         auto textRight = [&](dx::UFont* face, const std::string& words, float x, float y, const dx::LinearColor& colour) {
             text(face, words, x - dx::textWidth(face, words, 0), y, colour);
+        };
+        auto textCut = [&](dx::UFont* face, std::string words, float x, float y, float room, const dx::LinearColor& colour) {
+            if (dx::textWidth(face, words, 0) > room) {
+                while (!words.empty() && dx::textWidth(face, words + "...", 0) > room) {
+                    words.pop_back();
+                }
+                words += "...";
+            }
+            text(face, words, x, y, colour);
         };
         auto outline = [&](float x, float y, float w, float h, const dx::LinearColor& colour) {
             target.drawRect(x, y, w, 1, colour, dx::BlendStyle::Normal);
@@ -258,65 +333,67 @@ namespace game::vrtracker {
             colours.seeThrough ? dx::BlendStyle::Translucent : dx::BlendStyle::Masked);
         drawFrame(target, "GoalsBorder_", { 13, 8, 608, 200, 10, 10, 10, 10 }, 1, 0, width - 2, height, colours.border, dx::BlendStyle::Masked);
 
-        constexpr float left = 20;
-        constexpr float right = width - 20;
         text(bold, "Tracker", 13, 6, colours.title);
-        text(bold, page.place, left, 32, colours.header);
-        textRight(small, page.summary, right, 34, colours.text);
+        const float summary = dx::textWidth(small, page.summary, 0);
+        textCut(bold, page.place, PageLeft, 32, PageRight - PageLeft - summary - 8, colours.header);
+        textRight(small, page.summary, PageRight, 34, colours.text);
 
-        float y = 56;
-        text(small, "Rays", left, y + 4, colours.text);
-        constexpr std::array<const char*, 4> choices { "Off", "Nearest", "Nearest 3", "Tracked" };
-        constexpr std::array<float, 4> widths { 38, 62, 72, 62 };
-        float x = 58;
-        for (size_t i = 0; i < choices.size(); i++) {
+        text(small, "Rays", PageLeft, ChoicesTop + 4, colours.text);
+        float x = ChoicesLeft;
+        for (size_t i = 0; i < ChoiceNames.size(); i++) {
             const bool chosen = static_cast<int>(i) == page.choice;
+            const bool lit = chosen || under == Spot { Spot::Choice, static_cast<int>(i) };
             if (chosen) {
-                target.drawRect(x, y, widths[i], 19, colours.face, dx::BlendStyle::Normal);
+                target.drawRect(x, ChoicesTop, ChoiceWidths[i], ChoiceHeight, colours.face, dx::BlendStyle::Normal);
             }
-            outline(x, y, widths[i], 19, chosen ? colours.focus : colours.border);
-            text(small, choices[i], x + (widths[i] - dx::textWidth(small, choices[i], 0)) / 2, y + 4, chosen ? colours.focus : colours.text);
-            x += widths[i] + 3;
+            outline(x, ChoicesTop, ChoiceWidths[i], ChoiceHeight, lit ? colours.focus : colours.border);
+            text(small, ChoiceNames[i], x + (ChoiceWidths[i] - dx::textWidth(small, ChoiceNames[i], 0)) / 2, ChoicesTop + 4, lit ? colours.focus : colours.text);
+            x += ChoiceWidths[i] + 3;
         }
 
-        y = 88;
-        for (const Group& group : page.groups) {
+        for (size_t i = 0; i < page.groups.size(); i++) {
+            const Group& group = page.groups[i];
+            const float y = GroupsTop + GroupStep * static_cast<float>(i);
+            const bool boxLit = under == Spot { Spot::Box, static_cast<int>(i) };
+            const bool lit = static_cast<int>(i) == page.shown || under == Spot { Spot::Group, static_cast<int>(i) };
+            if (static_cast<int>(i) == page.shown) {
+                target.drawRect(PageLeft + BoxWidth - 2, y - 2, PageRight - PageLeft - BoxWidth + 6, 20, colours.face, dx::BlendStyle::Normal);
+            }
             if (dx::UTexture* box = art(group.rays ? "PersonaCheckBox_On" : "PersonaCheckBox_Off")) {
-                target.drawTile(box, left, y + 1, 16, 16, 0, 0, 16, 16, colours.text, dx::BlendStyle::Masked, false);
+                target.drawTile(box, PageLeft, y + 1, 16, 16, 0, 0, 16, 16, boxLit ? colours.focus : colours.text, dx::BlendStyle::Masked, false);
             }
-            text(bold, group.name, left + 20, y + 2, colours.text);
-            textRight(bold, std::to_string(group.found) + " / " + std::to_string(group.total), right, y + 2, group.found == group.total ? colours.text : colours.focus);
-            y += 24;
+            text(bold, group.name, PageLeft + BoxWidth + 2, y + 2, lit ? colours.focus : colours.text);
+            textRight(bold, std::to_string(group.found) + " / " + std::to_string(group.total), PageRight, y + 2, lit || group.found < group.total ? colours.focus : colours.text);
         }
 
-        y += 6;
-        target.drawRect(left, y, right - left, 1, colours.border, dx::BlendStyle::Normal);
-        y += 10;
-        text(bold, page.listed, left, y, colours.header);
-        y += 20;
-        for (const Entry& entry : page.entries) {
-            const dx::LinearColor& colour = entry.tracked ? colours.focus : colours.text;
+        if (!page.groups.empty()) {
+            const float top = listTop(page);
+            target.drawRect(PageLeft, top - 10, PageRight - PageLeft, 1, colours.border, dx::BlendStyle::Normal);
+            text(bold, page.listed, PageLeft, top, colours.header);
+            textRight(small, page.elsewhere, PageRight, top + 2, colours.text);
+        }
+        for (size_t i = 0; i < page.entries.size(); i++) {
+            const Entry& entry = page.entries[i];
+            const float y = entryTop(page, i);
+            const bool lit = entry.tracked || (under == Spot { Spot::Entry, static_cast<int>(i) } && !entry.distance.empty());
+            const dx::LinearColor& colour = lit ? colours.focus : colours.text;
             if (entry.tracked) {
-                target.drawRect(left - 4, y - 3, right - left + 8, 20, colours.face, dx::BlendStyle::Normal);
-                outline(left - 4, y - 3, right - left + 8, 20, colours.focus);
+                target.drawRect(PageLeft - 4, y - 3, PageRight - PageLeft + 8, 20, colours.face, dx::BlendStyle::Normal);
+                outline(PageLeft - 4, y - 3, PageRight - PageLeft + 8, 20, colours.focus);
             }
-            text(small, entry.name, left + 2, y, colour);
-            textRight(small, entry.worth, right - 52, y, colour);
-            textRight(small, entry.distance, right - 2, y, colour);
-            y += 21;
+            const float worth = entry.worth.empty() ? 0 : dx::textWidth(small, entry.worth, 0) + 8;
+            textCut(small, entry.name, PageLeft + 2, y, PageRight - PageLeft - 56 - worth, colour);
+            textRight(small, entry.worth, PageRight - 52, y, colour);
+            textRight(small, entry.distance, PageRight - 2, y, colour);
         }
-    }
+        text(small, page.more, PageLeft + 2, entryTop(page, page.entries.size()), colours.text);
 
-    Page samplePage()
-    {
-        Page page;
-        page.place = "Liberty Island";
-        page.summary = "915 of 1390 points";
-        page.choice = 2;
-        page.groups = { { "Experience", 3, 7, true }, { "Upgrades", 1, 3, true }, { "Data cubes", 4, 6, false }, { "Nanokeys", 1, 1, false } };
-        page.listed = "Experience";
-        page.entries = { { "Exploration", "50 points", "24 m", false }, { "Exploration", "25 points", "61 m", true }, { "Exploration", "250 points", "118 m", false },
-            { "Progress", "115 points", "142 m", false } };
-        return page;
+        if (pointer.shown) {
+            if (dx::UTexture* cursor = art("DeusExCursor1")) {
+                const float w = static_cast<float>(cursor->width());
+                const float h = static_cast<float>(cursor->height());
+                target.drawTile(cursor, pointer.x, pointer.y, w, h, 0, 0, w, h, { 1, 1, 1, 1 }, dx::BlendStyle::Masked, false);
+            }
+        }
     }
 }

@@ -183,6 +183,33 @@ namespace vr::platform {
     void showMirror()
     {
     }
+
+    std::string download(const char* address)
+    {
+        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        std::string text;
+        if (!env || !activity) {
+            return text;
+        }
+        jclass cls = env->GetObjectClass(activity);
+        if (jmethodID method = env->GetStaticMethodID(cls, "download", "(Ljava/lang/String;)Ljava/lang/String;")) {
+            jstring from = env->NewStringUTF(address);
+            if (jstring result = static_cast<jstring>(env->CallStaticObjectMethod(cls, method, from))) {
+                const char* raw = env->GetStringUTFChars(result, nullptr);
+                text = raw ? raw : "";
+                env->ReleaseStringUTFChars(result, raw);
+                env->DeleteLocalRef(result);
+            }
+            env->DeleteLocalRef(from);
+        }
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return text;
+    }
 }
 
 #endif

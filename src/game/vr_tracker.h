@@ -60,15 +60,34 @@ namespace game::vrtracker {
         // Off, Nearest, Nearest 3, Tracked.
         int choice = 0;
         std::vector<Group> groups;
+        // The group whose entries are listed.
+        int shown = 0;
         std::string listed;
+        std::string elsewhere;
         std::vector<Entry> entries;
+        std::string more;
     };
 
     // In the units of the game's own screens, which are shown at twice their size.
     constexpr int PageWidth = 320;
     constexpr int PageHeight = 400;
-    void drawPage(dx::Canvas2D& canvas, const Page& page, const Colours& colours);
+    constexpr size_t PageEntries = 7;
 
-    // Made-up numbers, to judge the look.
-    Page samplePage();
+    // Something on the page that can be pressed.
+    struct Spot {
+        enum Kind { Nothing, Choice, Box, Group, Entry };
+        Kind kind = Nothing;
+        int index = 0;
+        bool operator==(const Spot&) const = default;
+    };
+    Spot spotAt(const Page& page, float x, float y);
+
+    struct Pointer {
+        bool shown = false;
+        float x = 0;
+        float y = 0;
+    };
+    // A line of text in a box that belongs to no screen.
+    void drawNotice(dx::Canvas2D& canvas, const std::string& words, float strength);
+    void drawPage(dx::Canvas2D& canvas, const Page& page, const Colours& colours, const Pointer& pointer);
 }

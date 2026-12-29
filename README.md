@@ -35,7 +35,7 @@ This is an early alpha. On the Quest, the first level has been played through in
 
 Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game [pauses while you use another window](#using-a-browser-or-another-window-while-you-play). All of this is always on in VR.
 
-**VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in the launcher's graphics settings turns it all off:
+**VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in **Settings → VR** turns it all off:
 
 - a faint laser beam from the gun to its dot
 - silencers, lasers and scopes that you can see on modded guns
@@ -45,6 +45,13 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 - sparks at the tip of a lockpick or multitool at work
 - a stream of bubbles from the rebreather
 - speed streaks with the speed augmentation
+
+**Completion Tracker** helps you find everything. It is off at first, and has its own switch in **Settings → VR**:
+
+- a page beside the Goals screen counts what you have found in the current mission: experience awards, upgrades, data cubes and nanokeys
+- it lists what is left in this level, with the distance
+- faint rays can point the way, to the nearest one, the nearest three, or those that you pick
+- the label of a body says whether it has credits or items on it
 
 ### Controls
 
@@ -114,8 +121,8 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 ### Known limits
 
 - The Quest version was tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
-- The PC version is new. So far it has been tested with a virtual headset only, not with a real one.
-- Mod support is pending. OpenDE does not support mods yet, so play the original game without them for now.
+- The PC version was tested with a Quest 3 over Steam Link only.
+- Mod support will be added when OpenDE fully supports mods. For now, play the original game without them.
 - Weapons are held in the right hand. There is no left-handed mode yet.
 - The game's hands are the original models. They do not follow your fingers.
 
@@ -144,30 +151,26 @@ adb install -r DeusExXR-<version>-arm64-v8a.apk
 
 In the headset's app library, choose **Unknown Sources**, then **DeusExXR**. When it asks for access to files, allow it, because the game is kept in a normal folder. The app makes that folder, called `OpenDE`, in the headset's main storage.
 
-### 3. Add your game
+### 3. Copy your game
 
-Open **Install & Updates...** in the launcher and pick one:
-
-- **Download from Steam**: sign in with the QR code or your account. The app downloads your copy straight to the headset.
-- **Select GOG Installer**: copy your `setup_deus_ex_goty*.exe` to the headset first, then select it.
-- **Copy from a computer**: copy the `System`, `Maps`, `Textures`, `Sounds` and `Music` folders from your *Deus Ex* folder into the `OpenDE` folder on the headset, over USB.
+Copy the `System`, `Maps`, `Textures`, `Sounds` and `Music` folders from your *Deus Ex* folder into the `OpenDE` folder on the headset, over USB. On Windows, the Steam version is usually in `C:\Program Files (x86)\Steam\steamapps\common\Deus Ex`. If you have the GOG version, install it on the computer first.
 
 ### 4. Play
 
-Press **Play**. The launcher is a flat window, and the game itself starts in VR.
+Choose **Start**, or open **DeusExXR** again. From now on it goes straight into the game.
 
 ### Updating
 
-Install a newer version over the old one, or use **Check for Updates** in the launcher. Your saves and settings stay.
+A short message in the game tells you when there is a newer version on the [Releases](https://github.com/pytor19/DeusExXR/releases) page. Install it over the old one, as in step 1. Your saves and settings stay.
 
 Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. They stay there when you remove the app, and a new installation finds them again. Copy that folder to take your saves to another headset. Settings are deleted with the app.
 
 ### If something is wrong
 
-- **The game does not start after Play:** check that `OpenDE` contains the `System` and `Maps` folders themselves, not another folder around them.
-- **"The game cannot start":** DeusExXR changes a copy of your `System/DeusEx.u`, and that only works with the original file of version 1.112fm. Install the game again without mods.
+- **It keeps asking you to copy the game:** check that `OpenDE` contains all five folders themselves, not another folder around them.
+- **"The game cannot start":** DeusExXR changes a copy of your `System/DeusEx.u`, and that only works with the original file of version 1.112fm. Copy the original game again, without mods.
 - **The game disappears behind "Finding position in room":** the headset cannot see enough. Turn on a light.
-- **You prefer the original look:** turn off **VR Visual Enhancements** in the launcher's graphics settings.
+- **You prefer the original look:** turn off **VR Visual Enhancements** in **Settings → VR**.
 
 ---
 
@@ -187,13 +190,13 @@ Download the latest `DeusExXR-*-PCVR-Setup.exe` from the [Releases](https://gith
 
 Windows may warn that it does not know the program, because it is not signed. **More info**, then **Run anyway** starts it.
 
-To update, run the newer installer. Your saves and settings stay, also when you uninstall DeusExXR.
+A short message in the game tells you when there is a newer version. To update, run the newer installer. Your saves and settings stay, also when you uninstall DeusExXR.
 
 If you prefer no installer, unpack `DeusExXR-*-PCVR.zip` to a folder of its own instead.
 
 ### Play
 
-Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts straight in VR, without a launcher, and a window on the monitor shows what you see. It finds the Steam and GOG versions by itself, and asks for the folder if it finds neither.
+Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts straight in VR, and a window on the monitor shows what you see. It finds the Steam and GOG versions by itself, and asks for the folder if it finds neither.
 
 **In the SteamVR library:** the installer adds DeusExXR for you. With the zip, run `Add to SteamVR.bat` once. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
 
@@ -220,7 +223,7 @@ Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts s
 | Android NDK | `26.3.11579264` |
 | CMake, from the Android SDK | `3.30.5` |
 
-Gradle downloads OpenXR and the Java libraries. The C and C++ libraries are in `vendor/`.
+Gradle downloads OpenXR. The C and C++ libraries are in `vendor/`.
 
 ### Get the source
 
@@ -272,8 +275,10 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 | `src/vr/android/`, `src/vr/windows/` | What only the Quest or only the PC version needs |
 | `src/game/main.cc` | The VR view, hands, input, wheels and panels |
 | `src/game/vr_effects.*`, `src/game/vr_gun.*` | VR Visual Enhancements and gun parts |
+| `src/game/vr_completion.*`, `src/game/vr_tracker*` | The Completion Tracker |
+| `src/game/vr_update.*` | The message about a newer version |
 | `src/game/vr_graphics.*` | VR graphics settings |
-| `android/` | The Android app and its installers |
+| `android/` | The Android app. OpenDE-Android's launcher is still in the source, but is not built |
 | `DeusExXR-PCVR-Installer/` | The PC installer and the SteamVR icon |
 
 ---
@@ -281,13 +286,11 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 ## Credits and licences
 
 - **[OpenDE](https://github.com/jarmitage99/OpenDE)** by jarmitage99 is the engine (MIT).
-- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port, with the launcher and game installers.
+- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port.
 - **[Deus Ex VR](https://github.com/gholtorf/deus-ex-vr)**, the PC mod, inspired the VR design and gave some of the VR maths (MIT, see `src/vr/LICENSE-deus-ex-vr.txt`).
 - **[DXController](https://github.com/dsgls/DXController)** by dsgls gives the wheels and controller menus (GPLv3 or later; source in `dxcontroller-src/`).
-- **[deusex-launcher](https://github.com/JuggyMcNutty/deusex-launcher)** by JuggyMcNutty is what the launcher was adapted from.
-- **[JavaSteam](https://github.com/Longi94/JavaSteam)** by Longi94 downloads the game from Steam.
 - [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls and the way this repository is laid out. None of their code is used.
-- Other libraries: SDL3, SDL3_ttf, FreeType, OpenXR, libxmp, miniaudio, glad, stb, ZXing, BouncyCastle, Apache Commons Compress and XZ.
+- Other libraries: SDL3, OpenXR, miniaudio, glad and stb.
 
 The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.
 

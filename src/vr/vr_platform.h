@@ -26,6 +26,7 @@
 #include <openxr/openxr_platform.h>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #ifndef XR_API_VERSION_1_0
@@ -103,4 +104,6 @@ namespace vr::platform {
     // Shows the left eye in the window on the computer's screen.
     void mirror(GLuint framebuffer, int width, int height);
     void showMirror();
+    // The text at this address, or an empty one if it cannot be read. Waits for it, so not for the game's own thread.
+    std::string download(const char* address);
 }

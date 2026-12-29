@@ -1,6 +1,6 @@
 # DeusExXR 0.2.0 alpha
 
-*Deus Ex* (2000) in VR now also runs on a PC, in SteamVR and other OpenXR headsets. The Quest version gets controller vibration and a steadier view.
+*Deus Ex* (2000) in VR now also runs on a PC, in SteamVR and other OpenXR headsets. Both versions get a VR settings page and an optional tracker for completionists.
 
 You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 
@@ -22,15 +22,21 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 
 ## New in both versions
 
+- **Settings → VR:** all VR options are now on one page in the game's own menu.
+- **Completion Tracker:** a page beside the Goals screen counts the experience awards, upgrades, data cubes and nanokeys of the current mission. Faint rays can point the way to them, and the label of a body says whether it has anything on it. It is off at first.
+- **New versions:** a short message in the game tells you when there is one.
 - **Vibration:** weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both.
 - **Comfort:** the view no longer bobs as you walk, or shakes when something heavy steps nearby.
 - With empty hands, the right trigger uses and opens things, just like A.
 - The game pauses while an item or augmentation wheel is open.
 - The text and skip prompt of cutscenes sit lower, where they are easier to read.
 
-## Updating on the Quest
+## New on the Quest
 
-Install it over the old version, or use **Check for Updates** in the launcher. Your saves and settings stay.
+- The app goes straight into the game. The launcher is gone, and with it the downloads from Steam and GOG. New players [copy the game files](https://github.com/pytor19/DeusExXR/blob/vr/README.md#3-copy-your-game) to the headset themselves.
+- The download is a third smaller.
+
+**Updating:** install it over the old version. Your game files, saves and settings stay.
 
 ## Good to know
 
@@ -42,4 +48,4 @@ Install it over the old version, or use **Check for Updates** in the launcher. Y
 
 ## Thanks
 
-OpenDE by jarmitage99, OpenDE-Android by JMAccorsi, Deus Ex VR for PC, DXController by dsgls, deusex-launcher by JuggyMcNutty and JavaSteam by Longi94. Made with the help of AI tools.
+OpenDE by jarmitage99, OpenDE-Android by JMAccorsi, Deus Ex VR for PC, and DXController by dsgls. Made with the help of AI tools.

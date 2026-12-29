@@ -81,7 +81,6 @@ final class AndroidBridge {
         this.activity = activity;
         this.appVersion = UpdateChecker.currentVersionName(activity);
         refreshEnvironmentLocked();
-        prepareHeadsetFolder();
         if (!gameValid && hasStoragePerm && !autoScannedOnStart) {
             autoScannedOnStart = true;
             startAutoScan();
@@ -121,20 +120,6 @@ final class AndroidBridge {
         } else {
             gameValid = false;
             gameRoot = "";
-        }
-    }
-
-    /** On a headset, creates the shared game folder and starts using it once the game is copied there. */
-    private synchronized void prepareHeadsetFolder() {
-        if (!hasStoragePerm || !OpenDEActivity.isHeadset(activity)) {
-            return;
-        }
-        GameLocator.createSharedGameDir(activity);
-        File dir = GameLocator.sharedGameDir();
-        if (!gameValid && !busy && GameLocator.isCompleteGameRoot(dir)) {
-            GameLocator.saveGameRoot(activity, dir);
-            gameValid = true;
-            gameRoot = dir.getAbsolutePath();
         }
     }
 
@@ -204,7 +189,6 @@ final class AndroidBridge {
         synchronized (this) {
             prevPerm = hasStoragePerm;
             refreshEnvironmentLocked();
-            prepareHeadsetFolder();
             nowPerm = hasStoragePerm;
             nowValid = gameValid;
             pending = pendingApk;
@@ -216,9 +200,6 @@ final class AndroidBridge {
                 bump();
             }
             startApkInstall(pending);
-        }
-        if (!nowPerm && OpenDEActivity.isHeadset(activity) && GameLocator.shouldAskForStorage(activity)) {
-            requestStoragePermission();
         }
         if (!prevPerm && nowPerm && !nowValid) {
             startAutoScan();

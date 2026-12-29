@@ -47,7 +47,7 @@ final class ScriptPatcher {
                 return Result.READY;
             }
 
-            File source = GameLocator.findFile(GameLocator.findSubdir(gameRoot, "System"), "DeusEx.u");
+            File source = GameFolder.findFile(GameLocator.findSubdir(gameRoot, "System"), "DeusEx.u");
             if (source == null) {
                 return Result.NO_GAME;
             }

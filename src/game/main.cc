@@ -22,10 +22,12 @@
 #include "game/perf_overlay.h"
 #include "game/rumble.h"
 #include "game/touch_overlay.h"
+#include "game/vr_completion.h"
 #include "game/vr_effects.h"
-#include "game/vr_tracker.h"
 #include "game/vr_graphics.h"
 #include "game/vr_gun.h"
+#include "game/vr_tracker.h"
+#include "game/vr_update.h"
 #ifdef OPENDEX_HAS_DXLAUNCHER
 #include "launcher/opende_launcher.h"
 #endif
@@ -298,35 +300,6 @@ namespace {
         }
         env->DeleteLocalRef(activity);
     }
-#ifdef OPENDEX_HAS_VR
-    bool startVrActivity(const std::string& gameRoot, const std::string& mod, const std::string& map)
-    {
-        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
-        if (!env || !activity) {
-            return false;
-        }
-        bool started = false;
-        jclass cls = env->GetObjectClass(activity);
-        jmethodID mid = env->GetStaticMethodID(cls, "startVr", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
-        if (mid) {
-            jstring rootText = env->NewStringUTF(gameRoot.c_str());
-            jstring modText = env->NewStringUTF(mod.c_str());
-            jstring mapText = env->NewStringUTF(map.c_str());
-            started = env->CallStaticBooleanMethod(cls, mid, rootText, modText, mapText) == JNI_TRUE;
-            env->DeleteLocalRef(rootText);
-            env->DeleteLocalRef(modText);
-            env->DeleteLocalRef(mapText);
-        }
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-            started = false;
-        }
-        env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(activity);
-        return started;
-    }
-#endif
 #endif
 
     void saveBmp(const std::string& path, const std::vector<uint8_t>& rgba, int width, int height)
@@ -466,6 +439,7 @@ namespace {
 
         dx::UClass* extraGameplayScreen = nullptr;
         dx::UClass* extraGraphicsScreen = nullptr;
+        dx::UClass* vrOptionsScreen = nullptr;
         dx::UClass* languageChoiceClass = nullptr;
         bool hasDxControllerMenu = false;
 
@@ -485,9 +459,12 @@ namespace {
             if (extraGraphicsScreen && extraGraphicsScreen->defaultObject) {
                 setStringProp(extraGraphicsScreen->defaultObject, "Title", pt ? "Opções Extras de Vídeo" : "Extra Graphics Options");
             }
+            if (vrOptionsScreen) {
+                setStringProp(vrOptionsScreen->defaultObject, "Title", pt ? "Opções de VR" : "VR Options");
+            }
             if (dx::UClass* uiWindow = dx::objects::findClass("DeusEx.MenuUIWindow")) {
                 if (dx::UObject* uiDef = uiWindow->defaultObject) {
-                    for (dx::UClass* extraScreen : { extraGameplayScreen, extraGraphicsScreen }) {
+                    for (dx::UClass* extraScreen : { extraGameplayScreen, extraGraphicsScreen, vrOptionsScreen }) {
                         if (!extraScreen || !extraScreen->defaultObject) {
                             continue;
                         }
@@ -608,6 +585,14 @@ namespace {
                   "Waits for the display refresh. Adaptive skips the wait when a frame is late.",
                   "Aguarda a atualização da tela. Adaptativo evita a espera quando um quadro atrasa.",
                   { "Off", "On", "Adaptive" }, { "Desl.", "Lig.", "Adaptativo" } },
+                { "DeusEx.MenuChoice_VREnhancements", "VR Visual |&Enhancements", "|&Melhorias Visuais em VR",
+                  "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.",
+                  "Adiciona o que o jogo original não mostrava, como o feixe do laser, acessórios nas armas e a camuflagem.",
+                  { "Off", "On" }, { "Desl.", "Lig." } },
+                { "DeusEx.MenuChoice_VRTracker", "Completion |&Tracker", "|&Rastreador",
+                  "Lists what is left to find in this mission beside the Goals screen, can point the way to it, and shows whether a body has anything on it.",
+                  "Lista o que falta encontrar nesta missão ao lado da tela de Objetivos, pode apontar o caminho e mostra se um corpo tem algo.",
+                  { "Off", "On" }, { "Desl.", "Lig." } },
                 { "DeusEx.MenuChoice_VRResolution", "Headset |&Resolution", "|&Resolução do Visor",
                   "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.",
                   "Tamanho da imagem de cada olho em relação ao recomendado pelo visor. Valores maiores são mais nítidos e reduzem o desempenho.",
@@ -728,14 +713,11 @@ namespace {
             addEnumChoice(screen, 5, "MenuChoice_DetailDistance", "|&Detail Distance", "How far away detail textures stay visible. Normal matches the original game.", "DetailDistance", { "Normal", "Far", "Very Far" }, options.vr ? 1 : 0);
             int next = 6;
             if (!browser) {
-                if (options.vr) {
-                    // The headset sets the pace itself, so its resolution takes the place of vertical sync.
-                    addEnumChoice(screen, 6, "MenuChoice_VRResolution", "Headset |&Resolution", "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.", "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, game::vrgraphics::VrResolution);
-                } else {
-                    addEnumChoice(screen, 6, "MenuChoice_VSync", "|&Vertical Sync", "Waits for the display refresh. Adaptive skips the wait when a frame is late.", "VSync", { "Off", "On", "Adaptive" }, 1);
+                // The headset sets the pace itself.
+                if (!options.vr) {
+                    addEnumChoice(screen, next++, "MenuChoice_VSync", "|&Vertical Sync", "Waits for the display refresh. Adaptive skips the wait when a frame is late.", "VSync", { "Off", "On", "Adaptive" }, 1);
                 }
-                addEnumChoice(screen, 7, "MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "Caps the frame rate to save power and reduce heat.", "FrameRateLimit", { "Off", "30", "60", "75", "120", "144", "165", "240" }, 0);
-                next = 8;
+                addEnumChoice(screen, next++, "MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "Caps the frame rate to save power and reduce heat.", "FrameRateLimit", { "Off", "30", "60", "75", "120", "144", "165", "240" }, 0);
             }
             addSwitchChoice(screen, next, "MenuChoice_LimitTextureAnimation", "Limit Texture A|&nimation", "Keeps water and fire textures at 60 updates per second. Off matches the original game.", "LimitTextureAnimation", true);
             addEnumChoice(screen, next + 1, "MenuChoice_AmbientOcclusion", "Ambient |&Occlusion", "Adds soft contact shadows under characters and objects. Higher levels are smoother and cost more performance. Off matches the original game.", "AmbientOcclusion", { "Off", "Low", "Medium", "High" }, 0);
@@ -745,7 +727,7 @@ namespace {
             int gap = *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("choiceVerticalGap")));
             int sliderRow = *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("choiceStartY"))) + 8 * gap;
             int32_t& clientHeight = *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("ClientHeight")));
-            int extraRows = browser ? 1 : 3;
+            int extraRows = next - 5;
             dx::deusex::spliceMenuBackground(graphicsDefaults, clientHeight, *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("textureRows"))) * 256);
             dx::deusex::spliceMenuBackground(graphicsDefaults, sliderRow, sliderRow + gap);
             dx::deusex::spliceMenuBackground(graphicsDefaults, sliderRow, sliderRow - gap);
@@ -883,10 +865,14 @@ namespace {
                 }
             }
 
+            vrOptionsScreen = options.vr ? addVrOptions() : nullptr;
+            if (options.vr) {
+                game::vrcompletion::watchAwards();
+            }
             syncExtraMenusLocalization();
             if (hasDxControllerMenu) {
                 dx::UObject* settings = dx::objects::findClass("DeusEx.MenuSettings")->defaultObject;
-                dx::deusex::configureControllerSettingsMenu(settings, gameplay, screen);
+                dx::deusex::configureControllerSettingsMenu(settings, gameplay, screen, vrOptionsScreen);
             } else {
                 const bool pt = dx::iequals(dx::config::language(), "ptb");
                 dx::UClass* settingsClass = dx::objects::findClass("DeusEx.MenuSettings");
@@ -900,8 +886,29 @@ namespace {
                 for (dx::UClass* menu : menus) {
                     dx::deusex::insertMenuButton(menu->defaultObject, 3, dx::deusex::utf8ToCp1252(pt ? "Jogabilidade Extra" : "Extra Gameplay"), gameplay);
                     dx::deusex::insertMenuButton(menu->defaultObject, 5, dx::deusex::utf8ToCp1252(pt ? "Gráficos Extras" : "Extra Graphics"), screen);
+                    if (vrOptionsScreen) {
+                        dx::deusex::insertMenuButton(menu->defaultObject, 1, "VR", vrOptionsScreen);
+                    }
                 }
             }
+        }
+
+        dx::UClass* addVrOptions()
+        {
+            dx::UClass* page = createExtraOptionsScreen("MenuScreenVROptions", "VR Options");
+            addSwitchChoice(page, 0, "MenuChoice_VREnhancements", "VR Visual |&Enhancements", "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.", game::vrgraphics::EnhancementsKey, true);
+            addSwitchChoice(page, 1, "MenuChoice_VRTracker", "Completion |&Tracker", "Lists what is left to find in this mission beside the Goals screen, can point the way to it, and shows whether a body has anything on it.", game::vrgraphics::TrackerKey, false);
+            addEnumChoice(page, 2, "MenuChoice_VRResolution", "Headset |&Resolution", "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.", "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, game::vrgraphics::VrResolution);
+            // The background is made for nine rows.
+            dx::UObject* defaults = page->defaultObject;
+            const int gap = *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("choiceVerticalGap")));
+            const int end = *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("choiceStartY"))) + 3 * gap - 4;
+            int32_t& height = *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("ClientHeight")));
+            dx::deusex::spliceMenuBackground(defaults, height, *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("textureRows"))) * 256);
+            dx::deusex::spliceMenuBackground(defaults, end, end + 6 * gap);
+            height -= 6 * gap;
+            *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("helpPosY"))) -= 6 * gap;
+            return page;
         }
 
         void addPlayerSpeedChoice(dx::UClass* screen, int index)
@@ -980,6 +987,7 @@ namespace {
                 dx::extension::setLargeInterface(true);
 #ifdef OPENDEX_HAS_VR
                 vrEnhanced = game::vrgraphics::enhancements();
+                vrTracker = game::vrgraphics::tracker();
 #endif
                 // The eye images have their own edge smoothing, and these screen effects cost too much twice.
 #ifdef OPENDEX_HAS_VR
@@ -1100,6 +1108,7 @@ namespace {
             if (options.vr) {
                 game::vrgraphics::selectOnFirstRun();
                 vrAutosaveOnFirstRun();
+                game::vrupdate::start();
             }
             dx::audio::initialize();
             dx::audio::setLightRandom(dx::lightRandomBase);
@@ -2728,6 +2737,7 @@ namespace {
                 }
             }
             const vr::HandState& hand = vrHands[vrPointerHand];
+            const bool onTracker = vrPointAtTracker(vrPlayer(), hand);
             if (hand.tracked) {
                 const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
                     vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
@@ -2739,7 +2749,7 @@ namespace {
                 vrType(delta);
                 return;
             }
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) != 0, true);
+            vrMouse(dx::IK_LeftMouse, vrFireHeld, !onTracker && (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) != 0, true);
             // A click on the field that already has the focus brings its keyboard back.
             if (vrTextField && vrPressed(vrPointerHand, vr::BUTTON_Trigger) && dx::extension::focusedEdit() == vrTextField) {
                 float x = 0;
@@ -2959,7 +2969,7 @@ namespace {
                 dx::UObject* player = vrPlayer();
                 dx::UObject* nearest = nullptr;
                 for (dx::UObject* actor : world->actors) {
-                    if (player && actor && !actor->destroyed && actor->data && dx::isPawn(actor) && actor->cls->name == dx::Name(rest)
+                    if (player && actor && !actor->destroyed && actor->data && dx::isPawn(actor) && (actor->cls->name == dx::Name(rest) || dx::iequals(dx::actor::BindName(actor), rest))
                         && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
                         nearest = actor;
                     }
@@ -2972,9 +2982,78 @@ namespace {
                 }
                 return nearest != nullptr;
             }
-            // "vrtracker 1" shows the sample of the completion tracker: its panel beside the goals, and three rays.
             if (verb == "vrtracker") {
-                vrTracker = rest != "0";
+                game::vrgraphics::setTracker(rest != "0");
+                return true;
+            }
+            // "vrtracklog" writes the tracker's page to the log, and "vrgoto SkillAwardTrigger3" moves the player to that place.
+            if (verb == "vrtracklog") {
+                if (dx::UObject* hero = vrPlayer()) {
+                    const game::vrtracker::Page page = vrCompletion.page(dx::actor::Location(hero), VrMetre);
+                    std::string line = page.place + ", " + page.summary;
+                    for (const game::vrtracker::Group& group : page.groups) {
+                        line += ", " + group.name + " " + std::to_string(group.found) + "/" + std::to_string(group.total);
+                    }
+                    SDL_Log("DeusExXR_VR: tracker: %s; %s %s", line.c_str(), page.listed.c_str(), page.elsewhere.c_str());
+                    for (const game::vrtracker::Ray& ray : vrRays) {
+                        const dx::Vector way = ray.end - dx::actor::Location(hero);
+                        SDL_Log("DeusExXR_VR: ray %.0f m away, %.0f degrees left of ahead", static_cast<double>(way.size() / VrMetre), static_cast<double>((dx::unrToRad(vrViewYaw(hero)) - std::atan2(way.y, way.x)) * 180.0f / dx::Pi));
+                    }
+                }
+                return true;
+            }
+            // "vrcheck" compares the level with the tracker's table, also without a headset.
+            if (verb == "vrcheck") {
+                if (dx::UObject* hero = vrPlayer()) {
+                    vrCompletion.forget();
+                    vrCompletion.update(*world, hero);
+                    SDL_Log("DeusExXR_VR: check %s", vrCompletion.check().c_str());
+                }
+                return true;
+            }
+            // "vrnotice 0.0.9 .apk" looks for something newer than that version.
+            if (verb == "vrnotice") {
+                const size_t gap = rest.find(' ');
+                game::vrupdate::start(rest.substr(0, gap), gap == std::string::npos ? std::string() : rest.substr(gap + 1));
+                return true;
+            }
+            if (verb == "vrgoto") {
+                dx::UObject* hero = vrPlayer();
+                for (dx::UObject* actor : world->actors) {
+                    if (hero && actor && !actor->destroyed && actor->data && actor->name == dx::Name(rest)) {
+                        world->farMoveActor(hero, dx::actor::Location(actor), false, true);
+                        dx::beginTouch(hero, actor);
+                        return true;
+                    }
+                }
+                return false;
+            }
+            // "vrkill Terrorist" kills the nearest such character and puts the player next to the place.
+            if (verb == "vrkill") {
+                dx::UObject* hero = vrPlayer();
+                dx::UObject* nearest = nullptr;
+                for (dx::UObject* actor : world->actors) {
+                    if (hero && actor && !actor->destroyed && actor->data && actor->cls->name == dx::Name(rest)
+                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(hero)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(hero)).sizeSquared())) {
+                        nearest = actor;
+                    }
+                }
+                if (nearest) {
+                    const dx::Vector place = dx::actor::Location(nearest);
+                    const dx::Rotator facing { 0, dx::actor::Rotation(nearest).yaw, 0 };
+                    dx::vm::Call(nearest, dx::Name("TakeDamage")).i(200).obj(hero).v(place + dx::Vector { 0, 0, 40 }).v({}).n(dx::Name("Shot")).run();
+                    world->farMoveActor(hero, place + dx::rotationVector(facing) * 70.0f, false, false);
+                }
+                return nearest != nullptr;
+            }
+            // "vrtrackpress 100 60" presses the tracker's page there.
+            if (verb == "vrtrackpress") {
+                float x = 0;
+                float y = 0;
+                if (dx::UObject* hero = vrPlayer(); hero && std::sscanf(rest.c_str(), "%f %f", &x, &y) == 2) {
+                    vrSidePointer = { true, x, y };
+                    vrPressTracker(hero, x, y);
+                }
                 return true;
             }
             if (verb == "vrradio") {
@@ -4515,24 +4594,13 @@ namespace {
             renderer->drawEyeGlow(glow, eye);
         }
 
-        // The nearest places on this level that still give experience to whoever walks into them.
         void vrFindRays(dx::UObject* player)
         {
             std::vector<game::vrtracker::Ray> rays;
-            dx::UClass* award = dx::objects::findClass("DeusEx.SkillAwardTrigger");
-            if (vrTracker && vrEnhanced && player && award) {
+            if (vrTracker && player) {
                 const dx::Vector body = dx::actor::Location(player);
-                for (dx::UObject* actor : world->actors) {
-                    if (actor && !actor->destroyed && actor->data && actor->cls->isChildOf(award) && dx::actor::bCollideActors(actor)) {
-                        game::vrtracker::Ray ray;
-                        ray.target = actor;
-                        ray.end = dx::actor::Location(actor);
-                        rays.push_back(ray);
-                    }
-                }
-                std::sort(rays.begin(), rays.end(), [&](const auto& a, const auto& b) { return (a.end - body).sizeSquared() < (b.end - body).sizeSquared(); });
-                constexpr size_t most = 3;
-                rays.resize(std::min(rays.size(), most));
+                vrCompletion.update(*world, player);
+                rays = vrCompletion.rays(body);
                 game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
             }
             vrRays = std::move(rays);
@@ -4551,7 +4619,7 @@ namespace {
         dx::UObject* vrGoalsScreen() const
         {
             dx::UObject* root = dx::extension::rootWindow();
-            if (!vrTracker || !vrEnhanced || !vrGui || !vrMenuPlaced || !root || root->destroyed) {
+            if (!vrTracker || !vrGui || !vrMenuPlaced || !root || root->destroyed) {
                 return nullptr;
             }
             dx::vm::Call top(root, dx::Name("GetTopWindow"));
@@ -4559,8 +4627,56 @@ namespace {
                 return nullptr;
             }
             top.run();
-            dx::UObject* window = *reinterpret_cast<dx::UObject**>(top.returnValue());
-            return window && !window->destroyed && window->cls->name == dx::Name("PersonaScreenGoals") ? window : nullptr;
+            dx::UObject* shown = *reinterpret_cast<dx::UObject**>(top.returnValue());
+            return shown && !shown->destroyed && shown->cls->name == dx::Name("PersonaScreenGoals") ? shown : nullptr;
+        }
+
+        vr::Panel vrSidePanel() const
+        {
+            vr::Panel panel;
+            panel.side = true;
+            panel.followsHead = false;
+            panel.sheetWidth = vr::Session::SideWidth;
+            panel.sheetHeight = vr::Session::SideHeight;
+            // As large as the goals screen beside it.
+            constexpr float scale = VrPanelWidth / static_cast<float>(vr::Session::SheetWidth);
+            panel.width = scale * static_cast<float>(vr::Session::SideWidth);
+            panel.height = scale * static_cast<float>(vr::Session::SideHeight);
+            panel.yaw = vrMenuYaw - VrSideTurn;
+            const dx::Vector along { std::cos(vrMenuYaw), 0, -std::sin(vrMenuYaw) };
+            const dx::Vector turned { std::cos(panel.yaw), 0, -std::sin(panel.yaw) };
+            panel.position = vrMenuPosition + along * VrSideEdge + turned * (panel.width / 2);
+            return panel;
+        }
+
+        // Returns whether the hand points at the tracker, which then gets its trigger.
+        bool vrPointAtTracker(dx::UObject* player, const vr::HandState& hand)
+        {
+            vrSidePointer.shown = false;
+            if (!player || !hand.tracked || !vrGoalsScreen()) {
+                return false;
+            }
+            const vr::Panel panel = vrSidePanel();
+            const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, panel.position, panel.yaw, panel.width, panel.height);
+            if (!hit.hit) {
+                return false;
+            }
+            vrSidePointer = { true, hit.u * static_cast<float>(game::vrtracker::PageWidth), hit.v * static_cast<float>(game::vrtracker::PageHeight) };
+            if (vrPressed(vrPointerHand, vr::BUTTON_Trigger)) {
+                vrPressTracker(player, vrSidePointer.x, vrSidePointer.y);
+            }
+            return true;
+        }
+
+        void vrPressTracker(dx::UObject* player, float x, float y)
+        {
+            const dx::Vector body = dx::actor::Location(player);
+            if (vrCompletion.press(game::vrtracker::spotAt(vrCompletion.page(body, VrMetre), x, y), body)) {
+                static const dx::Name nameSound("PlaySound");
+                if (dx::UObject* click = dx::objects::loadObject("DeusExSounds.UserInterface.Menu_Press", dx::objects::findClass("Engine.Sound"))) {
+                    dx::vm::Call(player, nameSound).obj(click).run();
+                }
+            }
         }
 
         // Beside the goals screen and turned towards the player, in the colours that the player chose for it.
@@ -4599,26 +4715,12 @@ namespace {
                 colours.seeThrough = *reinterpret_cast<const uint32_t*>(seeThrough.returnValue()) != 0;
             }
             renderer->beginSheet(vr::Session::SideWidth, vr::Session::SideHeight);
-            game::vrtracker::drawPage(renderer->canvas(), game::vrtracker::samplePage(), colours);
+            game::vrtracker::drawPage(renderer->canvas(), vrCompletion.page(dx::actor::Location(player), VrMetre), colours, vrSidePointer);
             renderer->endSheet();
             saveVrShot(".side.bmp");
-            
             vrSession->endSide();
 
-            vr::Panel panel;
-            panel.side = true;
-            panel.followsHead = false;
-            panel.sheetWidth = vr::Session::SideWidth;
-            panel.sheetHeight = vr::Session::SideHeight;
-            // As large as the goals screen beside it.
-            constexpr float scale = VrPanelWidth / static_cast<float>(vr::Session::SheetWidth);
-            panel.width = scale * static_cast<float>(vr::Session::SideWidth);
-            panel.height = scale * static_cast<float>(vr::Session::SideHeight);
-            panel.yaw = vrMenuYaw - VrSideTurn;
-            const dx::Vector along { std::cos(vrMenuYaw), 0, -std::sin(vrMenuYaw) };
-            const dx::Vector turned { std::cos(panel.yaw), 0, -std::sin(panel.yaw) };
-            panel.position = vrMenuPosition + along * VrSideEdge + turned * (panel.width / 2);
-            vrSession->showPanel(panel);
+            vrSession->showPanel(vrSidePanel());
         }
 
         // Regeneration turns the whole view blue every second. The light on the hand says the same.
@@ -4750,6 +4852,25 @@ namespace {
         }
 
         // Everything flat, drawn once per frame.
+        // Adds what is on the body that the player looks at to its label. The caller puts the old name back,
+        // because the game uses it for other things too.
+        std::string* vrNameBody(dx::UObject* player, std::string& old)
+        {
+            dx::UObject** target = vrTracker ? vrField<dx::UObject*>(player, "FrobTarget") : nullptr;
+            dx::UClass* carcass = dx::objects::findClass("DeusEx.DeusExCarcass");
+            if (!target || !*target || (*target)->destroyed || !carcass || !(*target)->isA(carcass)) {
+                return nullptr;
+            }
+            std::string* name = vrField<std::string>(*target, "itemName");
+            const uint32_t* animal = vrField<uint32_t>(*target, "bAnimalCarcass");
+            if (!name || (animal && *animal)) {
+                return nullptr;
+            }
+            old = *name;
+            *name += "\n" + game::vrcompletion::bodyContents(*target);
+            return name;
+        }
+
         void drawVrSheet(dx::UObject* player, dx::UObject* canvasActor)
         {
             if (!vrSession->beginSheet()) {
@@ -4777,8 +4898,13 @@ namespace {
                 // The game's windows are drawn in the flash step.
                 static const dx::Name namePostRenderFlash("PostRenderFlash");
                 static const dx::Name namePostRender("PostRender");
+                std::string bodyName;
+                std::string* label = vrNameBody(player, bodyName);
                 dx::vm::Call(player, namePostRenderFlash).obj(canvasActor).run();
                 dx::vm::Call(player, namePostRender).obj(canvasActor).run();
+                if (label) {
+                    *label = bodyName;
+                }
                 if (dx::UObject* console = scriptConsole()) {
                     dx::console::FrameX(console) = static_cast<float>(vr::Session::SheetWidth);
                     dx::console::FrameY(console) = static_cast<float>(vr::Session::SheetHeight);
@@ -4791,6 +4917,7 @@ namespace {
             if (vrVision.haze) {
                 dx::window::Background(vrVision.hud) = vrVision.haze;
             }
+            drawVrNotice();
             renderer->endSheet();
             saveVrShot(".hud.bmp");
             vrSession->endSheet();
@@ -4814,6 +4941,16 @@ namespace {
                 SDL_Log("DeusExXR_VR: panel %s", vrPanelFollows ? "follows the head" : "stays in place");
             }
             vrSession->showPanel(panel);
+        }
+
+        // Says for a few seconds that there is a newer version, near the top of whatever is shown.
+        void drawVrNotice()
+        {
+            float strength = 0;
+            const std::string words = game::vrupdate::notice(static_cast<double>(SDL_GetTicks()) / 1000.0, strength);
+            if (!words.empty()) {
+                game::vrtracker::drawNotice(renderer->canvas(), words, strength);
+            }
         }
 
         void saveVrShot(const char* suffix)
@@ -6198,6 +6335,8 @@ namespace {
         static constexpr float VrSideTurn = 0.75f;
         bool vrTracker = false;
         std::vector<game::vrtracker::Ray> vrRays;
+        game::vrcompletion::Tracker vrCompletion;
+        game::vrtracker::Pointer vrSidePointer;
         static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
         // Where the hand holds an item, seen from the game's eye point.
         dx::Vector vrGrip { 14, 6, -9 };
@@ -6474,13 +6613,6 @@ int main(int argc, char** argv)
         if (!outcome.startUrl.empty()) {
             options.map = outcome.startUrl;
         }
-#if defined(__ANDROID__) && defined(OPENDEX_HAS_VR)
-        // The headset view runs in its own process, so the launcher hands the game over and closes.
-        if (startVrActivity(options.gameDir, options.mod, options.map)) {
-            SDL_Quit();
-            return 0;
-        }
-#endif
         returnToLauncher = outcome.returnAfterPlaying;
     }
 #endif
