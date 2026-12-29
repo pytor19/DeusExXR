@@ -235,6 +235,12 @@ Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts s
 
 ---
 
+## Help
+
+Ask a question or report a problem in [Discussions](https://github.com/pytor19/DeusExXR/discussions). Say which headset, version and level it was. On PC, add the log `DeusExXR.log`, after checking it for anything private, such as folder names.
+
+---
+
 ## Build
 
 ### You need for the Quest version

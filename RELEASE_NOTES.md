@@ -50,6 +50,10 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 - Weapons are held in the right hand. There is no left-handed mode yet.
 - PC and Quest saves are separate.
 
+## Help
+
+Ask a question or report a problem in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
+
 ## Thanks
 
 OpenDE by jarmitage99, OpenDE-Android by JMAccorsi, Deus Ex VR for PC, and DXController by dsgls. Made with the help of AI tools.
