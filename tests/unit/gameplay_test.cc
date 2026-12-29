@@ -1,6 +1,8 @@
 #include "core/config.h"
 #include "core/objects.h"
 #include "core/vm.h"
+#include "deusex/deusex.h"
+#include "engine/ladder_hooks.h"
 #include "engine/actor.h"
 #include "engine/console.h"
 #include "engine/input.h"
@@ -328,6 +330,32 @@ TEST_CASE("ladder climbing speed follows the view pitch", "[data]")
     CHECK(slightSpeed == Catch::Approx(46.0f).margin(4.0f));
     CHECK(straightUpSpeed == Catch::Approx(161.0f).margin(8.0f));
     CHECK(dx::actor::Physics(player) == 1);
+    releaseWorld(world, "01_NYC_UNATCOIsland");
+}
+
+TEST_CASE("with a hand that aims, a player climbs unless the hand points clearly down", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    uint8_t forward = dx::console::keyFromName("W");
+    auto climb = [&](int32_t pitch, int32_t thenPitch) {
+        dx::console::execute(player, "teleport 6040 -1742 260 16384");
+        tick(*world, 10);
+        dx::pawn::ViewRotation(player).pitch = pitch;
+        dx::console::key(forward, dx::IST_Press, 0);
+        tick(*world, 20);
+        float middle = dx::actor::Location(player).z;
+        dx::pawn::ViewRotation(player).pitch = thenPitch;
+        tick(*world, 10);
+        dx::console::key(forward, dx::IST_Release, 0);
+        return dx::actor::Location(player).z - middle;
+    };
+    dx::ladderHooks().handAims = true;
+    CHECK(climb(0, 0) > 20.0f);
+    CHECK(climb(65536 - 3000, 65536 - 3000) > 20.0f);
+    CHECK(climb(0, 65536 - 8000) < -20.0f);
+    dx::ladderHooks().handAims = false;
     releaseWorld(world, "01_NYC_UNATCOIsland");
 }
 

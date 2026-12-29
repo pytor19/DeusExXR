@@ -8,7 +8,8 @@
 #include "render/procedural.h"
 #include "render/scene_renderer.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #include <catch_amalgamated.hpp>
 #include <glad/gl.h>
 
@@ -36,20 +37,20 @@ namespace {
         SweepContext()
         {
             SDL_SetMainReady();
-            if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
+            if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
                 return;
             }
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
             SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-            window = SDL_CreateWindow("sweep", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, sweepWidth, sweepHeight, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+            window = SDL_CreateWindow("sweep", sweepWidth, sweepHeight, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
             if (!window) {
                 return;
             }
             context = SDL_GL_CreateContext(window);
             if (context && !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
-                SDL_GL_DeleteContext(context);
+                SDL_GL_DestroyContext(context);
                 context = nullptr;
             }
         }
@@ -57,7 +58,7 @@ namespace {
         ~SweepContext()
         {
             if (context) {
-                SDL_GL_DeleteContext(context);
+                SDL_GL_DestroyContext(context);
             }
             if (window) {
                 SDL_DestroyWindow(window);
@@ -417,12 +418,12 @@ TEST_CASE("retail comparison spots are rendered by this engine", "[.retailrender
     constexpr int width = 800;
     constexpr int height = 600;
     SDL_SetMainReady();
-    REQUIRE(SDL_InitSubSystem(SDL_INIT_VIDEO) == 0);
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_VIDEO));
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-    SDL_Window* window = SDL_CreateWindow("retail", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+    SDL_Window* window = SDL_CreateWindow("retail", width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     REQUIRE(window != nullptr);
     SDL_GLContext context = SDL_GL_CreateContext(window);
     REQUIRE(context != nullptr);
@@ -499,7 +500,7 @@ TEST_CASE("retail comparison spots are rendered by this engine", "[.retailrender
     if (!loaded.empty()) {
         dx::objects::unloadPackage(dx::Name(loaded));
     }
-    SDL_GL_DeleteContext(context);
+    SDL_GL_DestroyContext(context);
     SDL_DestroyWindow(window);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
