@@ -1710,6 +1710,7 @@ namespace dx {
                         outs[outCount++] = { stack.propAddr, param };
                     }
                 } else {
+                    stack.propAddr = nullptr;
                     stack.step(stack.object, slot, copyArray);
                 }
                 if (stack.nullContext == slot) {

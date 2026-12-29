@@ -1655,3 +1655,233 @@ TEST_CASE("Scope view borders drawn by script cover an ultrawide screen around a
     }
     dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
 }
+
+TEST_CASE("Checkbox draws only the declared box size of its texture without scaling", "[data]")
+{
+    dx::UObject* root = makeRoot();
+    dx::UObject* box = newChild(root, "Extension.CheckboxWindow");
+    setPos(box, 100, 50);
+    setSize(box, 80, 20);
+    {
+        dx::vm::Call call(box, dx::Name("SetCheckboxTextures"));
+        call.obj(dx::objects::loadObject("DeusExUI.PersonaCheckBox_Off", nullptr)).obj(dx::objects::loadObject("DeusExUI.PersonaCheckBox_On", nullptr)).f(12).f(12);
+        call.run();
+    }
+    RecordingCanvas canvas(800, 600);
+    dx::extension::render(canvas);
+    const RecordedTile* checkbox = nullptr;
+    for (const RecordedTile& tile : canvas.tiles) {
+        if (tile.texture && tile.texture->name == dx::Name("PersonaCheckBox_Off")) {
+            checkbox = &tile;
+        }
+    }
+    REQUIRE(checkbox != nullptr);
+    CHECK(checkbox->w == 12.0f);
+    CHECK(checkbox->h == 12.0f);
+    CHECK(checkbox->ul == 12.0f);
+    CHECK(checkbox->vl == 12.0f);
+}
+
+TEST_CASE("The edit cursor of an edit window is centered on the mouse position", "[data]")
+{
+    dx::UObject* root = makeRoot("DeusEx.DeusExRootWindow");
+    voidCall(root, "DestroyAllChildren");
+    dx::UObject* modal = newChild(root, "Extension.ModalWindow");
+    {
+        dx::vm::Call call(modal, dx::Name("SetWindowAlignments"));
+        call.byte(3).byte(3);
+        call.run();
+    }
+    dx::UObject* edit = newChild(modal, "DeusEx.DeusExEditWindow");
+    setPos(edit, 50, 150);
+    setSize(edit, 200, 100);
+    layout(800, 600);
+    dx::extension::mouseMove(100, 200);
+    RecordingCanvas canvas(800, 600);
+    dx::extension::render(canvas);
+    const RecordedTile* cursor = nullptr;
+    for (const RecordedTile& tile : canvas.tiles) {
+        if (tile.texture && tile.texture->name == dx::Name("DeusExEditCursor")) {
+            cursor = &tile;
+        }
+    }
+    REQUIRE(cursor != nullptr);
+    CHECK(cursor->x == 69.0f);
+    CHECK(cursor->y == 169.0f);
+}
+
+TEST_CASE("The HUD spans the whole screen width at 1366x768 so the crosshair and aiming reticle share a center", "[data]")
+{
+    initializeEngine();
+    dx::extension::reset();
+    dx::config::system().set("Engine.Engine", "Root", "DeusEx.DeusExRootWindow");
+    dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+    {
+        dx::World world;
+        REQUIRE(world.loadMap("01_NYC_UNATCOIsland"));
+        dx::UObject* root = dx::extension::rootWindow();
+        REQUIRE(root != nullptr);
+        dx::UObject* hud = *reinterpret_cast<dx::UObject**>(root->propertyAddress(dx::Name("hud")));
+        REQUIRE(hud != nullptr);
+        dx::UObject* augDisplay = *reinterpret_cast<dx::UObject**>(hud->propertyAddress(dx::Name("augDisplay")));
+        REQUIRE(augDisplay != nullptr);
+        dx::extension::setViewportSize(1366, 768);
+        layout(1366, 768);
+        CHECK(dx::cast<dx::extension::UWindow>(hud)->width() == 1366.0f);
+        CHECK(dx::cast<dx::extension::UWindow>(augDisplay)->width() == 1366.0f);
+        dx::extension::setViewportSize(800, 600);
+    }
+    dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+}
+
+TEST_CASE("Double clicking a key binding row waits for a key instead of binding the release of the click", "[data]")
+{
+    initializeEngine();
+    dx::extension::reset();
+    dx::config::system().set("Engine.Engine", "Root", "DeusEx.DeusExRootWindow");
+    dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+    {
+        dx::World world;
+        REQUIRE(world.loadMap("01_NYC_UNATCOIsland"));
+        dx::UObject* root = dx::extension::rootWindow();
+        REQUIRE(root != nullptr);
+        dx::UObject* menu = nullptr;
+        {
+            dx::vm::Call call(root, dx::Name("InvokeMenuScreen"));
+            call.obj(dx::objects::findClass("DeusEx.MenuScreenCustomizeKeys"));
+            call.run();
+            menu = *reinterpret_cast<dx::UObject**>(call.returnValue());
+        }
+        REQUIRE(menu != nullptr);
+        layout(800, 600);
+        layout(800, 600);
+        dx::UObject* list = *reinterpret_cast<dx::UObject**>(menu->propertyAddress(dx::Name("lstKeys")));
+        REQUIRE(list != nullptr);
+        float listX = 0;
+        float listY = 0;
+        dx::cast<dx::extension::UWindow>(list)->absolutePosition(listX, listY);
+        dx::extension::UWindow* rootWindow = dx::cast<dx::extension::UWindow>(root);
+        dx::extension::mouseMove(listX - rootWindow->usedX + 20, listY - rootWindow->usedY + 5);
+        dx::extension::mouseButton(dx::IK_LeftMouse, true);
+        dx::extension::mouseButton(dx::IK_LeftMouse, false);
+        dx::extension::mouseButton(dx::IK_LeftMouse, true);
+        CHECK(*reinterpret_cast<uint32_t*>(menu->propertyAddress(dx::Name("bWaitingForInput"))) != 0);
+        dx::extension::mouseButton(dx::IK_LeftMouse, false);
+        CHECK(*reinterpret_cast<uint32_t*>(menu->propertyAddress(dx::Name("bWaitingForInput"))) != 0);
+        dx::extension::mouseButton(dx::IK_LeftMouse, true);
+        dx::extension::mouseButton(dx::IK_LeftMouse, false);
+        CHECK(*reinterpret_cast<uint32_t*>(menu->propertyAddress(dx::Name("bWaitingForInput"))) == 0);
+    }
+    dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+}
+
+TEST_CASE("HUD crosshair is centered on the weapon reticle center when the scaled HUD has an odd width", "[data]")
+{
+    initializeEngine();
+    dx::extension::reset();
+    dx::config::system().set("Engine.Engine", "Root", "DeusEx.DeusExRootWindow");
+    dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+    {
+        dx::World world;
+        REQUIRE(world.loadMap("01_NYC_UNATCOIsland"));
+        REQUIRE(dx::extension::rootWindow() != nullptr);
+        dx::extension::setUIScale(2);
+        layout(1366, 768);
+        RecordingCanvas canvas(1366, 768);
+        dx::extension::render(canvas);
+        dx::extension::setUIScale(0);
+        dx::UObject* crossTexture = dx::objects::loadObject("DeusExUI.CrossSquare", nullptr);
+        REQUIRE(crossTexture != nullptr);
+        std::vector<RecordedTile> crosses;
+        for (const RecordedTile& tile : canvas.tiles) {
+            if (tile.texture == crossTexture) {
+                crosses.push_back(tile);
+            }
+        }
+        REQUIRE(crosses.size() == 1);
+        CHECK(crosses[0].x == 664.0f);
+        CHECK(crosses[0].y == 368.0f);
+        CHECK(crosses[0].w == 32.0f);
+        CHECK(crosses[0].h == 32.0f);
+    }
+    dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+}
+
+TEST_CASE("A disabled viewport with no default color draws its default texture black", "[data]")
+{
+    dx::UObject* root = makeRoot();
+    dx::UObject* viewport = newChild(root, "Extension.ViewportWindow");
+    setSize(viewport, 200, 150);
+    {
+        dx::vm::Call call(viewport, dx::Name("EnableViewport"));
+        call.b(false);
+        call.run();
+    }
+
+    RecordingCanvas canvas(800, 600);
+    dx::extension::render(canvas);
+    REQUIRE(canvas.tiles.size() == 1);
+    CHECK(canvas.tiles[0].texture == dx::objects::loadObject("Extension.Solid", nullptr));
+    CHECK(canvas.tiles[0].style == dx::BlendStyle::Normal);
+    CHECK(canvas.tiles[0].color.r == 0.0f);
+    CHECK(canvas.tiles[0].color.g == 0.0f);
+    CHECK(canvas.tiles[0].color.b == 0.0f);
+}
+
+TEST_CASE("Charged item icons stay in the rightmost column whether or not an augmentation icon is showing", "[data]")
+{
+    initializeEngine();
+    std::string section = dx::config::system().get("Engine.Engine", "GameEngine").value_or("DeusEx.DeusExGameEngine");
+    auto borderPositions = [&](const char* fixVanillaBugs) {
+        dx::config::system().set(section, "FixVanillaBugs", fixVanillaBugs);
+        dx::extension::reset();
+        dx::config::system().set("Engine.Engine", "Root", "DeusEx.DeusExRootWindow");
+        dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+        std::vector<float> positions;
+        {
+            dx::World world;
+            REQUIRE(world.loadMap("01_NYC_UNATCOIsland"));
+            dx::UObject* player = world.player();
+            REQUIRE(player != nullptr);
+            dx::UObject* root = dx::extension::rootWindow();
+            REQUIRE(root != nullptr);
+            auto object = [](dx::UObject* owner, const char* name) {
+                return *reinterpret_cast<dx::UObject**>(owner->propertyAddress(dx::Name(name)));
+            };
+            dx::UObject* activeItems = object(object(root, "hud"), "activeItems");
+            REQUIRE(activeItems != nullptr);
+            dx::vm::Call(activeItems, dx::Name("SetVisibility")).b(true).run();
+            dx::vm::Call give(object(player, "AugmentationSystem"), dx::Name("GivePlayerAugmentation"));
+            give.obj(dx::objects::findClass("DeusEx.AugSpeed")).run();
+            dx::UObject* aug = *reinterpret_cast<dx::UObject**>(give.returnValue());
+            REQUIRE(aug != nullptr);
+            dx::vm::Call(player, dx::Name("ClearAugmentationDisplay")).run();
+            dx::UObject* goggles = world.spawn(dx::objects::findClass("DeusEx.TechGoggles"), player, dx::Name(), {}, {}, nullptr, true);
+            REQUIRE(goggles != nullptr);
+            dx::vm::Call(player, dx::Name("AddChargedDisplay")).obj(goggles).run();
+            dx::extension::UWindow* border = dx::cast<dx::extension::UWindow>(object(activeItems, "winItemsContainer"));
+            REQUIRE(border != nullptr);
+            auto record = [&]() {
+                layout(800, 600);
+                layout(800, 600);
+                REQUIRE(border->visible());
+                float x = 0;
+                float y = 0;
+                border->absolutePosition(x, y);
+                positions.push_back(x);
+            };
+            record();
+            dx::vm::Call(player, dx::Name("AddAugmentationDisplay")).obj(aug).run();
+            REQUIRE(dx::cast<dx::extension::UWindow>(object(activeItems, "winAugsContainer"))->visible());
+            record();
+            dx::vm::Call(player, dx::Name("RemoveAugmentationDisplay")).obj(aug).run();
+            record();
+        }
+        dx::objects::unloadPackage(dx::Name("01_NYC_UNATCOIsland"));
+        dx::config::system().set(section, "FixVanillaBugs", "True");
+        dx::deusex::applyVanillaFixes();
+        return positions;
+    };
+    CHECK(borderPositions("True") == std::vector<float> { 752, 752, 752 });
+    CHECK(borderPositions("False") == std::vector<float> { 690, 752, 690 });
+}

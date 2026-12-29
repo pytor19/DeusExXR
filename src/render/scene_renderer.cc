@@ -5309,7 +5309,7 @@ namespace dx {
                 }
                 UTexture* texture = matrix ? matrix : asTexture(poly.texture);
                 uint32_t flags = poly.polyFlags | textureFlags(texture);
-                if (flags & (PF_Invisible | PF_Portal)) {
+                if (flags & PF_Invisible) {
                     continue;
                 }
                 const GLTextureInfo* info = device->texture(device->animated(texture));
@@ -5352,6 +5352,7 @@ namespace dx {
                     group.key = key;
                     group.flags = flags & (PF_Translucent | PF_Modulated | PF_Masked | PF_SpecialLit);
                     group.texture = textureId;
+                    group.source = texture;
                     group.translucent = translucent;
                     group.lightmap = lightmapId;
                     group.cull = !(flags & PF_TwoSided);
@@ -5376,6 +5377,10 @@ namespace dx {
         }
         for (EmittedGroup& group : cache.groups) {
             group.lightMask = group.lightmap ? litMask(group.low, group.high, (group.flags & PF_SpecialLit) != 0) : 0;
+            const GLTextureInfo* frameInfo = group.source ? device->texture(device->animated(group.source)) : nullptr;
+            if (frameInfo) {
+                group.texture = frameInfo->id;
+            }
         }
         appendGroups(cache.groups, brushBatches, true);
     }
@@ -5438,7 +5443,7 @@ namespace dx {
             }
             UTexture* texture = device->animated(matrix ? matrix : asTexture(poly.texture));
             polyFlags[i] = poly.polyFlags | textureFlags(texture);
-            if (polyFlags[i] & (PF_Invisible | PF_Portal)) {
+            if (polyFlags[i] & PF_Invisible) {
                 continue;
             }
             polyInfo[i] = device->texture(texture);
@@ -5482,7 +5487,7 @@ namespace dx {
                 continue;
             }
             uint32_t flags = polyFlags[polyNumber];
-            if (flags & (PF_Invisible | PF_Portal)) {
+            if (flags & PF_Invisible) {
                 continue;
             }
             const GLTextureInfo* info = polyInfo[polyNumber];
@@ -5700,14 +5705,17 @@ namespace dx {
         occlusionBoxes.clear();
         occlusionIssued.clear();
         occlusionUnconfirmed.clear();
+        std::vector<std::pair<UObject*, OcclusionState*>> firstSeen;
         size_t kept = 0;
         for (UObject* actor : candidates) {
             bool keep = true;
             Vector center;
             float radius = 0;
             if (actor::DrawType(actor) == DT_Mesh && !actorBounds(actor, center, radius)) {
-                occlusionUnconfirmed.insert(actor);
-            } else if (actor::DrawType(actor) == DT_Mesh) {
+                center = actor::Location(actor);
+                radius = std::sqrt(actor::CollisionRadius(actor) * actor::CollisionRadius(actor) + actor::CollisionHeight(actor) * actor::CollisionHeight(actor));
+            }
+            if (actor::DrawType(actor) == DT_Mesh) {
                 float extent = radius + 48.0f;
                 Vector delta = view.location - center;
                 float near = extent + 32.0f;
@@ -5724,7 +5732,7 @@ namespace dx {
                         }
                     }
                     keep = !state.known || state.visible || sceneFrame - state.resultFrame > 2;
-                    if (keep && !(state.known && state.visible)) {
+                    if (keep && state.known && !state.visible) {
                         occlusionUnconfirmed.insert(actor);
                     }
                     if (!state.pending) {
@@ -5744,6 +5752,9 @@ namespace dx {
                             vertex.y = corners[index].y;
                             vertex.z = corners[index].z;
                             occlusionBoxes.push_back(vertex);
+                        }
+                        if (!state.known) {
+                            firstSeen.emplace_back(actor, &state);
                         }
                         state.issuedFrame = sceneFrame;
                         state.pending = true;
@@ -5772,6 +5783,15 @@ namespace dx {
         }
         device->setColorWrite(true);
         device->setDepthWrite(true);
+        for (const auto& [actor, state] : firstSeen) {
+            state->visible = device->waitQueryResult(state->query);
+            state->pending = false;
+            state->known = true;
+            state->resultFrame = state->issuedFrame;
+            if (!state->visible) {
+                occlusionUnconfirmed.insert(actor);
+            }
+        }
     }
 
     void SceneRenderer::gatherActorCandidates(const std::vector<UObject*>& actors, const View& view, UObject* viewActor)
@@ -7299,6 +7319,8 @@ namespace dx {
             device->endScene(frameWidth, frameHeight, options.fxaa);
             frameStats.fxaaMs = profNowMs() - tfx0;
         }
+        device->setDepthWrite(true);
+        device->clear(false, true, 1.0f);
         device->useShader();
     }
 

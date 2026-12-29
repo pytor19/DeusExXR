@@ -451,6 +451,13 @@ namespace dx {
         return true;
     }
 
+    bool GLRenderDevice::waitQueryResult(uint32_t query)
+    {
+        GLuint result = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &result);
+        return result != 0;
+    }
+
     void GLRenderDevice::beginTextureFrame(double time)
     {
         shader->nextFrame();

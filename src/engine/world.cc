@@ -4,6 +4,7 @@
 #include "audio/audio.h"
 #include "core/config.h"
 #include "core/objects.h"
+#include "core/random.h"
 #include "core/vm.h"
 #include "deusex/deusex.h"
 #include "engine/ai.h"
@@ -531,6 +532,7 @@ namespace dx {
 
     bool World::loadMap(const std::string& mapUrl)
     {
+        restartRandomStreams();
         ParsedUrl parsed = parseUrl(mapUrl);
         std::vector<std::string> defaults;
         for (const auto& [key, value] : config::user().section("DefaultPlayer")) {

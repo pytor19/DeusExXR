@@ -8,6 +8,7 @@
 #include "engine/props_extension.h"
 #include "engine/world.h"
 #include "extension/extension.h"
+#include "extension/windows.h"
 
 #include <catch_amalgamated.hpp>
 
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
     std::unique_ptr<dx::World> freshWorld(const std::string& map)
@@ -69,9 +71,213 @@ namespace {
         call.run();
         return *reinterpret_cast<uint32_t*>(call.returnValue()) != 0;
     }
+
+    class BlankCanvas : public dx::Canvas2D {
+    public:
+        float width() const override
+        {
+            return 1280;
+        }
+
+        float height() const override
+        {
+            return 720;
+        }
+
+        void setClip(float, float, float, float) override
+        {
+        }
+
+        void clearClip() override
+        {
+        }
+
+        void drawTile(dx::UTexture*, float, float, float, float, float, float, float, float, dx::LinearColor, dx::BlendStyle, bool) override
+        {
+        }
+
+        void drawRect(float, float, float, float, dx::LinearColor, dx::BlendStyle) override
+        {
+        }
+
+        void drawLine(float, float, float, float, dx::LinearColor) override
+        {
+        }
+    };
+
+    std::vector<dx::UObject*> skinsOf(dx::UObject* actor)
+    {
+        std::vector<dx::UObject*> skins;
+        for (int i = 0; i < 8; i++) {
+            skins.push_back(dx::actor::MultiSkins(actor, i));
+        }
+        skins.push_back(dx::actor::Skin(actor));
+        return skins;
+    }
+
+    dx::UObject* flagBase(dx::World& world)
+    {
+        return objectProperty(world.player(), "FlagBase");
+    }
+
+    bool flagSet(dx::World& world, const char* name)
+    {
+        dx::vm::Call call(flagBase(world), dx::Name("GetBool"));
+        call.n(dx::Name(name)).run();
+        return *reinterpret_cast<uint32_t*>(call.returnValue()) != 0;
+    }
+
+    void setFlag(dx::World& world, const char* name)
+    {
+        dx::vm::Call(flagBase(world), dx::Name("SetBool")).n(dx::Name(name)).b(true).b(true).i(0).run();
+        REQUIRE(flagSet(world, name));
+    }
+
+    void setVanillaFixes(bool enabled)
+    {
+        std::string section = dx::config::system().get("Engine.Engine", "GameEngine").value_or("DeusEx.DeusExGameEngine");
+        dx::config::system().set(section, "FixVanillaBugs", enabled ? "True" : "False");
+        dx::deusex::applyVanillaFixes();
+    }
+
+    bool rescueLastsUntilMission(int32_t mission, bool killed)
+    {
+        std::unique_ptr<dx::World> world = freshWorld("02_NYC_Underground");
+        tick(*world, 60);
+        dx::UObject* ford = findActor(*world, "FordSchick0");
+        dx::UObject* exit = findActor(*world, "FlagTrigger0");
+        REQUIRE(ford != nullptr);
+        REQUIRE(exit != nullptr);
+        REQUIRE_FALSE(flagSet(*world, "FordSchickRescued"));
+        dx::vm::Call(ford, dx::Name("SetLocation")).v(dx::actor::Location(exit)).run();
+        REQUIRE(flagSet(*world, "FordSchickRescued"));
+        if (killed) {
+            setFlag(*world, "FordSchick_Dead");
+        }
+        dx::UObject* script = nullptr;
+        for (dx::UObject* a : world->actors) {
+            if (a && !a->destroyed && a->isA(dx::Name("Mission02"))) {
+                script = a;
+            }
+        }
+        REQUIRE(script != nullptr);
+        dx::vm::Call(script, dx::Name("PreTravel")).run();
+        dx::vm::Call(flagBase(*world), dx::Name("DeleteExpiredFlags")).i(mission).run();
+        bool lasts = flagSet(*world, "FordSchickRescued");
+        releaseWorld(world, "02_NYC_Underground");
+        return lasts;
+    }
+
+    std::unique_ptr<dx::World> arriveInMap(const std::string& map, bool rescued)
+    {
+        std::unique_ptr<dx::World> world = freshWorld(map);
+        setFlag(*world, "PlayerTraveling");
+        if (rescued) {
+            setFlag(*world, "FordSchickRescued");
+        }
+        tick(*world, 90);
+        REQUIRE_FALSE(flagSet(*world, "PlayerTraveling"));
+        return world;
+    }
+
+    bool fordMeetsPlayer(const std::string& map, bool rescued)
+    {
+        std::unique_ptr<dx::World> world = arriveInMap(map, rescued);
+        dx::UObject* player = world->player();
+        dx::UObject* ford = findActor(*world, "FordSchick0");
+        REQUIRE(ford != nullptr);
+        dx::Vector spot = *reinterpret_cast<dx::Vector*>(ford->propertyAddress(dx::Name("WorldPosition")));
+        bool visible = !dx::actor::bHidden(ford);
+        REQUIRE(world->farMoveActor(player, spot + dx::Vector { 60, 40, 0 }, false, false));
+        tick(*world, 30);
+        constexpr uint8_t frobInvoke = 1;
+        dx::vm::Call talk(player, dx::Name("StartConversation"));
+        talk.obj(ford).byte(frobInvoke).run();
+        bool talks = *reinterpret_cast<uint32_t*>(talk.returnValue()) != 0;
+        CHECK(visible == talks);
+        releaseWorld(world, map);
+        return visible;
+    }
+
+    void playConversation(dx::World& world, const char* npcClass, const char* conversation)
+    {
+        dx::UObject* player = world.player();
+        dx::UObject* npc = nullptr;
+        for (dx::UObject* a : world.actors) {
+            if (a && !a->destroyed && a->isA(dx::Name(npcClass))) {
+                npc = a;
+            }
+        }
+        REQUIRE(npc != nullptr);
+        REQUIRE(world.farMoveActor(player, dx::actor::Location(npc) + dx::Vector { 60, 40, 0 }, false, false));
+        dx::vm::Call talk(player, dx::Name("StartConversationByName"));
+        talk.n(dx::Name(conversation)).obj(npc).b(false).b(false).run();
+        REQUIRE(*reinterpret_cast<uint32_t*>(talk.returnValue()) != 0);
+        for (int i = 0; i < 1800; i++) {
+            dx::UObject* play = objectProperty(player, "conPlay");
+            dx::UObject* event = play ? objectProperty(play, "currentEvent") : nullptr;
+            if (!play || (event && event->isA(dx::Name("ConEventChoice")))) {
+                break;
+            }
+            if (event && event->isA(dx::Name("ConEventSpeech"))) {
+                dx::vm::Call(play, dx::Name("PlayNextEvent")).run();
+            }
+            tick(world, 1);
+            dx::extension::tick(1.0f / 30.0f);
+        }
+    }
+
+    bool fordGivesUpgrade()
+    {
+        std::unique_ptr<dx::World> world = arriveInMap("08_NYC_Smug", true);
+        dx::UObject* player = world->player();
+        dx::UClass* upgrade = dx::objects::findClass("DeusEx.AugmentationUpgradeCannister");
+        REQUIRE(upgrade != nullptr);
+        auto carriesUpgrade = [&]() {
+            dx::vm::Call find(player, dx::Name("FindInventoryType"));
+            find.obj(upgrade).run();
+            return *reinterpret_cast<dx::UObject**>(find.returnValue()) != nullptr;
+        };
+        REQUIRE_FALSE(carriesUpgrade());
+        playConversation(*world, "FordSchick", "M08MeetFordSchick");
+        REQUIRE(objectProperty(player, "conPlay") == nullptr);
+        bool given = carriesUpgrade();
+        releaseWorld(world, "08_NYC_Smug");
+        return given;
+    }
+
+    std::vector<std::string> smugglerOffers(bool rescued)
+    {
+        std::unique_ptr<dx::World> world = arriveInMap("04_NYC_Smug", rescued);
+        dx::UObject* player = world->player();
+        *reinterpret_cast<int32_t*>(player->propertyAddress(dx::Name("Credits"))) = 10000;
+        playConversation(*world, "Smuggler", "M04MeetSmuggler");
+        dx::UObject* play = objectProperty(player, "conPlay");
+        REQUIRE(play != nullptr);
+        tick(*world, 5);
+        dx::UObject* window = objectProperty(play, "conWinThird");
+        REQUIRE(window != nullptr);
+        int32_t count = *reinterpret_cast<int32_t*>(window->propertyAddress(dx::Name("numChoices")));
+        std::vector<std::string> offers;
+        for (int i = 0; i < count; i++) {
+            dx::UObject* button = *reinterpret_cast<dx::UObject**>(window->propertyAddress(dx::Name("conChoices"), i));
+            dx::vm::Call choice(button, dx::Name("GetUserObject"));
+            choice.run();
+            dx::UObject* offer = *reinterpret_cast<dx::UObject**>(choice.returnValue());
+            offers.push_back(*reinterpret_cast<std::string*>(offer->propertyAddress(dx::Name("choiceText"))));
+        }
+        dx::vm::Call(play, dx::Name("TerminateConversation")).run();
+        for (int i = 0; i < 300 && objectProperty(player, "conPlay"); i++) {
+            tick(*world, 1);
+            dx::extension::tick(1.0f / 30.0f);
+        }
+        REQUIRE(objectProperty(player, "conPlay") == nullptr);
+        releaseWorld(world, "04_NYC_Smug");
+        return offers;
+    }
 }
 
-TEST_CASE("player climbs a ladder by walking into it", "[data]")
+TEST_CASE("player climbs a ladder by walking into it while looking up", "[data]")
 {
     std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
     dx::UObject* player = world->player();
@@ -80,6 +286,7 @@ TEST_CASE("player climbs a ladder by walking into it", "[data]")
     tick(*world, 10);
     float startZ = dx::actor::Location(player).z;
     CHECK(startZ < 270.0f);
+    dx::pawn::ViewRotation(player).pitch = 8000;
     uint8_t forward = dx::console::keyFromName("W");
     dx::console::key(forward, dx::IST_Press, 0);
     tick(*world, 30);
@@ -89,6 +296,38 @@ TEST_CASE("player climbs a ladder by walking into it", "[data]")
     CHECK(dx::actor::Physics(player) == 1);
     tick(*world, 30);
     CHECK(dx::actor::Location(player).z - startZ > 60.0f);
+    releaseWorld(world, "01_NYC_UNATCOIsland");
+}
+
+TEST_CASE("ladder climbing speed follows the view pitch", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    uint8_t forward = dx::console::keyFromName("W");
+    auto climb = [&](int32_t pitch) {
+        dx::console::execute(player, "teleport 6040 -1742 260 16384");
+        tick(*world, 10);
+        float startZ = dx::actor::Location(player).z;
+        dx::pawn::ViewRotation(player).pitch = pitch;
+        dx::console::key(forward, dx::IST_Press, 0);
+        tick(*world, 10);
+        float steadyZ = dx::actor::Location(player).z;
+        tick(*world, 15);
+        dx::console::key(forward, dx::IST_Release, 0);
+        float speed = (dx::actor::Location(player).z - steadyZ) / 0.5f;
+        float climbed = dx::actor::Location(player).z - startZ;
+        tick(*world, 10);
+        return std::make_pair(climbed, speed);
+    };
+    auto [level, levelSpeed] = climb(0);
+    auto [slight, slightSpeed] = climb(3000);
+    auto [straightUp, straightUpSpeed] = climb(16384);
+    CHECK(level > 1.0f);
+    CHECK(slight > 10.0f);
+    CHECK(slightSpeed == Catch::Approx(46.0f).margin(4.0f));
+    CHECK(straightUpSpeed == Catch::Approx(161.0f).margin(8.0f));
+    CHECK(dx::actor::Physics(player) == 1);
     releaseWorld(world, "01_NYC_UNATCOIsland");
 }
 
@@ -603,6 +842,39 @@ TEST_CASE("moving the player into a datalink trigger with SetLocation starts its
     releaseWorld(world, "01_NYC_UNATCOIsland");
 }
 
+TEST_CASE("player strafes along a ladder and drops only past its edge", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    dx::console::execute(player, "teleport 6040 -1742 260 16384");
+    tick(*world, 10);
+    float startZ = dx::actor::Location(player).z;
+    dx::pawn::ViewRotation(player).pitch = 8000;
+    uint8_t forward = dx::console::keyFromName("W");
+    dx::console::key(forward, dx::IST_Press, 0);
+    tick(*world, 25);
+    dx::console::key(forward, dx::IST_Release, 0);
+    tick(*world, 10);
+    dx::Vector held = dx::actor::Location(player);
+    REQUIRE(held.z - startZ > 60.0f);
+    uint8_t right = dx::console::keyFromName("D");
+    dx::console::key(right, dx::IST_Press, 0);
+    tick(*world, 2);
+    dx::console::key(right, dx::IST_Release, 0);
+    tick(*world, 10);
+    dx::Vector strafed = dx::actor::Location(player);
+    CHECK(std::abs(strafed.x - held.x) > 2.0f);
+    CHECK(strafed.z == Catch::Approx(held.z).margin(1.0f));
+    CHECK(dx::actor::Physics(player) == 1);
+    dx::console::key(right, dx::IST_Press, 0);
+    tick(*world, 60);
+    dx::console::key(right, dx::IST_Release, 0);
+    tick(*world, 30);
+    CHECK(dx::actor::Location(player).z < held.z - 40.0f);
+    releaseWorld(world, "01_NYC_UNATCOIsland");
+}
+
 TEST_CASE("player climbs the rung ladder out of the pit under the satcom hatch", "[data]")
 {
     std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
@@ -616,9 +888,10 @@ TEST_CASE("player climbs the rung ladder out of the pit under the satcom hatch",
     tick(*world, 20);
     float floorZ = dx::actor::Location(player).z;
     REQUIRE(floorZ < -230.0f);
+    dx::pawn::ViewRotation(player).pitch = 8000;
     uint8_t forward = dx::console::keyFromName("W");
     dx::console::key(forward, dx::IST_Press, 0);
-    tick(*world, 30);
+    tick(*world, 20);
     dx::console::key(forward, dx::IST_Release, 0);
     float heldZ = dx::actor::Location(player).z;
     CHECK(heldZ > floorZ + 40.0f);
@@ -630,7 +903,7 @@ TEST_CASE("player climbs the rung ladder out of the pit under the satcom hatch",
     tick(*world, 15);
     dx::console::key(forward, dx::IST_Release, 0);
     CHECK(dx::actor::Location(player).z < heldZ - 20.0f);
-    dx::pawn::ViewRotation(player).pitch = 0;
+    dx::pawn::ViewRotation(player).pitch = 8000;
     dx::console::key(forward, dx::IST_Press, 0);
     tick(*world, 90);
     dx::console::key(forward, dx::IST_Release, 0);
@@ -747,4 +1020,334 @@ TEST_CASE("a terrorist that cannot jump walks right up to the edge of a crate wi
     CHECK(location.z == Catch::Approx(-51.6f).margin(1.0f));
     CHECK(dx::actor::Physics(terrorist) == 1);
     releaseWorld(world, "01_NYC_UNATCOIsland");
+}
+
+TEST_CASE("an incapacitated terrorist flinches when shot but stays down until the effect ends, then goes after the shooter", "[data]")
+{
+    struct Case {
+        const char* damageType;
+        const char* state;
+        const char* loop;
+    };
+
+    for (const Case& test : { Case { "Stunned", "Stunned", "Shocked" }, Case { "TearGas", "RubbingEyes", "RubEyes" } }) {
+        INFO(test.damageType);
+        std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
+        dx::UObject* player = world->player();
+        dx::UObject* terrorist = findActor(*world, "Terrorist6");
+        REQUIRE(terrorist != nullptr);
+        auto stepFrames = [&](int frames) {
+            for (int i = 0; i < frames; i++) {
+                dx::actor::LastRenderTime(terrorist) = world->timeSeconds;
+                dx::pawn::Health(player) = 100;
+                tick(*world, 1);
+            }
+        };
+        auto damage = [&](int amount, const dx::Vector& at, const char* type) {
+            dx::vm::Call call(terrorist, dx::Name("TakeDamage"));
+            call.i(amount).obj(player).v(at).v({}).n(dx::Name(type)).run();
+        };
+        stepFrames(30);
+        dx::Vector center = dx::actor::Location(terrorist);
+        damage(2, center, test.damageType);
+        REQUIRE(dx::vm::stateName(terrorist) == dx::Name(test.state));
+        stepFrames(60);
+        float yaw = static_cast<float>(dx::actor::Rotation(terrorist).yaw) * dx::Pi / 32768.0f;
+        float reach = dx::actor::CollisionRadius(terrorist);
+        dx::Vector front = dx::actor::Location(terrorist) + dx::Vector { std::cos(yaw) * reach, std::sin(yaw) * reach, 10.0f };
+        damage(2, front, "Shot");
+        CHECK(dx::vm::stateName(terrorist) == dx::Name(test.state));
+        CHECK(dx::actor::AnimSequence(terrorist) == dx::Name("HitTorso"));
+        stepFrames(45);
+        CHECK(dx::vm::stateName(terrorist) == dx::Name(test.state));
+        CHECK(dx::actor::AnimSequence(terrorist) == dx::Name(test.loop));
+        int framesDown = 105;
+        while (framesDown < 900 && dx::vm::stateName(terrorist) == dx::Name(test.state)) {
+            stepFrames(1);
+            framesDown++;
+        }
+        CHECK(framesDown >= 450);
+        CHECK(framesDown < 900);
+        CHECK(dx::pawn::Enemy(terrorist) == player);
+        CHECK(dx::vm::stateName(terrorist) == dx::Name("Attacking"));
+        releaseWorld(world, "01_NYC_UNATCOIsland");
+    }
+}
+
+TEST_CASE("with vanilla bug fixes off a stunned terrorist attacks as soon as it is shot", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("01_NYC_UNATCOIsland");
+    std::string section = dx::config::system().get("Engine.Engine", "GameEngine").value_or("DeusEx.DeusExGameEngine");
+    dx::config::system().set(section, "FixVanillaBugs", "False");
+    dx::deusex::applyVanillaFixes();
+    dx::UObject* player = world->player();
+    dx::UObject* terrorist = findActor(*world, "Terrorist6");
+    REQUIRE(terrorist != nullptr);
+    tick(*world, 30);
+    dx::vm::Call stun(terrorist, dx::Name("TakeDamage"));
+    stun.i(2).obj(player).v(dx::actor::Location(terrorist)).v({}).n(dx::Name("Stunned")).run();
+    REQUIRE(dx::vm::stateName(terrorist) == dx::Name("Stunned"));
+    tick(*world, 30);
+    dx::vm::Call shot(terrorist, dx::Name("TakeDamage"));
+    shot.i(2).obj(player).v(dx::actor::Location(terrorist)).v({}).n(dx::Name("Shot")).run();
+    CHECK(dx::vm::stateName(terrorist) == dx::Name("Attacking"));
+    dx::config::system().set(section, "FixVanillaBugs", "True");
+    dx::deusex::applyVanillaFixes();
+    releaseWorld(world, "01_NYC_UNATCOIsland");
+}
+
+TEST_CASE("the Smuggler's stash mirror shatters into glass", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("02_NYC_Smug");
+    dx::UObject* mirror = findActor(*world, "DeusExMover7");
+    REQUIRE(mirror != nullptr);
+    dx::vm::Call shot(mirror, dx::Name("TakeDamage"));
+    shot.i(100).obj(world->player()).v(dx::actor::Location(mirror)).v({}).n(dx::Name("Shot")).run();
+    tick(*world, 1);
+    int glass = 0;
+    int wood = 0;
+    for (dx::UObject* a : world->actors) {
+        if (a && !a->destroyed && a->cls->name == dx::Name("GlassFragment")) {
+            glass++;
+        }
+        if (a && !a->destroyed && a->cls->name == dx::Name("WoodFragment")) {
+            wood++;
+        }
+    }
+    CHECK(glass == 16);
+    CHECK(wood == 0);
+    releaseWorld(world, "02_NYC_Smug");
+}
+
+TEST_CASE("player climbs out of the flooded training corridor onto the far ledge", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("00_Training");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    dx::console::execute(player, "teleport 6380 -4011 -90 0");
+    tick(*world, 20);
+    REQUIRE(dx::actor::Physics(player) == 3);
+    dx::pawn::ViewRotation(player).pitch = 6000;
+    uint8_t forward = dx::console::keyFromName("W");
+    uint8_t jump = dx::console::keyFromName("Space");
+    dx::console::key(forward, dx::IST_Press, 0);
+    dx::console::key(jump, dx::IST_Press, 0);
+    tick(*world, 90);
+    dx::console::key(forward, dx::IST_Release, 0);
+    dx::console::key(jump, dx::IST_Release, 0);
+    tick(*world, 30);
+    dx::Vector landed = dx::actor::Location(player);
+    CHECK(landed.x > 6450.0f);
+    CHECK(landed.z > -40.0f);
+    CHECK(dx::actor::Physics(player) == 1);
+    CHECK(dx::vm::stateName(player) == "PlayerWalking");
+    releaseWorld(world, "00_Training");
+}
+
+TEST_CASE("player dropping into the training pool stops just under the surface", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("00_Training");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    dx::console::execute(player, "teleport 6405 -4011 120 0");
+    float lowest = 1e9f;
+    float fastest = 0;
+    for (int i = 0; i < 45; i++) {
+        tick(*world, 1);
+        lowest = std::min(lowest, dx::actor::Location(player).z);
+        fastest = std::min(fastest, dx::actor::Velocity(player).z);
+    }
+    CHECK(dx::actor::Physics(player) == 3);
+    CHECK(lowest > -106.0f);
+    CHECK(lowest < -90.0f);
+    CHECK(fastest > -600.0f);
+    CHECK(dx::actor::Location(player).z > lowest + 2.0f);
+    releaseWorld(world, "00_Training");
+}
+
+TEST_CASE("civilians in the Free Clinic run away from a gunshot", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("02_NYC_FreeClinic");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    dx::console::execute(player, "teleport 573 -168 -272 0");
+    tick(*world, 60);
+    std::vector<std::pair<dx::UObject*, dx::Vector>> civilians;
+    for (dx::UObject* a : world->actors) {
+        if (a && !a->destroyed && a->isA(dx::Name("ScriptedPawn"))) {
+            civilians.emplace_back(a, dx::actor::Location(a));
+        }
+    }
+    REQUIRE(civilians.size() > 10);
+    for (const char* event : { "WeaponFire", "LoudNoise" }) {
+        dx::vm::Call send(player, dx::Name("AISendEvent"));
+        send.n(dx::Name(event)).byte(1).f(1.0f).f(800.0f).run();
+    }
+    tick(*world, 180);
+    int fleeing = 0;
+    for (const auto& [civilian, start] : civilians) {
+        if (civilian->destroyed || dx::vm::stateName(civilian) != "Fleeing") {
+            continue;
+        }
+        fleeing++;
+        dx::Vector moved = dx::actor::Location(civilian) - start;
+        CHECK(std::sqrt(moved.sizeSquared()) > 150.0f);
+    }
+    CHECK(fleeing > 0);
+    releaseWorld(world, "02_NYC_FreeClinic");
+}
+
+TEST_CASE("the vision augmentation draws NPCs glowing and gives them their own look back", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("02_NYC_FreeClinic");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    constexpr uint8_t normalStyle = 1;
+    constexpr uint8_t translucentStyle = 3;
+    tick(*world, 30);
+    dx::UObject* npc = findActor(*world, "BumMale2");
+    REQUIRE(npc != nullptr);
+    std::vector<dx::UObject*> skins = skinsOf(npc);
+    REQUIRE(skins[1] != nullptr);
+    uint8_t style = dx::actor::Style(npc);
+    float scaleGlow = dx::actor::ScaleGlow(npc);
+    float drawScale = dx::actor::DrawScale(npc);
+    REQUIRE(style == normalStyle);
+    REQUIRE_FALSE(dx::actor::bUnlit(npc));
+
+    dx::UObject* display = objectProperty(objectProperty(objectProperty(player, "rootWindow"), "hud"), "augDisplay");
+    REQUIRE(display != nullptr);
+    *reinterpret_cast<uint32_t*>(display->propertyAddress(dx::Name("bVisionActive"))) = 1;
+    *reinterpret_cast<int32_t*>(display->propertyAddress(dx::Name("visionLevel"))) = 3;
+    *reinterpret_cast<float*>(display->propertyAddress(dx::Name("visionLevelValue"))) = 100000.0f;
+
+    int draws = 0;
+    dx::extension::setActorDrawer([&](dx::Canvas2D&, const dx::extension::ActorDrawRequest& request) {
+        if (request.actor != npc) {
+            return;
+        }
+        draws++;
+        CHECK(dx::actor::Style(npc) == translucentStyle);
+        CHECK(dx::actor::bUnlit(npc));
+        CHECK(dx::actor::ScaleGlow(npc) == 2.0f);
+        CHECK(dx::actor::DrawScale(npc) == drawScale);
+        REQUIRE(dx::actor::MultiSkins(npc, 1) != nullptr);
+        CHECK(dx::actor::MultiSkins(npc, 1)->name == dx::Name("WhiteStatic"));
+    });
+    BlankCanvas canvas;
+    dx::extension::render(canvas);
+    dx::extension::render(canvas);
+    dx::extension::setActorDrawer(nullptr);
+    CHECK(draws == 2);
+    CHECK(skinsOf(npc) == skins);
+    CHECK(dx::actor::Style(npc) == style);
+    CHECK_FALSE(dx::actor::bUnlit(npc));
+    CHECK(dx::actor::ScaleGlow(npc) == scaleGlow);
+    CHECK(dx::actor::DrawScale(npc) == drawScale);
+    releaseWorld(world, "02_NYC_FreeClinic");
+}
+
+TEST_CASE("GC DrawActor multiplies the draw scale and overrides every skin for one draw", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("02_NYC_FreeClinic");
+    dx::UObject* npc = findActor(*world, "BumMale2");
+    REQUIRE(npc != nullptr);
+    std::vector<dx::UObject*> skins = skinsOf(npc);
+    dx::UObject* skin = dx::objects::loadObject("Extension.Solid", nullptr);
+    REQUIRE(skin != nullptr);
+    REQUIRE(skins[0] != skin);
+    dx::actor::DrawScale(npc) = 1.5f;
+
+    int draws = 0;
+    dx::extension::setActorDrawer([&](dx::Canvas2D&, const dx::extension::ActorDrawRequest& request) {
+        draws++;
+        CHECK(request.actor == npc);
+        CHECK(dx::actor::DrawScale(npc) == 3.0f);
+        CHECK(skinsOf(npc) == std::vector<dx::UObject*>(9, skin));
+    });
+    BlankCanvas canvas;
+    dx::extension::state().canvas = &canvas;
+    dx::vm::Call(dx::extension::sharedGC(), dx::Name("DrawActor")).obj(npc).b(false).b(false).b(true).f(2.0f).f(1.0f).obj(skin).run();
+    dx::extension::state().canvas = nullptr;
+    dx::extension::setActorDrawer(nullptr);
+    CHECK(draws == 1);
+    CHECK(dx::actor::DrawScale(npc) == 1.5f);
+    CHECK(skinsOf(npc) == skins);
+    releaseWorld(world, "02_NYC_FreeClinic");
+}
+
+TEST_CASE("the ghost cheat flies through walls and the space outside the level", "[data]")
+{
+    std::unique_ptr<dx::World> world = freshWorld("02_NYC_FreeClinic");
+    dx::UObject* player = world->player();
+    REQUIRE(player != nullptr);
+    dx::console::execute(player, "teleport 573 -168 -272 0");
+    tick(*world, 30);
+    dx::playerpawn::bCheatsEnabled(player) = 1;
+    dx::console::execute(player, "ghost");
+    REQUIRE(dx::vm::stateName(player) == dx::Name("CheatFlying"));
+    REQUIRE_FALSE(dx::actor::bCollideWorld(player));
+    auto outside = [&]() {
+        return reinterpret_cast<dx::PointRegion*>(dx::actor::Region(player))->zoneNumber == 0;
+    };
+    uint8_t forward = dx::console::keyFromName("W");
+    dx::console::key(forward, dx::IST_Press, 0);
+    float insideStep = 0;
+    for (int i = 0; i < 600 && !outside(); i++) {
+        dx::Vector before = dx::actor::Location(player);
+        tick(*world, 1);
+        insideStep = (dx::actor::Location(player) - before).size();
+    }
+    REQUIRE(outside());
+    REQUIRE(insideStep > 5.0f);
+    dx::Vector entered = dx::actor::Location(player);
+    tick(*world, 30);
+    dx::console::key(forward, dx::IST_Release, 0);
+    CHECK((dx::actor::Location(player) - entered).size() == Catch::Approx(30.0f * insideStep).epsilon(0.05));
+    int32_t yaw = dx::pawn::ViewRotation(player).yaw;
+    dx::console::key(dx::IK_MouseX, dx::IST_Axis, 20.0f);
+    tick(*world, 1);
+    CHECK(dx::pawn::ViewRotation(player).yaw != yaw);
+    releaseWorld(world, "02_NYC_FreeClinic");
+}
+
+TEST_CASE("Ford Schick's rescue is remembered through mission 8", "[data]")
+{
+    setVanillaFixes(true);
+    CHECK(rescueLastsUntilMission(8, false));
+    CHECK_FALSE(rescueLastsUntilMission(9, false));
+    CHECK_FALSE(rescueLastsUntilMission(4, true));
+}
+
+TEST_CASE("a rescued Ford Schick meets the player at the Smuggler's in missions 4 and 8", "[data]")
+{
+    setVanillaFixes(true);
+    CHECK(fordMeetsPlayer("04_NYC_Smug", true));
+    CHECK_FALSE(fordMeetsPlayer("04_NYC_Smug", false));
+    CHECK(fordMeetsPlayer("08_NYC_Smug", true));
+    CHECK_FALSE(fordMeetsPlayer("08_NYC_Smug", false));
+}
+
+TEST_CASE("with vanilla bug fixes off Ford Schick's rescue is forgotten after mission 2", "[data]")
+{
+    setVanillaFixes(false);
+    CHECK_FALSE(rescueLastsUntilMission(4, false));
+    CHECK_FALSE(fordMeetsPlayer("04_NYC_Smug", true));
+    setVanillaFixes(true);
+}
+
+TEST_CASE("Ford Schick gives the player an augmentation upgrade in mission 8", "[data]")
+{
+    setVanillaFixes(true);
+    CHECK(fordGivesUpgrade());
+    setVanillaFixes(false);
+    CHECK_FALSE(fordGivesUpgrade());
+    setVanillaFixes(true);
+}
+
+TEST_CASE("Smuggler gives a discount in mission 4 only if Ford Schick was rescued", "[data]")
+{
+    setVanillaFixes(true);
+    CHECK(smugglerOffers(true) == std::vector<std::string> { "I'll take the range mod for 800.", "Here's 750 for the napalm canister.", "500 for an extended clip?  Sure.", "Not interested." });
+    CHECK(smugglerOffers(false) == std::vector<std::string> { "I'll give you 2400 for the range mod.", "How about you give me the napalm canister for 2250?", "Sell me the extended clip for 1500.", "Not interested." });
 }
