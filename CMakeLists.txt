@@ -31,7 +31,7 @@ ProcessorCount(CPU_COUNT)
 # Project options
 option(SKIP_QA "Skip clang-tidy and clang-format for faster builds" OFF)
 option(DEUSEXXR_PCVR "Build DeusExXR for PC headsets (Windows, Visual Studio)" OFF)
-set(DEUSEXXR_VERSION "0.2.0-alpha")
+set(DEUSEXXR_VERSION "0.2.1-alpha")
 option(SKIP_UT "Skip unit tests faster builds" OFF)
 set(DEUSEX_GAME_DATA "${CMAKE_SOURCE_DIR}/game-data" CACHE PATH "Path to the original Deus Ex game data")
 
