@@ -1867,6 +1867,16 @@ namespace dx {
                         actor::DistanceFromPlayer(a) = (actor::Location(a) - cachedPlayerLoc).size();
                     }
                 }
+            } else {
+                // Actors without a tick of their own take turns. Others read their distance: a laser or an electric beam stops
+                // for good while its visible part seems far away.
+                constexpr size_t turns = 8;
+                for (size_t i = firstDynamicActor + frame % turns; i < actors.size(); i += turns) {
+                    UObject* a = actors[i];
+                    if (a && !a->destroyed && a->data && !actor::bStatic(a)) {
+                        actor::DistanceFromPlayer(a) = (actor::Location(a) - cachedPlayerLoc).size();
+                    }
+                }
             }
 #else
             for (size_t i = firstDynamicActor; i < actors.size(); i++) {

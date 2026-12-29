@@ -37,6 +37,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 
 - The app goes straight into the game. The launcher is gone, and with it the downloads from Steam and GOG. New players [copy the game files](https://github.com/pytor19/DeusExXR/blob/vr/README.md#3-copy-your-game) to the headset themselves.
 - The download is a third smaller.
+- Electric arcs and laser beams no longer vanish after you look away from them.
 
 **Updating:** install it over the old version. Your game files, saves and settings stay.
 
