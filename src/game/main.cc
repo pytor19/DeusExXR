@@ -1975,6 +1975,49 @@ namespace {
             }
         }
 
+        // Whether the player can get at a place: from the character's eyes, the own head or the right hand.
+        static bool vrInReach(const dx::Vector& place, const dx::Vector& eyes, const dx::Vector& head, const dx::Vector& hand)
+        {
+            const float nearest = std::min({ (place - eyes).sizeSquared(), (place - head).sizeSquared(), (place - hand).sizeSquared() });
+            return nearest < VrItemReach * VrItemReach;
+        }
+
+        // The game highlights what is in line with the character's eyes and close to them. A player who bends towards an
+        // item sees the crosshair on it from somewhere else, so items and bodies under the crosshair are looked up again.
+        // Items also count when the crosshair just misses them and there is nothing else to use.
+        dx::UObject* vrItemAt(dx::UObject* player, const dx::Vector& shown, const dx::Vector& head, const dx::Vector& hand, bool nothingElse) const
+        {
+            const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
+            dx::CheckResult wall;
+            // Nobody reaches through a wall by leaning into it.
+            if (world->lineCheck(wall, eyes, head, {}, player, dx::TRACE_World)) {
+                return nullptr;
+            }
+            dx::UClass* item = dx::objects::findClass("Engine.Inventory");
+            dx::UClass* body = dx::objects::findClass("DeusEx.DeusExCarcass");
+            auto first = [&](const dx::Vector& from, float margin) -> dx::UObject* {
+                dx::UObject* best = nullptr;
+                for (const dx::CheckResult& hit : world->multiLineCheck(from, shown, { margin, margin, margin }, player, dx::TRACE_Others)) {
+                    dx::UObject* actor = hit.actor;
+                    if (!actor || actor->destroyed || dx::actor::bHidden(actor) || dx::actor::Owner(actor)
+                        || !((item && actor->isA(item)) || (margin == 0 && body && actor->isA(body))) || !vrInReach(dx::actor::Location(actor), eyes, head, hand)) {
+                        continue;
+                    }
+                    // The smaller one of two, as in the game, so that nothing hides under something else.
+                    if (!best || dx::actor::CollisionRadius(actor) < dx::actor::CollisionRadius(best)) {
+                        best = actor;
+                    }
+                }
+                return best && !world->lineCheck(wall, head, dx::actor::Location(best), {}, player, dx::TRACE_World) ? best : nullptr;
+            };
+            constexpr float miss = 2.5f;
+            dx::UObject* found = first(head, 0);
+            if (!found) {
+                found = first(hand, 0);
+            }
+            return found || !nothingElse ? found : first(head, miss);
+        }
+
         // The game's scope window while it is open, for a weapon's scope or binoculars.
         dx::UObject* vrScopeView(dx::UObject* player) const
         {
@@ -4637,14 +4680,9 @@ namespace {
                 const dx::Vector body = dx::actor::Location(player);
                 vrCompletion.update(*world, player, VrMetre);
                 rays = vrCompletion.rays(body, VrMetre);
-                // What can be picked up from here needs no pointing out, and the light would cover the crosshair.
-                const dx::Vector eyes = body + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
-                dx::UClass* item = dx::objects::findClass("Engine.Inventory");
-                dx::UClass* thing = dx::objects::findClass("DeusEx.DeusExDecoration");
+                // What is this close needs no pointing out, and the light would cover the crosshair.
                 std::erase_if(rays, [&](const game::vrtracker::Ray& ray) {
-                    dx::CheckResult hit;
-                    return ray.target && ((item && ray.target->isA(item)) || (thing && ray.target->isA(thing))) && (ray.end - eyes).size() < VrReach
-                        && !world->lineCheck(hit, eyes, ray.end, {}, player, dx::TRACE_World);
+                    return (ray.end - body).size() <= VrRayNearest * VrMetre;
                 });
                 game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
             }
@@ -5178,6 +5216,17 @@ namespace {
                     dx::CheckResult hit;
                     if (world->lineCheck(hit, start, vrTarget, {}, hero, dx::TRACE_AllColliding | dx::TRACE_OnlyProjActor)) {
                         vrTarget = hit.location;
+                    }
+                    dx::UObject** lit = vrField<dx::UObject*>(hero, "FrobTarget");
+                    if (lit && !scope && vrHands[1].tracked) {
+                        const dx::Vector hand = vr::composeEye(vrBodyLocation(hero), yaw, vrAnchor, vrHands[1].aim).location;
+                        dx::UObject* item = vrItemAt(hero, vrTarget, vrHeadCamera.location, hand, !*lit);
+                        dx::UClass* items = dx::objects::findClass("Engine.Inventory");
+                        // People come first, as in the game, and so does something smaller, like a button.
+                        const bool keep = *lit && (dx::isPawn(*lit) || (items && !(*lit)->isA(items) && dx::actor::CollisionRadius(*lit) < dx::actor::CollisionRadius(item ? item : *lit)));
+                        if (item && !keep) {
+                            *lit = item;
+                        }
                     }
                 }
                 dx::UObject* canvasActor = hasView && player ? canvas(frameWidth, frameHeight) : nullptr;
@@ -6422,8 +6471,10 @@ namespace {
         bool vrFireHeld = false;
         bool vrTriggerUses = false;
         bool vrTriggerThrows = false;
-        // How far the game lets the player reach.
-        static constexpr float VrReach = 112.0f;
+        // How far the player can reach items and bodies, 2.7 m. The game's own reach is 2.3 m, but things on the floor look closer in the headset.
+        static constexpr float VrItemReach = 130.0f;
+        // The tracker's rays are off for anything this close, in metres.
+        static constexpr float VrRayNearest = 2.3f;
         VrHold vrGripHold;
         // The text field that had the focus last. Only compared, since the game may have removed it.
         dx::UObject* vrTextField = nullptr;

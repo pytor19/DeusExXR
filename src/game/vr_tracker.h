@@ -17,8 +17,6 @@ namespace game::vrtracker {
         dx::Vector end;
         // In metres.
         float distance = 0;
-        // Closer than the circle, only the place itself is marked.
-        bool near = false;
         // One is as bright as white is.
         dx::Vector colour { 1, 1, 1 };
     };

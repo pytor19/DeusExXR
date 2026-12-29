@@ -217,7 +217,6 @@ namespace game::vrtracker {
             const bool steep = flat < std::abs(way.z) * 0.15f || flat < 0.3f * metre;
             ray.angle = steep && before != old.end() ? before->angle : std::atan2(way.y, way.x);
             ray.distance = way.size() / metre;
-            ray.near = ray.distance < 1.0f;
         }
         // Keeps the numbers of neighbours apart.
         constexpr float apart = 14.0f * dx::Pi / 180.0f;
@@ -244,10 +243,6 @@ namespace game::vrtracker {
     {
         const dx::Vector faint = ray.colour * RayStrength;
         const dx::Vector clear = ray.colour * NumberStrength;
-        if (ray.near) {
-            addDot(out, ray.end, eye, 0.06f * metre, clear);
-            return;
-        }
         const dx::Vector along = ray.end - ray.start;
         const float length = along.size();
         addDot(out, ray.start, eye, 0.012f * metre, clear);
@@ -421,7 +416,8 @@ namespace game::vrtracker {
             if (dx::UTexture* cursor = art("DeusExCursor1")) {
                 const float w = static_cast<float>(cursor->width());
                 const float h = static_cast<float>(cursor->height());
-                target.drawTile(cursor, pointer.x, pointer.y, w, h, 0, 0, w, h, { 1, 1, 1, 1 }, dx::BlendStyle::Masked, false);
+                // The tip of the arrow is in the middle of the picture.
+                target.drawTile(cursor, pointer.x - w / 2, pointer.y - h / 2, w, h, 0, 0, w, h, { 1, 1, 1, 1 }, dx::BlendStyle::Masked, false);
             }
         }
     }

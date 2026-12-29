@@ -71,7 +71,7 @@ For players who want to find everything. It covers the current mission, and is o
 | **Weapon types** | Red | Weapons you are not carrying, the nearest of each type |
 | **Supplies** | White | Ammunition, armour, medkits, tools, food and drink within 25 metres. If ticked, all of them get a ray |
 
-Rays start around your waist, show the distance in metres, and go through walls. They go out for things within your reach. Some experience comes from events, so it is listed without a distance or a ray.
+Rays start around your waist, show the distance in metres, and go through walls. They turn off for things 2.3 metres away or closer. Some experience comes from events, so it is listed without a distance or a ray.
 
 While the tracker is on, the label of a body also says whether it has credits or items on it. What you have found is kept in your saved games.
 
