@@ -182,36 +182,6 @@ namespace vr {
         return y > 0 ? 1 : -1;
     }
 
-    // A headset shows pictures at even intervals, but SteamVR's forecast of when it shows the next one wanders
-    // by a millisecond or so. Moving the player by that would make running look rough. This gives each frame
-    // the headset's even interval, and makes up any difference slowly, so that no time is lost.
-    class FramePace {
-    public:
-        // Seconds since the last frame by the forecast, and the interval that the headset claims.
-        double step(double elapsed, double claimed)
-        {
-            if (interval <= 0) {
-                interval = claimed;
-            }
-            if (elapsed <= 0 || elapsed > 0.25 || interval <= 0) {
-                owed = 0;
-                return std::fmin(std::fmax(elapsed, 0.0), 0.25);
-            }
-            const double shown = std::fmax(1.0, std::round((elapsed + owed) / interval));
-            if (elapsed > interval * 0.6 && elapsed < interval * 1.6) {
-                interval += (elapsed - interval) * 0.03;
-            }
-            owed += elapsed - shown * interval;
-            const double repaid = owed * 0.05;
-            owed -= repaid;
-            return shown * interval + repaid;
-        }
-
-    private:
-        double interval = 0;
-        double owed = 0;
-    };
-
     // Yaw change in game units (65536 per turn). The squared response keeps small pushes precise.
     inline float smoothTurn(float axis, float delta, float degreesPerSecond, float deadzone = 0.25f)
     {

@@ -4897,7 +4897,6 @@ namespace {
                     dx::actor::bHidden(actor) = 1;
                 }
                 for (size_t i = 0; i < poses.size(); i++) {
-                    const float eyeStart = dx::profNowMs();
                     if (vrSession->beginEye(i)) {
                         if (i == 0) {
                             renderer->beginFrame(vrSession->width(), vrSession->height());
@@ -4961,7 +4960,6 @@ namespace {
                         saveVrShot(i == 0 ? "" : ".right.bmp");
                     }
                     vrSession->endEye(i);
-                    vrEyeMs[i] = dx::profNowMs() - eyeStart;
                 }
                 for (dx::UObject* actor : vrShotHidden) {
                     dx::actor::bHidden(actor) = 0;
@@ -4977,86 +4975,21 @@ namespace {
             vrSession->endFrame();
         }
 
-        // Uneven steps make running look rough even when no frame is late. This notes how far the player's
-        // speed over the ground, and the length of a frame, stray from one frame to the next.
-        void measureVrSteps()
-        {
-            dx::UObject* player = vrPlayer();
-            const float delta = vrSession->frameDelta();
-            if (!player || delta <= 0) {
-                vrStepSpeed = 0;
-                return;
-            }
-            vrShortest = std::min(vrShortest, delta);
-            vrLongest = std::max(vrLongest, delta);
-            vrForecastShortest = std::min(vrForecastShortest, vrSession->forecastDelta());
-            vrForecastLongest = std::max(vrForecastLongest, vrSession->forecastDelta());
-            const dx::Vector place = dx::actor::Location(player);
-            const float speed = (place - vrStepPlace).size2D() / delta;
-            vrStepPlace = place;
-            const float eyes = vrBodyLocation(player).z;
-            if (vrStepSpeed > 0) {
-                const float rise = std::fabs(eyes - vrStepEyes);
-                vrStepRise = std::max(vrStepRise, rise);
-                vrStepRises += rise > 0.05f ? 1 : 0;
-            }
-            vrStepEyes = eyes;
-            if (speed > 100.0f && speed < 2000.0f) {
-                if (vrStepSpeed > 0) {
-                    const float change = std::fabs(speed - vrStepSpeed) / vrStepSpeed;
-                    vrStepCount++;
-                    vrStepUneven += change > 0.05f ? 1 : 0;
-                    vrStepWorst = std::max(vrStepWorst, change);
-                    vrStepSum += speed;
-                }
-                vrStepSpeed = speed;
-            } else {
-                vrStepSpeed = 0;
-            }
-        }
-
         void logVrFrame(float tickMs, float drawMs)
         {
-            if (pcVr) {
-                measureVrSteps();
-            }
             vrTickMs += tickMs;
             vrDrawMs += drawMs;
             vrWorstMs = std::max(vrWorstMs, tickMs + drawMs);
-            const auto& slow = renderer->stats();
-            if (pcVr && tickMs + drawMs > 9.0f && viewportTime - vrSlowLogged > 0.5) {
-                vrSlowLogged = viewportTime;
-                SDL_Log("DeusExXR_VR: slow frame, game=%.1fms eyes=%.1fms: left=%.1f right=%.1f(occ=%.1f sky=%.1f bsp=%.1f act=%.1f lightmaps=%d) hud=%.1f",
-                    static_cast<double>(tickMs), static_cast<double>(drawMs), static_cast<double>(vrEyeMs[0]), static_cast<double>(vrEyeMs[1]),
-                    static_cast<double>(slow.occludeMs), static_cast<double>(slow.skyMs), static_cast<double>(slow.bspMs), static_cast<double>(slow.actorsMs),
-                    slow.lightmapUploads, static_cast<double>(profHudMs));
-            }
             if (++vrFrames < 360) {
                 return;
             }
             const auto count = static_cast<float>(vrFrames);
             const auto& st = renderer->stats();
-            SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms wait=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
+            SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
                 static_cast<double>(vrSession->refreshRate()), vrSession->takeMissedFrames(), vrFrames,
-                static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrSession->takeWaitedMs() / count), static_cast<double>(vrWorstMs),
+                static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrWorstMs),
                 static_cast<double>(st.lightsMs), static_cast<double>(st.occludeMs), static_cast<double>(st.skyMs),
                 static_cast<double>(st.bspMs), static_cast<double>(st.actorsMs), st.drawCalls, st.triangles);
-            if (pcVr) {
-                SDL_Log("DeusExXR_VR: steps: forecast %.2f to %.2f ms, used %.2f to %.2f ms, running %d frames at %.0f, uneven %d, worst %.0f%%, up or down %d, worst %.2f",
-                    static_cast<double>(vrForecastShortest) * 1e3, static_cast<double>(vrForecastLongest) * 1e3, static_cast<double>(vrShortest) * 1e3,
-                    static_cast<double>(vrLongest) * 1e3, vrStepCount, static_cast<double>(vrStepCount ? vrStepSum / static_cast<float>(vrStepCount) : 0.0f), vrStepUneven,
-                    static_cast<double>(vrStepWorst) * 100.0, vrStepRises, static_cast<double>(vrStepRise));
-                vrStepRise = 0;
-                vrStepRises = 0;
-                vrShortest = 1;
-                vrLongest = 0;
-                vrForecastShortest = 1;
-                vrForecastLongest = 0;
-                vrStepCount = 0;
-                vrStepUneven = 0;
-                vrStepWorst = 0;
-                vrStepSum = 0;
-            }
             vrFrames = 0;
             vrTickMs = 0;
             vrDrawMs = 0;
@@ -6182,19 +6115,6 @@ namespace {
         size_t vrPointerHand = 1;
         bool vrFireHeld = false;
         bool vrTriggerUses = false;
-        dx::Vector vrStepPlace;
-        float vrStepSpeed = 0;
-        float vrStepEyes = 0;
-        float vrStepRise = 0;
-        int vrStepRises = 0;
-        float vrStepSum = 0;
-        float vrStepWorst = 0;
-        int vrStepCount = 0;
-        int vrStepUneven = 0;
-        float vrShortest = 1;
-        float vrLongest = 0;
-        float vrForecastShortest = 1;
-        float vrForecastLongest = 0;
         VrHold vrGripHold;
         // The text field that had the focus last. Only compared, since the game may have removed it.
         dx::UObject* vrTextField = nullptr;
@@ -6219,8 +6139,6 @@ namespace {
         float vrTickMs = 0;
         float vrDrawMs = 0;
         float vrWorstMs = 0;
-        std::array<float, 2> vrEyeMs {};
-        double vrSlowLogged = 0;
 #endif
         Options options;
         std::unique_ptr<dx::SceneRenderer> renderer;
