@@ -15,6 +15,7 @@
 #include "engine/resources.h"
 #include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
+#include "engine/ladder_hooks.h"
 #include "engine/spawn_hooks.h"
 #include "engine/world.h"
 #include "extension/extension.h"
@@ -1088,6 +1089,7 @@ namespace {
         void setVrSession(vr::Session* session)
         {
             vrSession = session;
+            dx::ladderHooks().handAims = session != nullptr;
         }
 #endif
 

@@ -2,6 +2,7 @@
 #include "core/random.h"
 #include "core/vm.h"
 #include "engine/actor.h"
+#include "engine/ladder_hooks.h"
 #include "engine/rumble_hooks.h"
 #include "engine/world.h"
 
@@ -61,6 +62,10 @@ namespace dx {
             float along = delta.dot(forward);
             int32_t pitch = pawn::ViewRotation(a).pitch & 65535;
             float angle = static_cast<float>(pitch > 32768 ? pitch - 65536 : pitch) * Pi / 32768.0f;
+            if (ladderHooks().handAims) {
+                // A hand rarely points upwards while climbing, so only pointing clearly down leads down.
+                angle = (pitch > 32768 && pitch < 61000) ? -1.3f : 1.3f;
+            }
             Vector climb = delta + forward * (along * (std::cos(angle) - 1.0f)) + Vector { 0, 0, along * 0.5f * std::sin(angle) };
             CheckResult hit;
             move(a, climb, hit);
