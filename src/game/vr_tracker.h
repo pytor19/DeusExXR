@@ -43,6 +43,7 @@ namespace game::vrtracker {
     struct Group {
         std::string name;
         int found = 0;
+        // Below zero when there is nothing to complete, only what is nearby.
         int total = 0;
         bool rays = false;
     };
@@ -71,7 +72,7 @@ namespace game::vrtracker {
     // In the units of the game's own screens, which are shown at twice their size.
     constexpr int PageWidth = 320;
     constexpr int PageHeight = 400;
-    constexpr size_t PageEntries = 6;
+    constexpr size_t PageEntries = 5;
 
     // Something on the page that can be pressed.
     struct Spot {

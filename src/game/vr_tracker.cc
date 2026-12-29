@@ -243,7 +243,7 @@ namespace game::vrtracker {
         constexpr std::array<const char*, 4> ChoiceNames { "Off", "Nearest", "Nearest 3", "Tracked" };
         constexpr std::array<float, 4> ChoiceWidths { 38, 62, 72, 62 };
         constexpr float GroupsTop = 88;
-        constexpr float GroupStep = 24;
+        constexpr float GroupStep = 22;
         constexpr float BoxWidth = 20;
         constexpr float EntryStep = 21;
 
@@ -363,7 +363,7 @@ namespace game::vrtracker {
                 target.drawTile(box, PageLeft, y + 1, 16, 16, 0, 0, 16, 16, boxLit ? colours.focus : colours.text, dx::BlendStyle::Masked, false);
             }
             text(bold, group.name, PageLeft + BoxWidth + 2, y + 2, lit ? colours.focus : colours.text);
-            textRight(bold, std::to_string(group.found) + " / " + std::to_string(group.total), PageRight, y + 2, lit || group.found < group.total ? colours.focus : colours.text);
+            textRight(bold, group.total < 0 ? std::to_string(group.found) + " nearby" : std::to_string(group.found) + " / " + std::to_string(group.total), PageRight, y + 2, lit || group.found < group.total ? colours.focus : colours.text);
         }
 
         if (!page.groups.empty()) {

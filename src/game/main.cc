@@ -3009,7 +3009,7 @@ namespace {
             if (verb == "vrcheck") {
                 if (dx::UObject* hero = vrPlayer()) {
                     vrCompletion.forget();
-                    vrCompletion.update(*world, hero);
+                    vrCompletion.update(*world, hero, VrMetre);
                     SDL_Log("DeusExXR_VR: check %s", vrCompletion.check().c_str());
                 }
                 return true;
@@ -4628,7 +4628,7 @@ namespace {
             std::vector<game::vrtracker::Ray> rays;
             if (vrTracker && player) {
                 const dx::Vector body = dx::actor::Location(player);
-                vrCompletion.update(*world, player);
+                vrCompletion.update(*world, player, VrMetre);
                 rays = vrCompletion.rays(body);
                 game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
             }

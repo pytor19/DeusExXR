@@ -139,6 +139,22 @@ namespace game::vrcompletion {
             return false;
         }
 
+        // Things to use up: ammunition, armour, medkits, tools, food.
+        bool supply(const dx::UClass* cls)
+        {
+            const dx::UClass* pickup = dx::objects::findClass("Engine.Pickup");
+            if (!pickup || !cls->isChildOf(pickup) || upgrade(cls)) {
+                return false;
+            }
+            for (const char* name : { "DeusEx.NanoKey", "DeusEx.NanoKeyRing", "DeusEx.Credits", "DeusEx.Binoculars", "DeusEx.POVCorpse" }) {
+                const dx::UClass* other = dx::objects::findClass(name);
+                if (other && cls->isChildOf(other)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         std::string itemName(dx::UObject* object)
         {
             const std::string* name = field<std::string>(object, "ItemName");
@@ -164,7 +180,7 @@ namespace game::vrcompletion {
         left.clear();
     }
 
-    void Tracker::update(dx::World& world, dx::UObject* player)
+    void Tracker::update(dx::World& world, dx::UObject* player, float metre)
     {
         readChoices();
         const double now = world.timeSeconds;
@@ -218,6 +234,8 @@ namespace game::vrcompletion {
         auto leave = [&](Type type, std::string name, dx::UObject* actor) {
             left.push_back({ type, std::move(name), 0, actor, dx::actor::Location(actor), actor->name.str() });
         };
+        const float reach = 10.0f * metre;
+        auto nearby = [&](dx::UObject* actor) { return (dx::actor::Location(actor) - body).sizeSquared() <= reach * reach; };
         for (dx::UObject* actor : world.actors) {
             if (!actor || actor->destroyed || !actor->data) {
                 continue;
@@ -245,6 +263,11 @@ namespace game::vrcompletion {
                     offer(cls, actor);
                 }
             } else if (box && cls->isChildOf(box)) {
+                dx::UObject** first = field<dx::UObject*>(actor, "contents");
+                dx::UClass* content = first ? dx::cast<dx::UClass>(*first) : nullptr;
+                if (content && nearby(actor) && supply(content)) {
+                    leave(Supplies, itemName(content->defaultObject), actor);
+                }
                 for (const char* slot : { "contents", "content2", "content3" }) {
                     dx::UObject** held = field<dx::UObject*>(actor, slot);
                     dx::UClass* inside = held ? dx::cast<dx::UClass>(*held) : nullptr;
@@ -259,6 +282,10 @@ namespace game::vrcompletion {
             } else if (upgrade(cls)) {
                 if (!dx::actor::Owner(actor)) {
                     leave(Upgrades, itemName(actor), actor);
+                }
+            } else if (nearby(actor) && supply(cls)) {
+                if (!dx::actor::Owner(actor)) {
+                    leave(Supplies, itemName(actor), actor);
                 }
             } else if (dx::isPawn(actor) && actor != player) {
                 speakers.push_back(actor);
@@ -307,6 +334,7 @@ namespace game::vrcompletion {
                 left.push_back(it->second);
             }
         }
+        found[Supplies] = static_cast<int>(std::count_if(left.begin(), left.end(), [](const Left& one) { return one.type == Supplies; }));
         auto addAward = [&](int worth, int given) {
             total[Experience]++;
             found[Experience] += given > 0 ? 1 : 0;
@@ -358,8 +386,8 @@ namespace game::vrcompletion {
         }
         std::string text = map;
         const auto weapons = std::count_if(std::begin(vrtracker::WeaponPlaces), std::end(vrtracker::WeaponPlaces), [&](const WeaponPlace& place) { return place.map == level->map; });
-        const std::array<int, TypeCount> held { 0, level->upgrades, level->dataCubes, level->nanokeys, static_cast<int>(weapons) };
-        for (size_t type = Upgrades; type < TypeCount; type++) {
+        const std::array<int, TypeCount> held { 0, level->upgrades, level->dataCubes, level->nanokeys, static_cast<int>(weapons), 0 };
+        for (size_t type = Upgrades; type < Supplies; type++) {
             const auto here = std::count_if(left.begin(), left.end(), [&](const Left& one) { return one.type == static_cast<Type>(type); });
             text += " " + std::to_string(here) + "/" + std::to_string(held[type]);
         }
@@ -397,7 +425,7 @@ namespace game::vrcompletion {
 
     vrtracker::Page Tracker::page(const dx::Vector& body, float metre) const
     {
-        static constexpr std::array<const char*, TypeCount> names { "Experience", "Upgrades", "Data cubes", "Nanokeys", "Weapon types" };
+        static constexpr std::array<const char*, TypeCount> names { "Experience", "Upgrades", "Data cubes", "Nanokeys", "Weapon types", "Supplies" };
         vrtracker::Page page;
         page.choice = choice;
         page.shown = shown;
@@ -408,10 +436,13 @@ namespace game::vrcompletion {
         page.place = title;
         page.summary = std::to_string(points) + " of " + std::to_string(allPoints) + " points";
         for (size_t type = 0; type < TypeCount; type++) {
-            page.groups.push_back({ names[type], found[type], total[type], (types & (1 << static_cast<int>(type))) != 0 });
+            page.groups.push_back({ names[type], found[type], type == Supplies ? -1 : total[type], (types & (1 << static_cast<int>(type))) != 0 });
         }
         const std::vector<const Left*> list = listed(body);
         page.listed = list.empty() ? std::string(names[shown]) + ": nothing left here" : std::string(names[shown]) + " left here";
+        if (shown == Supplies) {
+            page.listed = list.empty() ? "No supplies within 10 m" : "Supplies within 10 m";
+        }
         const int elsewhere = total[shown] - found[shown] - static_cast<int>(list.size());
         page.elsewhere = elsewhere > 0 ? std::to_string(elsewhere) + " elsewhere" : std::string();
         for (const Left* one : list) {
@@ -435,7 +466,7 @@ namespace game::vrcompletion {
             return rays;
         }
         for (const Left& one : left) {
-            const bool wanted = choice == chosen ? tracked.contains(one.key) : (types & (1 << one.type)) != 0;
+            const bool wanted = choice == chosen ? tracked.contains(one.key) : one.type != Supplies && (types & (1 << one.type)) != 0;
             if (one.actor && wanted) {
                 vrtracker::Ray ray;
                 ray.target = one.actor;
@@ -448,6 +479,17 @@ namespace game::vrcompletion {
         rays.erase(std::unique(rays.begin(), rays.end(), [](const auto& a, const auto& b) { return a.target == b.target; }), rays.end());
         const size_t most = choice == nearest ? 1 : nearestThree + 1;
         rays.resize(std::min(rays.size(), most));
+        // All supplies nearby, besides whatever else is pointed at.
+        constexpr size_t crowd = 20;
+        for (const Left& one : left) {
+            if (one.type == Supplies && (types & (1 << Supplies)) != 0 && rays.size() < crowd
+                && std::none_of(rays.begin(), rays.end(), [&](const vrtracker::Ray& ray) { return ray.target == one.actor; })) {
+                vrtracker::Ray ray;
+                ray.target = one.actor;
+                ray.end = one.place;
+                rays.push_back(ray);
+            }
+        }
         return rays;
     }
 

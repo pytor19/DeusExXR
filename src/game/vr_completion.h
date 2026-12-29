@@ -16,7 +16,7 @@ namespace game::vrcompletion {
 
     class Tracker {
     public:
-        void update(dx::World& world, dx::UObject* player);
+        void update(dx::World& world, dx::UObject* player, float metre);
         void forget();
         // What this level holds now, and what the table says, for tests.
         std::string check() const;
@@ -28,7 +28,7 @@ namespace game::vrcompletion {
 
     private:
         // The numbers are kept in saved games, so new ones go last.
-        enum Type { Experience, Upgrades, DataCubes, Nanokeys, Weapons, TypeCount };
+        enum Type { Experience, Upgrades, DataCubes, Nanokeys, Weapons, Supplies, TypeCount };
 
         struct Left {
             Type type = Experience;
