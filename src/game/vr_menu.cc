@@ -1,0 +1,168 @@
+#include "game/vr_play.h"
+
+namespace game {
+    namespace {
+        struct Text {
+            const char* choice;
+            const char* action;
+            const char* actionPt;
+            const char* help;
+            const char* helpPt;
+        };
+
+        constexpr Text Texts[] = {
+            { "MenuChoice_VREnhancements", "VR Visual |&Enhancements", "|&Melhorias Visuais em VR",
+                "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.",
+                "Adiciona o que o jogo original não mostrava, como o feixe do laser, acessórios nas armas e a camuflagem." },
+            { "MenuChoice_VRTracker", "Completion |&Tracker", "|&Rastreador",
+                "Lists what is left to find in this mission beside the Goals screen, can point the way to it, and shows whether a body has anything on it.",
+                "Lista o que falta encontrar nesta missão ao lado da tela de Objetivos, pode apontar o caminho e mostra se um corpo tem algo." },
+            { "MenuChoice_VRResolution", "Headset |&Resolution", "|&Resolução do Visor",
+                "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.",
+                "Tamanho da imagem de cada olho em relação ao recomendado pelo visor. Valores maiores são mais nítidos e reduzem o desempenho." },
+        };
+
+        // Made for a phone or a monitor.
+        constexpr const char* Hidden[] = {
+            "MenuChoice_TouchOverlaysEnabled", "MenuChoice_TouchOverlayOpacity", "MenuChoice_TouchOverlayScale", "MenuChoice_TouchLookSensitivity",
+            "MenuChoice_TouchLayout", "MenuChoice_TouchCompassAction", "MenuChoice_TouchSmartContext",
+            "MenuChoice_GyroAimMode", "MenuChoice_GyroSensitivity", "MenuChoice_GyroAxisMode", "MenuChoice_GyroInvertY",
+            // The vibration always goes to the headset's controllers.
+            "MenuChoice_RumbleTarget",
+            // The headset sets the pace itself.
+            "MenuChoice_VSync",
+        };
+
+        int32_t& number(dx::UObject* object, const char* name)
+        {
+            return *reinterpret_cast<int32_t*>(object->propertyAddress(dx::Name(name)));
+        }
+
+        dx::UObject*& choiceAt(dx::UClass* page, int index)
+        {
+            return *reinterpret_cast<dx::UObject**>(page->defaultObject->propertyAddress(dx::Name("choices"), index));
+        }
+
+        void setText(dx::UObject* object, const char* name, const char* text, int index = 0)
+        {
+            *reinterpret_cast<std::string*>(object->propertyAddress(dx::Name(name), index)) = dx::deusex::utf8ToCp1252(text);
+        }
+
+        // Makes a page that has room for some rows shorter, so that fewer fit.
+        void shortenPage(dx::UClass* page, int from, int to)
+        {
+            dx::UObject* defaults = page->defaultObject;
+            const int spare = (from - to) * number(defaults, "choiceVerticalGap");
+            if (spare <= 0) {
+                return;
+            }
+            const int end = number(defaults, "choiceStartY") + to * number(defaults, "choiceVerticalGap") - 4;
+            int32_t& height = number(defaults, "ClientHeight");
+            dx::deusex::spliceMenuBackground(defaults, height, number(defaults, "textureRows") * 256);
+            dx::deusex::spliceMenuBackground(defaults, end, end + spare);
+            height -= spare;
+            number(defaults, "helpPosY") -= spare;
+        }
+
+        // Extra pages are copies of the game's options page, which has nine rows.
+        constexpr int OriginalRows = 9;
+
+        // A page that was made longer may have lost the lower end of its background. This brings the original back.
+        void restorePage(dx::UClass* page)
+        {
+            dx::UObject* defaults = page->defaultObject;
+            dx::UObject* original = page->superClass()->defaultObject;
+            for (const char* name : { "textureRows", "ClientHeight", "helpPosY" }) {
+                number(defaults, name) = number(original, name);
+            }
+            const dx::Name tiles("clientTextures");
+            for (int i = 0; i < page->findProperty(tiles)->arrayDim; i++) {
+                *reinterpret_cast<dx::UObject**>(defaults->propertyAddress(tiles, i)) = *reinterpret_cast<dx::UObject**>(original->propertyAddress(tiles, i));
+            }
+        }
+
+        // Takes the rows out that make no sense in a headset, and closes the gaps.
+        void hideRows(dx::UClass* page)
+        {
+            const int slots = page->findProperty(dx::Name("choices"))->arrayDim;
+            int rows = 0;
+            int kept = 0;
+            for (int i = 0; i < slots; i++) {
+                dx::UObject* choice = choiceAt(page, i);
+                if (!choice) {
+                    continue;
+                }
+                rows++;
+                choiceAt(page, i) = nullptr;
+                if (std::none_of(std::begin(Hidden), std::end(Hidden), [&](const char* name) { return choice->name == dx::Name(name); })) {
+                    choiceAt(page, kept++) = choice;
+                }
+            }
+            if (rows > OriginalRows && kept <= OriginalRows) {
+                restorePage(page);
+                rows = OriginalRows;
+            }
+            shortenPage(page, rows, kept);
+        }
+
+        void setDefault(const char* choice, int value)
+        {
+            if (dx::UClass* found = dx::objects::findClass(std::string("DeusEx.") + choice)) {
+                number(found->defaultObject, "defaultValue") = value;
+            }
+        }
+    }
+
+    // The game's own settings pages without what is no use in a headset, and one more page. Returns that page.
+    dx::UClass* VrPlay::addMenus(dx::UClass* gameplay, dx::UClass* graphics)
+    {
+        hideRows(gameplay);
+        hideRows(graphics);
+        if (dx::UClass* controls = dx::objects::findClass("DeusEx.MenuScreenControls")) {
+            hideRows(controls);
+        }
+        // Restore Defaults returns to the VR preset.
+        setDefault("MenuChoice_Anisotropy", 2);
+        setDefault("MenuChoice_Trilinear", 1);
+        setDefault("MenuChoice_Multisampling", 1);
+        setDefault("MenuChoice_DetailDistance", 1);
+
+        vrOptionsScreen = createScreen("MenuScreenVROptions", "VR Options");
+        addSwitchChoice(vrOptionsScreen, 0, Texts[0].choice, Texts[0].action, Texts[0].help, vrgraphics::EnhancementsKey, true);
+        addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::TrackerKey, false);
+        addEnumChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
+        shortenPage(vrOptionsScreen, OriginalRows, 3);
+        vrcompletion::watchAwards();
+        return vrOptionsScreen;
+    }
+
+    void VrPlay::localizeMenus(bool portuguese)
+    {
+        if (!vrOptionsScreen) {
+            return;
+        }
+        dx::UObject* page = vrOptionsScreen->defaultObject;
+        setText(page, "Title", portuguese ? "Opções de VR" : "VR Options");
+        if (dx::UClass* window = dx::objects::findClass("DeusEx.MenuUIWindow")) {
+            for (const char* name : { "btnLabelOK", "btnLabelCancel", "btnLabelPrevious", "btnLabelResetToDefaults" }) {
+                const uint8_t* from = window->defaultObject->propertyAddress(dx::Name(name));
+                uint8_t* to = page->propertyAddress(dx::Name(name));
+                if (from && to) {
+                    *reinterpret_cast<std::string*>(to) = *reinterpret_cast<const std::string*>(from);
+                }
+            }
+        }
+        for (const Text& text : Texts) {
+            dx::UClass* choice = dx::objects::findClass(std::string("DeusEx.") + text.choice);
+            if (!choice) {
+                continue;
+            }
+            setText(choice->defaultObject, "actionText", portuguese ? text.actionPt : text.action);
+            setText(choice->defaultObject, "helpText", portuguese ? text.helpPt : text.help);
+            if (choice->isChildOf(dx::objects::findClass("DeusEx.MenuChoice_DetailTextures"))) {
+                setText(choice->defaultObject, "enumText", portuguese ? "Desl." : "Off", 0);
+                setText(choice->defaultObject, "enumText", portuguese ? "Lig." : "On", 1);
+            }
+        }
+    }
+}

@@ -6,41 +6,25 @@
 #include "core/vm.h"
 #include "deusex/deusex.h"
 #include "engine/actor.h"
-#include "engine/actor_selection.h"
 #include "engine/canvas_hooks.h"
 #include "engine/console.h"
 #include "engine/input.h"
 #include "engine/props_deusex.h"
-#include "engine/props_extension.h"
 #include "engine/resources.h"
 #include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
-#include "engine/ladder_hooks.h"
-#include "engine/spawn_hooks.h"
 #include "engine/world.h"
 #include "extension/extension.h"
 #include "game/gyro_aim.h"
 #include "game/perf_overlay.h"
 #include "game/rumble.h"
 #include "game/touch_overlay.h"
-#include "game/vr_completion.h"
-#include "game/vr_effects.h"
-#include "game/vr_graphics.h"
-#include "game/vr_gun.h"
-#include "game/vr_tracker.h"
-#include "game/vr_update.h"
+#include "game/vr_game.h"
 #ifdef OPENDEX_HAS_DXLAUNCHER
 #include "launcher/opende_launcher.h"
 #endif
 #include "render/lighting.h"
 #include "render/scene_renderer.h"
-#ifdef OPENDEX_HAS_VR
-#include "vr/vr_session.h"
-#ifdef _WIN32
-#include "vr/windows/game_setup.h"
-#include "vr/windows/steamvr.h"
-#endif
-#endif
 
 #ifdef OPENDE_PGO_GEN
 #include <cerrno>
@@ -86,13 +70,6 @@ namespace {
     constexpr bool browser = true;
 #else
     constexpr bool browser = false;
-#endif
-
-    // On a PC, the window next to the headset view only shows what the player sees.
-#if defined(OPENDEX_HAS_VR) && defined(_WIN32)
-    constexpr bool pcVr = true;
-#else
-    constexpr bool pcVr = false;
 #endif
 
     uint8_t translateKey(SDL_Keycode key)
@@ -226,8 +203,7 @@ namespace {
         int height = 720;
         bool sizeGiven = false;
         bool noLauncher = false;
-        std::string steamVr;
-        bool vr = pcVr;
+        game::VrOptions vr;
         std::vector<std::string> commands;
         std::vector<std::pair<int, std::string>> actions;
     };
@@ -259,12 +235,8 @@ namespace {
                 options.launcherFonts = argv[++i];
             } else if (arg == "--no-launcher") {
                 options.noLauncher = true;
-            } else if (arg == "--vr") {
-                options.vr = true;
-            } else if (arg == "--steamvr" && i + 1 < argc) {
-                options.steamVr = argv[++i];
-            } else if (arg == "--no-vr") {
-                options.vr = false;
+            } else if (options.vr.parse(argc, argv, i)) {
+                continue;
             } else if (arg == "--exec" && i + 1 < argc) {
                 options.commands.push_back(argv[++i]);
             } else if (arg == "--at" && i + 1 < argc) {
@@ -440,7 +412,6 @@ namespace {
 
         dx::UClass* extraGameplayScreen = nullptr;
         dx::UClass* extraGraphicsScreen = nullptr;
-        dx::UClass* vrOptionsScreen = nullptr;
         dx::UClass* languageChoiceClass = nullptr;
         bool hasDxControllerMenu = false;
 
@@ -460,12 +431,9 @@ namespace {
             if (extraGraphicsScreen && extraGraphicsScreen->defaultObject) {
                 setStringProp(extraGraphicsScreen->defaultObject, "Title", pt ? "Opções Extras de Vídeo" : "Extra Graphics Options");
             }
-            if (vrOptionsScreen) {
-                setStringProp(vrOptionsScreen->defaultObject, "Title", pt ? "Opções de VR" : "VR Options");
-            }
             if (dx::UClass* uiWindow = dx::objects::findClass("DeusEx.MenuUIWindow")) {
                 if (dx::UObject* uiDef = uiWindow->defaultObject) {
-                    for (dx::UClass* extraScreen : { extraGameplayScreen, extraGraphicsScreen, vrOptionsScreen }) {
+                    for (dx::UClass* extraScreen : { extraGameplayScreen, extraGraphicsScreen }) {
                         if (!extraScreen || !extraScreen->defaultObject) {
                             continue;
                         }
@@ -586,18 +554,6 @@ namespace {
                   "Waits for the display refresh. Adaptive skips the wait when a frame is late.",
                   "Aguarda a atualização da tela. Adaptativo evita a espera quando um quadro atrasa.",
                   { "Off", "On", "Adaptive" }, { "Desl.", "Lig.", "Adaptativo" } },
-                { "DeusEx.MenuChoice_VREnhancements", "VR Visual |&Enhancements", "|&Melhorias Visuais em VR",
-                  "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.",
-                  "Adiciona o que o jogo original não mostrava, como o feixe do laser, acessórios nas armas e a camuflagem.",
-                  { "Off", "On" }, { "Desl.", "Lig." } },
-                { "DeusEx.MenuChoice_VRTracker", "Completion |&Tracker", "|&Rastreador",
-                  "Lists what is left to find in this mission beside the Goals screen, can point the way to it, and shows whether a body has anything on it.",
-                  "Lista o que falta encontrar nesta missão ao lado da tela de Objetivos, pode apontar o caminho e mostra se um corpo tem algo.",
-                  { "Off", "On" }, { "Desl.", "Lig." } },
-                { "DeusEx.MenuChoice_VRResolution", "Headset |&Resolution", "|&Resolução do Visor",
-                  "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.",
-                  "Tamanho da imagem de cada olho em relação ao recomendado pelo visor. Valores maiores são mais nítidos e reduzem o desempenho.",
-                  { "80%", "90%", "100%", "110%", "120%", "130%" }, { "80%", "90%", "100%", "110%", "120%", "130%" } },
                 { "DeusEx.MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "L|&imite de Quadros",
                   "Caps the frame rate to save power and reduce heat.",
                   "Limita a taxa de quadros para economizar bateria e reduzir o aquecimento.",
@@ -636,6 +592,9 @@ namespace {
             if (dx::UClass* choiceBase = dx::objects::findClass("DeusEx.MenuUIChoice"); choiceBase && choiceBase->defaultObject) {
                 setStringProp(choiceBase->defaultObject, "FalseTrue", "False", 0);
                 setStringProp(choiceBase->defaultObject, "FalseTrue", "True", 1);
+            }
+            if (vrGame) {
+                vrGame->localizeMenus(pt);
             }
         }
 
@@ -705,20 +664,17 @@ namespace {
             extraGraphicsScreen = screen;
             std::string trilinearStr = dx::config::system().get("OpenGLDrv.OpenGLRenderDevice", "UseTrilinear").value_or("False");
             bool trilinear = trilinearStr == "True" || trilinearStr == "true" || trilinearStr == "Verdadeiro" || trilinearStr == "verdadeiro";
-            // In a headset, Restore Defaults returns to the VR preset.
-            addEnumChoice(screen, 0, "MenuChoice_Anisotropy", "|&Anisotropic Filtering", "Sharpens textures seen at a steep angle, such as floors in the distance.", "Anisotropy", { "Off", "2x", "4x", "8x", "16x" }, options.vr ? 2 : 0);
-            addSwitchChoice(screen, 1, "MenuChoice_Trilinear", "|&Trilinear Filtering", "Blends between texture detail levels to remove visible bands on floors and walls.", "UseTrilinear", options.vr || trilinear);
-            addEnumChoice(screen, 2, "MenuChoice_Multisampling", "Multi|&sample AA", "Smooths the edges of world geometry. Higher values cost more performance.", "Multisampling", { "Off", "2x", "4x", "8x" }, options.vr ? 1 : 0);
+            addEnumChoice(screen, 0, "MenuChoice_Anisotropy", "|&Anisotropic Filtering", "Sharpens textures seen at a steep angle, such as floors in the distance.", "Anisotropy", { "Off", "2x", "4x", "8x", "16x" }, 0);
+            addSwitchChoice(screen, 1, "MenuChoice_Trilinear", "|&Trilinear Filtering", "Blends between texture detail levels to remove visible bands on floors and walls.", "UseTrilinear", trilinear);
+            addEnumChoice(screen, 2, "MenuChoice_Multisampling", "Multi|&sample AA", "Smooths the edges of world geometry. Higher values cost more performance.", "Multisampling", { "Off", "2x", "4x", "8x" }, 0);
             addSwitchChoice(screen, 3, "MenuChoice_FXAA", "|&FXAA", "Fast edge smoothing of the 3D view that also covers masked textures such as fences.", "FXAA", false);
             addSwitchChoice(screen, 4, "MenuChoice_SmoothLighting", "Smooth |&Lighting", "Filters lightmaps with a bicubic filter to soften blocky shadow edges.", "SmoothLightmaps", false);
-            addEnumChoice(screen, 5, "MenuChoice_DetailDistance", "|&Detail Distance", "How far away detail textures stay visible. Normal matches the original game.", "DetailDistance", { "Normal", "Far", "Very Far" }, options.vr ? 1 : 0);
+            addEnumChoice(screen, 5, "MenuChoice_DetailDistance", "|&Detail Distance", "How far away detail textures stay visible. Normal matches the original game.", "DetailDistance", { "Normal", "Far", "Very Far" }, 0);
             int next = 6;
             if (!browser) {
-                // The headset sets the pace itself.
-                if (!options.vr) {
-                    addEnumChoice(screen, next++, "MenuChoice_VSync", "|&Vertical Sync", "Waits for the display refresh. Adaptive skips the wait when a frame is late.", "VSync", { "Off", "On", "Adaptive" }, 1);
-                }
-                addEnumChoice(screen, next++, "MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "Caps the frame rate to save power and reduce heat.", "FrameRateLimit", { "Off", "30", "60", "75", "120", "144", "165", "240" }, 0);
+                addEnumChoice(screen, 6, "MenuChoice_VSync", "|&Vertical Sync", "Waits for the display refresh. Adaptive skips the wait when a frame is late.", "VSync", { "Off", "On", "Adaptive" }, 1);
+                addEnumChoice(screen, 7, "MenuChoice_FrameRateLimit", "Frame Rate L|&imit", "Caps the frame rate to save power and reduce heat.", "FrameRateLimit", { "Off", "30", "60", "75", "120", "144", "165", "240" }, 0);
+                next = 8;
             }
             addSwitchChoice(screen, next, "MenuChoice_LimitTextureAnimation", "Limit Texture A|&nimation", "Keeps water and fire textures at 60 updates per second. Off matches the original game.", "LimitTextureAnimation", true);
             addEnumChoice(screen, next + 1, "MenuChoice_AmbientOcclusion", "Ambient |&Occlusion", "Adds soft contact shadows under characters and objects. Higher levels are smoother and cost more performance. Off matches the original game.", "AmbientOcclusion", { "Off", "Low", "Medium", "High" }, 0);
@@ -728,7 +684,7 @@ namespace {
             int gap = *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("choiceVerticalGap")));
             int sliderRow = *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("choiceStartY"))) + 8 * gap;
             int32_t& clientHeight = *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("ClientHeight")));
-            int extraRows = next - 5;
+            int extraRows = browser ? 1 : 3;
             dx::deusex::spliceMenuBackground(graphicsDefaults, clientHeight, *reinterpret_cast<int32_t*>(graphicsDefaults->propertyAddress(dx::Name("textureRows"))) * 256);
             dx::deusex::spliceMenuBackground(graphicsDefaults, sliderRow, sliderRow + gap);
             dx::deusex::spliceMenuBackground(graphicsDefaults, sliderRow, sliderRow - gap);
@@ -866,14 +822,11 @@ namespace {
                 }
             }
 
-            vrOptionsScreen = options.vr ? addVrOptions() : nullptr;
-            if (options.vr) {
-                game::vrcompletion::watchAwards();
-            }
+            dx::UClass* vrPage = vrGame ? vrGame->addMenus(gameplay, screen) : nullptr;
             syncExtraMenusLocalization();
             if (hasDxControllerMenu) {
                 dx::UObject* settings = dx::objects::findClass("DeusEx.MenuSettings")->defaultObject;
-                dx::deusex::configureControllerSettingsMenu(settings, gameplay, screen, vrOptionsScreen);
+                dx::deusex::configureControllerSettingsMenu(settings, gameplay, screen, vrPage);
             } else {
                 const bool pt = dx::iequals(dx::config::language(), "ptb");
                 dx::UClass* settingsClass = dx::objects::findClass("DeusEx.MenuSettings");
@@ -887,29 +840,11 @@ namespace {
                 for (dx::UClass* menu : menus) {
                     dx::deusex::insertMenuButton(menu->defaultObject, 3, dx::deusex::utf8ToCp1252(pt ? "Jogabilidade Extra" : "Extra Gameplay"), gameplay);
                     dx::deusex::insertMenuButton(menu->defaultObject, 5, dx::deusex::utf8ToCp1252(pt ? "Gráficos Extras" : "Extra Graphics"), screen);
-                    if (vrOptionsScreen) {
-                        dx::deusex::insertMenuButton(menu->defaultObject, 1, "VR", vrOptionsScreen);
+                    if (vrPage) {
+                        dx::deusex::insertMenuButton(menu->defaultObject, 1, "VR", vrPage);
                     }
                 }
             }
-        }
-
-        dx::UClass* addVrOptions()
-        {
-            dx::UClass* page = createExtraOptionsScreen("MenuScreenVROptions", "VR Options");
-            addSwitchChoice(page, 0, "MenuChoice_VREnhancements", "VR Visual |&Enhancements", "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.", game::vrgraphics::EnhancementsKey, true);
-            addSwitchChoice(page, 1, "MenuChoice_VRTracker", "Completion |&Tracker", "Lists what is left to find in this mission beside the Goals screen, can point the way to it, and shows whether a body has anything on it.", game::vrgraphics::TrackerKey, false);
-            addEnumChoice(page, 2, "MenuChoice_VRResolution", "Headset |&Resolution", "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.", "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, game::vrgraphics::VrResolution);
-            // The background is made for nine rows.
-            dx::UObject* defaults = page->defaultObject;
-            const int gap = *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("choiceVerticalGap")));
-            const int end = *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("choiceStartY"))) + 3 * gap - 4;
-            int32_t& height = *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("ClientHeight")));
-            dx::deusex::spliceMenuBackground(defaults, height, *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("textureRows"))) * 256);
-            dx::deusex::spliceMenuBackground(defaults, end, end + 6 * gap);
-            height -= 6 * gap;
-            *reinterpret_cast<int32_t*>(defaults->propertyAddress(dx::Name("helpPosY"))) -= 6 * gap;
-            return page;
         }
 
         void addPlayerSpeedChoice(dx::UClass* screen, int index)
@@ -984,22 +919,8 @@ namespace {
             render.textureRate = videoSetting("LimitTextureAnimation", 1) != 0 ? 60.0f : 0.0f;
 #endif
             render.ambientOcclusion = static_cast<dx::OcclusionQuality>(std::clamp(videoSetting("AmbientOcclusion", 0), 0, 3));
-            if (options.vr) {
-                dx::extension::setLargeInterface(true);
-#ifdef OPENDEX_HAS_VR
-                vrEnhanced = game::vrgraphics::enhancements();
-                vrTracker = game::vrgraphics::tracker();
-#endif
-                // The eye images have their own edge smoothing, and these screen effects cost too much twice.
-#ifdef OPENDEX_HAS_VR
-                if (vrSession) {
-                    const int percent = game::vrgraphics::ResolutionPercent[static_cast<size_t>(game::vrgraphics::resolution())];
-                    vrSession->setEyeQuality(1 << multisample, static_cast<float>(percent) / 100.0f);
-                }
-#endif
-                render.multisample = 0;
-                render.fxaa = false;
-                render.ambientOcclusion = dx::OcclusionQuality::Off;
+            if (vrGame) {
+                vrGame->applyOptions(render);
             }
             renderer->setOptions(render);
             constexpr float kUIScaleValues[] = { 0.0f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f, 3.5f, 4.0f };
@@ -1010,7 +931,7 @@ namespace {
             applyRumbleOptions();
             constexpr int kFrameLimits[] = { 0, 30, 60, 75, 120, 144, 165, 240 };
             appliedFrameRateLimit = kFrameLimits[std::clamp(videoSetting("FrameRateLimit", 0), 0, 7)];
-            if (browser || options.vr || options.frames >= 0) {
+            if (browser || vrGame || options.frames >= 0) {
                 return;
             }
             if (appliedVSync == -1) {
@@ -1035,7 +956,7 @@ namespace {
 
         void limitFrameRate()
         {
-            if (browser || options.vr || options.frames >= 0 || benchFrames > 0) {
+            if (browser || vrGame || options.frames >= 0 || benchFrames > 0) {
                 frameDeadline = 0;
                 return;
             }
@@ -1085,13 +1006,26 @@ namespace {
             }
         }
 
-#ifdef OPENDEX_HAS_VR
-        void setVrSession(vr::Session* session)
+        void startVr(game::VrDisplay& display)
         {
-            vrSession = session;
-            dx::ladderHooks().handAims = session != nullptr;
+            vrGame = game::VrGame::create(display, vrHost());
         }
-#endif
+
+        game::VrHost vrHost()
+        {
+            return {
+                renderer, world, rumble, pendingShot, viewLocation, viewRotation, viewFov, frameWidth, frameHeight,
+                viewportTime, lastInputWasGamepad, inBackground, profHudMs,
+                [this](int width, int height) { return canvas(width, height); },
+                [this]() { return scriptConsole(); },
+                [this](uint8_t key, bool pressed) { handleKey(key, pressed); },
+                [this](bool softDrop) { touchCallbacks().onDropCarried(softDrop); },
+                saveBmp,
+                [this](const char* name, const char* title) { return createExtraOptionsScreen(name, title); },
+                [this](auto&&... row) { addEnumChoice(row...); },
+                [this](auto&&... row) { addSwitchChoice(row...); },
+            };
+        }
 
         bool start()
         {
@@ -1107,10 +1041,8 @@ namespace {
                 dx::config::useMod(mod);
             }
             dx::engine::initialize(root.string(), options.ini, options.userIni);
-            if (options.vr) {
-                game::vrgraphics::selectOnFirstRun();
-                vrAutosaveOnFirstRun();
-                game::vrupdate::start();
+            if (vrGame) {
+                vrGame->prepareSettings();
             }
             dx::audio::initialize();
             dx::audio::setLightRandom(dx::lightRandomBase);
@@ -1159,7 +1091,7 @@ namespace {
                 pendingShot = file.string();
             };
             dx::console::applyAudioSettings();
-            if (options.frames < 0 && !options.sizeGiven && !(pcVr && options.vr)) {
+            if (options.frames < 0 && !options.sizeGiven && !(vrGame && vrGame->mirrorsWindow())) {
                 bool fullscreen = videoSetting("StartupFullscreen", 0) != 0;
                 applyVideoMode(fullscreen, videoSetting(fullscreen ? "FullscreenViewportX" : "WindowedViewportX", options.width), videoSetting(fullscreen ? "FullscreenViewportY" : "WindowedViewportY", options.height));
             }
@@ -1168,12 +1100,6 @@ namespace {
             hooks.drawActor = [this](dx::UObject* actor, bool) {
                 // Keep first-person viewmodels at a natural FOV so wide or narrow
                 // world FOV settings never shrink the weapon or clip it into the camera.
-#ifdef OPENDEX_HAS_VR
-                if (vrEye) {
-                    drawVrHeldActor(actor, *vrEye);
-                    return;
-                }
-#endif
                 float vmFov = std::clamp(viewFov, 85.0f, 95.0f);
                 renderer->drawActorOverlay(actor, viewLocation, viewRotation, vmFov, true);
             };
@@ -1247,44 +1173,12 @@ namespace {
                 }
                 rumble.playLanding(impactSpeedZ, speedAug);
             };
-#ifdef OPENDEX_HAS_VR
-            // Shaking the view makes people sick in a headset. The controllers thump instead.
-            if (options.vr) {
-                dx::rumbleHooks().onHeavyStep = [this](float strength) {
-                    rumble.playHeavyStep(strength);
-                };
-                rumble.setHeadsetOutput([this](float left, float right, float seconds) {
-                    if (!vrSession || !vrSession->focused()) {
-                        return;
-                    }
-                    constexpr float least = 0.01f;
-                    if (left > least) {
-                        vrSession->vibrate(0, left, seconds);
-                    }
-                    if (right > least) {
-                        vrSession->vibrate(1, right, seconds);
-                    }
-                    if (vrTestLevel) {
-                        SDL_Log("DeusExXR_VR: vibrates left %.2f right %.2f for %.0f ms", static_cast<double>(left), static_cast<double>(right), static_cast<double>(seconds) * 1e3);
-                    }
-                });
-            }
-#endif
             dx::rumbleHooks().onHearSound = [this](std::string_view soundName, float distance, float radius, bool fromPlayerOrOwned) {
                 rumble.onHearSound(soundName, distance, radius, fromPlayerOrOwned);
-#ifdef OPENDEX_HAS_VR
-                if (fromPlayerOrOwned && world) {
-                    vrHearItem(soundName);
-                }
-#endif
             };
-#ifdef OPENDEX_HAS_VR
-            if (options.vr) {
-                dx::spawnHooks().place = [this](dx::UObject* spawner, dx::UClass* cls, dx::Vector& location, dx::Rotator& rotation) {
-                    return vrPlaceSpawn(spawner, cls, location, rotation);
-                };
+            if (vrGame) {
+                vrGame->attachHooks();
             }
-#endif
             initControllers();
             touchOverlay.load(videoSection());
             applyTouchOptions();
@@ -1305,11 +1199,6 @@ namespace {
 
         bool project(const dx::Vector& location, float& pixelX, float& pixelY)
         {
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                return projectVr(location, pixelX, pixelY);
-            }
-#endif
             dx::Coords axes = dx::rotationAxes(viewRotation);
             dx::Vector delta = location - viewLocation;
             float forward = delta.dot(axes.xAxis);
@@ -1390,15 +1279,12 @@ namespace {
                 world->arrivalTravelInfo = std::move(travelInfo);
                 world->replaceTravelInfo = true;
             }
-            world->inputHook = [this](dx::UObject* player, float delta) {
+            world->inputHook = [](dx::UObject* player, float delta) {
                 dx::console::readInput(player, delta);
-#ifdef OPENDEX_HAS_VR
-                applyVrMovement(player, delta);
-#endif
             };
-#ifdef OPENDEX_HAS_VR
-            vrLastPlayer = nullptr;
-#endif
+            if (vrGame) {
+                vrGame->attachWorld(*world);
+            }
             if (!world->loadMap(target)) {
                 return false;
             }
@@ -1702,35 +1588,29 @@ namespace {
                     }
                 },
                 [this](bool softDrop) {
-                    dropHeld(softDrop);
+                    if (!world || !world->player()) {
+                        return;
+                    }
+                    dx::UObject* player = world->player();
+                    dx::UObject* carried = (dx::offsets_pawn.carriedDecoration != 0)
+                        ? dx::pawn::carriedDecoration(player)
+                        : nullptr;
+                    if (carried && !carried->destroyed) {
+                        dx::console::execute(player, "DropItem");
+                        if (softDrop && !carried->destroyed && dx::offsets_actor.Velocity != 0) {
+                            dx::UObject* stillCarried = dx::pawn::carriedDecoration(player);
+                            if (!stillCarried) {
+                                dx::actor::Velocity(carried) = dx::Vector { 0.0f, 0.0f, 0.0f };
+                            }
+                        }
+                        return;
+                    }
+                    dx::console::execute(player, softDrop ? "DropItem None True" : "DropItem");
                 },
                 [this]() {
                     rumble.playTouchButton();
                 },
             };
-        }
-
-        // Throws the held item or carried object, or lets it fall.
-        void dropHeld(bool softDrop)
-        {
-            if (!world || !world->player()) {
-                return;
-            }
-            dx::UObject* player = world->player();
-            dx::UObject* carried = (dx::offsets_pawn.carriedDecoration != 0)
-                ? dx::pawn::carriedDecoration(player)
-                : nullptr;
-            if (carried && !carried->destroyed) {
-                dx::console::execute(player, "DropItem");
-                if (softDrop && !carried->destroyed && dx::offsets_actor.Velocity != 0) {
-                    dx::UObject* stillCarried = dx::pawn::carriedDecoration(player);
-                    if (!stillCarried) {
-                        dx::actor::Velocity(carried) = dx::Vector { 0.0f, 0.0f, 0.0f };
-                    }
-                }
-                return;
-            }
-            dx::console::execute(player, softDrop ? "DropItem None True" : "DropItem");
         }
 
         void applyTouchOptions()
@@ -1744,7 +1624,7 @@ namespace {
             constexpr int defaultEnabled = 0;
 #endif
             game::TouchOverlaySettings ts;
-            bool nextEnabled = videoSetting("TouchOverlaysEnabled", defaultEnabled) != 0;
+            bool nextEnabled = !vrGame && videoSetting("TouchOverlaysEnabled", defaultEnabled) != 0;
             if (!nextEnabled && touchOverlay.settings().enabled) {
                 touchOverlay.releaseGameplayInputs(touchCallbacks());
             }
@@ -1761,7 +1641,7 @@ namespace {
         {
             static constexpr float gyroSens[] = { 0.50f, 0.75f, 1.00f, 1.50f, 2.00f, 3.00f };
             game::GyroSettings gs;
-            gs.mode = static_cast<game::GyroAimMode>(std::clamp(videoSetting("GyroAimMode", 0), 0, 2));
+            gs.mode = static_cast<game::GyroAimMode>(vrGame ? 0 : std::clamp(videoSetting("GyroAimMode", 0), 0, 2));
             gs.sensitivity = gyroSens[std::clamp(videoSetting("GyroSensitivity", 2), 0, 5)];
             gs.axis = static_cast<game::GyroAxisMode>(std::clamp(videoSetting("GyroAxisMode", 0), 0, 2));
             gs.invertY = videoSetting("GyroInvertY", 0) != 0;
@@ -1873,1666 +1753,6 @@ namespace {
 
             touchOverlay.handleTouchEvent(event, drawWidth, drawHeight, touchCallbacks());
         }
-
-#ifdef OPENDEX_HAS_VR
-        dx::UObject* vrPlayer() const
-        {
-            dx::UObject* player = world ? world->player() : nullptr;
-            const bool usable = player && !player->destroyed && player->cls && player->data && dx::isPlayerPawn(player);
-            return usable && player->cls->isChildOf(dx::objects::findClass("DeusEx.DeusExPlayer")) ? player : nullptr;
-        }
-
-        // False while the game moves the camera itself: title sequence, cutscenes and security cameras.
-        bool vrOwnsView(dx::UObject* player) const
-        {
-            return player && !dx::pawn::bBehindView(player) && !dx::playerpawn::ViewTarget(player)
-                && dx::vm::stateName(player) != dx::Name("Interpolating") && dx::vm::stateName(player) != dx::Name("Paralyzed");
-        }
-
-
-        bool vrPlaying(dx::UObject* player) const
-        {
-            if (!vrOwnsView(player) || !world || world->paused || dx::extension::isPointerNeeded()
-                || dx::deusexplayer::ConPlay(player) || dx::pawn::Health(player) <= 0) {
-                return false;
-            }
-            const dx::Name state = dx::vm::stateName(player);
-            return state != dx::Name("Conversation") && state != dx::Name("Dying");
-        }
-
-        int32_t vrViewYaw(dx::UObject* player) const
-        {
-            return vrOwnsView(player) ? static_cast<int32_t>(std::lround(vrBodyYaw)) & 65535 : viewRotation.yaw;
-        }
-
-        bool vrPressed(size_t hand, uint32_t button) const
-        {
-            return (vrHeld[hand] & button) && !(vrWasHeld[hand] & button);
-        }
-
-        void vrTapKey(uint8_t key)
-        {
-            handleKey(key, true);
-            handleKey(key, false);
-        }
-
-        void vrCommand(const char* command)
-        {
-            dx::console::execute(world ? world->player() : nullptr, command);
-        }
-
-        // Presses or releases a mouse button, on the open window if there is one.
-        void vrMouse(uint8_t key, bool& held, bool wanted, bool gui)
-        {
-            if (held == wanted) {
-                return;
-            }
-            held = wanted;
-            if (gui) {
-                dx::extension::mouseButton(key, wanted);
-            } else {
-                handleKey(key, wanted);
-            }
-        }
-
-        void vrPlaceMenu()
-        {
-            vrMenuYaw = std::atan2(vrHead.back.x, vrHead.back.z);
-            vrMenuPosition = vrHead.position + dx::Vector { -std::sin(vrMenuYaw), 0, -std::cos(vrMenuYaw) } * VrPanelDistance;
-            vrMenuIsAnswers = dx::extension::isChoosingAnswer();
-            if (vrMenuIsAnswers) {
-                // Answers appear where the spoken lines were.
-                vrMenuPosition.y -= VrHudDrop;
-            }
-        }
-
-        // The aim belongs to the character. The hand finds a target, and the character then
-        // aims from its own eyes at that target, so shots land where the hand points.
-        void vrAim(dx::UObject* player)
-        {
-            const vr::EyePose& pointer = vrHands[1].tracked ? vrHands[1].aim : vrHead;
-            const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
-            const vr::EyeCamera ray = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, pointer);
-            if (vrScopeView(player)) {
-                // The step from hand to eye changes with the distance to whatever is hit, which jumps around
-                // when magnified. The direction of the hand alone is steady.
-                const dx::Rotator wanted = dx::vectorRotation(ray.axes.xAxis);
-                dx::Rotator& aim = dx::pawn::ViewRotation(player);
-                aim.yaw = (aim.yaw + vr::steadyAim(aim.yaw, wanted.yaw, vrSession->frameDelta())) & 65535;
-                aim.pitch = (aim.pitch + vr::steadyAim(aim.pitch, wanted.pitch, vrSession->frameDelta())) & 65535;
-                vrAimYaw = aim.yaw;
-                vrAimed = true;
-                return;
-            }
-            dx::Vector target = ray.location + ray.axes.xAxis * 8192.0f;
-            dx::CheckResult hit;
-            if (world->lineCheck(hit, ray.location, target, {}, player, dx::TRACE_AllColliding | dx::TRACE_OnlyProjActor)) {
-                target = hit.location;
-            }
-            const dx::Vector direction = target - eyes;
-            if (direction.sizeSquared() > 1.0f) {
-                dx::pawn::ViewRotation(player) = dx::vectorRotation(direction);
-                vrAimYaw = dx::pawn::ViewRotation(player).yaw;
-                vrAimed = true;
-            }
-        }
-
-        // Whether the player can get at a place: from the character's eyes, the own head or the right hand.
-        static bool vrInReach(const dx::Vector& place, const dx::Vector& eyes, const dx::Vector& head, const dx::Vector& hand)
-        {
-            const float nearest = std::min({ (place - eyes).sizeSquared(), (place - head).sizeSquared(), (place - hand).sizeSquared() });
-            return nearest < VrItemReach * VrItemReach;
-        }
-
-        // The game highlights what is in line with the character's eyes and close to them. A player who bends towards an
-        // item sees the crosshair on it from somewhere else, so items and bodies under the crosshair are looked up again.
-        // Items also count when the crosshair just misses them and there is nothing else to use.
-        dx::UObject* vrItemAt(dx::UObject* player, const dx::Vector& shown, const dx::Vector& head, const dx::Vector& hand, bool nothingElse) const
-        {
-            const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
-            dx::CheckResult wall;
-            // Nobody reaches through a wall by leaning into it.
-            if (world->lineCheck(wall, eyes, head, {}, player, dx::TRACE_World)) {
-                return nullptr;
-            }
-            dx::UClass* item = dx::objects::findClass("Engine.Inventory");
-            dx::UClass* body = dx::objects::findClass("DeusEx.DeusExCarcass");
-            auto first = [&](const dx::Vector& from, float margin) -> dx::UObject* {
-                dx::UObject* best = nullptr;
-                for (const dx::CheckResult& hit : world->multiLineCheck(from, shown, { margin, margin, margin }, player, dx::TRACE_Others)) {
-                    dx::UObject* actor = hit.actor;
-                    if (!actor || actor->destroyed || dx::actor::bHidden(actor) || dx::actor::Owner(actor)
-                        || !((item && actor->isA(item)) || (margin == 0 && body && actor->isA(body))) || !vrInReach(dx::actor::Location(actor), eyes, head, hand)) {
-                        continue;
-                    }
-                    // The smaller one of two, as in the game, so that nothing hides under something else.
-                    if (!best || dx::actor::CollisionRadius(actor) < dx::actor::CollisionRadius(best)) {
-                        best = actor;
-                    }
-                }
-                return best && !world->lineCheck(wall, head, dx::actor::Location(best), {}, player, dx::TRACE_World) ? best : nullptr;
-            };
-            constexpr float miss = 2.5f;
-            dx::UObject* found = first(head, 0);
-            if (!found) {
-                found = first(hand, 0);
-            }
-            return found || !nothingElse ? found : first(head, miss);
-        }
-
-        // The game's scope window while it is open, for a weapon's scope or binoculars.
-        dx::UObject* vrScopeView(dx::UObject* player) const
-        {
-            dx::UObject** view = vrField<dx::UObject*>(dx::extension::rootWindow(), "scopeView");
-            const uint32_t* open = view ? vrField<uint32_t>(*view, "bViewVisible") : nullptr;
-            return open && *open && vrPlaying(player) ? *view : nullptr;
-        }
-
-        // Right stick up throws what is held, down lets it fall. Losing a weapon in a fight is costly, so it takes
-        // a full, straight push of half a second. Turning, firing or using a wheel calls it off until the stick
-        // has been back in the middle.
-        void vrDropOrThrow(dx::UObject* player, int push, float delta)
-        {
-            const vr::HandState& right = vrHands[1];
-            const bool firing = (vrHeld[1] & vr::BUTTON_Trigger) != 0;
-            if (vrWheelHand >= 0 || firing || std::fabs(right.stickX) > 0.4f) {
-                vrPushDone = true;
-            } else if (std::hypot(right.stickX, right.stickY) < 0.3f) {
-                vrPushDone = false;
-            }
-            if (push == 0 || push != vrPushWay) {
-                vrPushWay = push;
-                vrPushTime = 0;
-            }
-            if (push == 0 || vrPushDone) {
-                return;
-            }
-            vrPushTime += delta;
-            if (vrPushTime < 0.5f) {
-                return;
-            }
-            vrPushDone = true;
-            dx::UObject* object = dx::pawn::carriedDecoration(player);
-            if (!object) {
-                object = dx::deusexplayer::inHand(player);
-            }
-            if (!object || object->destroyed || !object->cls) {
-                return;
-            }
-            const std::string name = object->cls->name.str();
-            dropHeld(push < 0);
-            const bool gone = dx::pawn::carriedDecoration(player) != object && dx::deusexplayer::inHand(player) != object;
-            SDL_Log("DeusExXR_VR: %s %s, let go %d, speed %.0f", push < 0 ? "drop" : "throw", name.c_str(), gone ? 1 : 0,
-                object->destroyed ? 0.0 : static_cast<double>(std::sqrt(dx::actor::Velocity(object).sizeSquared())));
-        }
-
-        void vrToggleScope(dx::UObject* player)
-        {
-            dx::UObject* held = dx::deusexplayer::inHand(player);
-            dx::UClass* binoculars = dx::objects::findClass("DeusEx.Binoculars");
-            if (held && !held->destroyed && held->cls && binoculars && held->cls->isChildOf(binoculars)) {
-                dx::vm::Call(held, dx::Name("Activate")).run();
-            } else {
-                vrCommand("ToggleScope");
-            }
-        }
-
-        // Keeps track of how far leaning has moved the character. The game undoes a lean along the way the
-        // character faces by then, so the movement has to be added up instead of worked out afterwards.
-        void vrTrackLean(dx::UObject* player)
-        {
-            const float lean = dx::deusexplayer::curLeanDist(player);
-            vrLeanShift = vrLeanShift + vrLeanSide * (lean - vrLeanLast);
-            vrLeanLast = lean;
-        }
-
-        // Leaning or tilting the head sideways makes the character lean, so that it can really look and
-        // shoot around a corner. The game decides whether there is room.
-        void vrLean(dx::UObject* player, float delta, bool playing)
-        {
-            vrTrackLean(player);
-            const float lean = vrLeanLast;
-            if (lean == 0) {
-                vrLeanShift = vrLeanShift * std::exp(-delta / 0.15f);
-            }
-            // The game also makes a leaning character shorter. A head does not sink like that, so the view stays up.
-            float rise = 0;
-            if (lean == 0) {
-                vrLeanEyes = dx::pawn::EyeHeight(player);
-            } else if (!vrCrouch) {
-                rise = std::clamp(vrLeanEyes - dx::pawn::EyeHeight(player) + std::fabs(lean) / 3.0f, 0.0f, 12.0f);
-            }
-            vrLeanRise += (rise - vrLeanRise) * (1.0f - std::exp(-delta / 0.05f));
-            vrLeanSide = dx::rotationAxes({ 0, dx::actor::Rotation(player).yaw, 0 }).yAxis;
-            const dx::Vector neck = vr::neckOf(vrHead);
-            if (vrLeanStart || vrMove.x != 0 || vrMove.y != 0) {
-                vrLeanRest = neck;
-                vrLeanStart = false;
-            }
-            dx::UObject** carried = vrField<dx::UObject*>(player, "CarriedDecoration");
-            if (!playing || vrMove.x != 0 || vrMove.y != 0 || (carried && *carried)) {
-                return;
-            }
-            const vr::EyeCamera moved = vr::composeEye({}, vrViewYaw(player), { vrLeanRest, vrAnchor.yaw }, { .position = neck });
-            const float sideways = moved.location.dot(vrLeanSide);
-            const float target = vr::leanTarget(sideways, vr::headTilt(vrHead));
-            if (target == 0) {
-                return;
-            }
-            // Head movement already shows in the headset. Only what the character moves beyond that is new.
-            const float share = lean * sideways > 0 ? std::fmin(1.0f, std::fabs(sideways / lean)) : 0.0f;
-            vrLeanShare += (share - vrLeanShare) * (1.0f - std::exp(-delta / 0.1f));
-            const float axis = std::clamp((target - lean) / (80.0f * delta), -1.0f, 1.0f);
-            // Zero would let go of the lean.
-            dx::playerpawn::aExtra0(player) = std::fabs(axis) < 0.0001f ? 0.0001f : axis;
-        }
-
-        void vrReload(dx::UObject* player)
-        {
-            dx::UObject* held = dx::deusexplayer::inHand(player);
-            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)
-                && dx::weapon::ReloadCount(held) > 0 && dx::deusexweapon::ClipCount(held) > 0) {
-                vrCommand("ReloadWeapon");
-            }
-        }
-
-        struct VrHold {
-            bool pending = false;
-            float time = 0;
-        };
-
-        enum class VrPress { None, Tap, Hold };
-
-        // A tap is known when the button comes up, a hold once it has lasted.
-        VrPress vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta, float seconds = 0.25f)
-        {
-            if (vrPressed(hand, button)) {
-                hold = { true, 0 };
-            }
-            if (!hold.pending) {
-                return VrPress::None;
-            }
-            hold.time += delta;
-            if (!(vrHeld[hand] & button)) {
-                hold.pending = false;
-                return VrPress::Tap;
-            }
-            if (hold.time > seconds) {
-                hold.pending = false;
-                return VrPress::Hold;
-            }
-            return VrPress::None;
-        }
-
-        template <typename T>
-        static T* vrField(dx::UObject* object, const char* name)
-        {
-            dx::UProperty* property = object && !object->destroyed && object->cls && object->data ? object->cls->findProperty(dx::Name(name)) : nullptr;
-            return property ? reinterpret_cast<T*>(object->data + property->offset) : nullptr;
-        }
-
-        // Turns on the autosave of OpenDE's gamepad support, once. Whoever turns it off in the menu keeps it off.
-        static void vrAutosaveOnFirstRun()
-        {
-            constexpr const char* section = "DXController.AutoSaveManager";
-            constexpr const char* marker = "VROffered";
-            dx::Ini& ini = dx::config::system();
-            dx::UClass* autosave = dx::objects::findClass(section);
-            if (!autosave || !autosave->defaultObject || ini.get(section, marker)) {
-                return;
-            }
-            ini.set(section, "bEnabled", "True");
-            ini.set(section, marker, "True");
-            ini.save();
-            dx::config::applyObjectConfig(autosave->defaultObject);
-        }
-
-        // Shows a line in the game's own message log.
-        void vrTell(dx::UObject* player, const char* text)
-        {
-            SDL_Log("DeusExXR_VR: told: %s", text);
-            dx::vm::Call message(player, dx::Name("ClientMessage"));
-            if (message.valid()) {
-                message.s(text).run();
-            }
-        }
-
-        static bool vrHasQuickSave()
-        {
-            std::error_code ignored;
-            return std::filesystem::is_regular_file(dx::savegame::slotDirectory(dx::savegame::QuickSaveIndex) / "SaveInfo.dxs", ignored);
-        }
-
-        // The game refuses to save during a radio message and does not say so.
-        void vrQuickSave(dx::UObject* player)
-        {
-            const int32_t before = dx::deusexplayer::saveCount(player);
-            const uint64_t start = SDL_GetTicks();
-            vrCommand("QuickSave");
-            if (dx::deusexplayer::saveCount(player) == before) {
-                vrTell(player, "Cannot save right now. Try again in a moment.");
-                return;
-            }
-            // A save replaces the old files, so none are left when it fails.
-            vrTell(player, vrHasQuickSave() ? "Quick save done." : "The game could not be saved. Is the headset full?");
-            SDL_Log("DeusExXR_VR: quick save took %d ms", static_cast<int>(SDL_GetTicks() - start));
-        }
-
-        // The game asks before it loads.
-        void vrQuickLoad(dx::UObject* player)
-        {
-            if (vrHasQuickSave()) {
-                vrCommand("QuickLoad");
-            } else {
-                vrTell(player, "There is no quick save yet.");
-            }
-        }
-
-        // The item and augmentation wheels come with OpenDE's gamepad support.
-        dx::UObject* vrRadial() const
-        {
-            dx::UObject** radial = vrField<dx::UObject*>(dx::extension::rootWindow(), "radial");
-            return radial && *radial && !(*radial)->destroyed ? *radial : nullptr;
-        }
-
-        // Right grip: a tap reloads, holding it opens the item wheel.
-        // Left grip: opens the augmentation wheel for as long as it is held.
-        // Left trigger: switches the selected augmentation.
-        void vrWheels(dx::UObject* player, float delta)
-        {
-            const VrPress items = vrTapOrHold(vrGripHold, 1, vr::BUTTON_Grip, delta);
-            if (vrWheelHand >= 0) {
-                vrTurnWheel();
-                return;
-            }
-            if (items == VrPress::Tap) {
-                vrReload(player);
-            } else if (items == VrPress::Hold) {
-                vrOpenWheel(1);
-            }
-            if (vrPressed(0, vr::BUTTON_Trigger)) {
-                vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
-            }
-            if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0) {
-                vrOpenWheel(0);
-            }
-        }
-
-        void vrOpenWheel(int hand)
-        {
-            dx::UObject* radial = vrRadial();
-            if (!radial) {
-                return;
-            }
-            constexpr int32_t itemWheel = 1;
-            constexpr int32_t augWheel = 2;
-            dx::vm::Call(radial, dx::Name("Open")).i(hand == 1 ? itemWheel : augWheel).run();
-            vrWheelHand = hand;
-            vrWheelAim = vrSteadyAims[static_cast<size_t>(hand)];
-            SDL_Log("DeusExXR_VR: %s wheel opened", hand == 1 ? "item" : "augmentation");
-        }
-
-        // The hand that opened the wheel tilts towards an entry, or the right stick points at it.
-        void vrTurnWheel()
-        {
-            dx::UObject* radial = vrRadial();
-            const auto hand = static_cast<size_t>(vrWheelHand);
-            const uint32_t* open = vrField<uint32_t>(radial, "bOpen");
-            if (!open || !*open) {
-                vrWheelHand = -1;
-                return;
-            }
-            const vr::HandState& state = vrHands[hand];
-            dx::Vector push { vrHands[1].stickX, vrHands[1].stickY, 0 };
-            if (push.size2D() < 0.5f) {
-                push = {};
-                if (state.tracked) {
-                    // Sideways and up relative to the way the hand pointed when the wheel opened, without its roll.
-                    const dx::Vector from = -vrWheelAim.back;
-                    const dx::Vector to = -vrSteadyAims[hand].back;
-                    const dx::Vector angle {
-                        std::remainder(std::atan2(to.x, -to.z) - std::atan2(from.x, -from.z), 2 * dx::Pi),
-                        std::asin(std::clamp(to.y, -1.0f, 1.0f)) - std::asin(std::clamp(from.y, -1.0f, 1.0f)), 0
-                    };
-                    if (angle.size2D() > VrWheelTilt) {
-                        push = angle * (1.0f / angle.size2D());
-                    }
-                }
-            }
-            dx::vm::Call(radial, dx::Name("UpdateStick")).f(push.x * 1000.0f).f(push.y * 1000.0f).run();
-            if (vrHeld[hand] & vr::BUTTON_Grip) {
-                return;
-            }
-            vrWheelHand = -1;
-            const int32_t* slot = vrField<int32_t>(radial, "highlightedSlot");
-            const int32_t chosen = slot ? *slot : -1;
-            SDL_Log("DeusExXR_VR: wheel closed on %d", chosen);
-            if (hand == 1) {
-                dx::vm::Call(radial, dx::Name("Close")).b(chosen >= 0).run();
-                return;
-            }
-            // Picking an augmentation only selects it for the left trigger. The wheel itself would switch it.
-            dx::UObject** augs = vrField<dx::UObject*>(radial, "augSlots");
-            dx::UObject* aug = augs && chosen >= 0 && chosen < 10 ? augs[chosen] : nullptr;
-            dx::vm::Call(radial, dx::Name("Close")).b(false).run();
-            if (aug && !aug->destroyed) {
-                vrAugSlot = chosen;
-            }
-        }
-
-        // A menu, a conversation or a cutscene ends any choice in progress.
-        void vrDropWheel()
-        {
-            vrGripHold = {};
-            vrStashHold = {};
-            vrAmmoPending = false;
-            vrPushDone = true;
-            if (vrWheelHand >= 0) {
-                vrWheelHand = -1;
-                if (dx::UObject* radial = vrRadial()) {
-                    dx::vm::Call(radial, dx::Name("Close")).b(false).run();
-                }
-            }
-        }
-
-        bool vrLocateEyes(std::array<vr::EyePose, 2>& eyes) const
-        {
-            if (!vrSession->locateEyes(eyes)) {
-                return false;
-            }
-            if (vrTestLevel) {
-                // As if worn by someone who looks straight ahead.
-                const dx::Vector right { std::cos(vrAnchor.yaw), 0, -std::sin(vrAnchor.yaw) };
-                for (size_t i = 0; i < 2; i++) {
-                    eyes[i].position = vrAnchor.position + right * (i == 0 ? -0.032f : 0.032f);
-                    eyes[i].right = right;
-                    eyes[i].up = { 0, 1, 0 };
-                    eyes[i].back = { std::sin(vrAnchor.yaw), 0, std::cos(vrAnchor.yaw) };
-                }
-            }
-            if (vrTestSide != 0 || vrTestTilt != 0) {
-                const dx::Vector side { std::cos(vrAnchor.yaw), 0, -std::sin(vrAnchor.yaw) };
-                const float c = std::cos(vrTestTilt);
-                const float s = std::sin(vrTestTilt);
-                for (vr::EyePose& eye : eyes) {
-                    eye.position = eye.position + side * vrTestSide;
-                    const dx::Vector right = eye.right;
-                    eye.right = right * c - eye.up * s;
-                    eye.up = eye.up * c + right * s;
-                }
-            }
-            if (vrTestTurn != 0) {
-                const dx::Vector middle = (eyes[0].position + eyes[1].position) * 0.5f;
-                const float c = std::cos(vrTestTurn);
-                const float s = std::sin(vrTestTurn);
-                auto turn = [&](const dx::Vector& v) {
-                    return dx::Vector { c * v.x + s * v.z, v.y, -s * v.x + c * v.z };
-                };
-                for (vr::EyePose& eye : eyes) {
-                    eye.position = middle + turn(eye.position - middle);
-                    eye.right = turn(eye.right);
-                    eye.up = turn(eye.up);
-                    eye.back = turn(eye.back);
-                }
-            }
-            return true;
-        }
-
-        // The game stands still while the player uses the headset's menu or another window, and goes on afterwards.
-        void vrCheckFocus()
-        {
-            const bool focused = vrSession->focused();
-            vrHadFocus = vrHadFocus || focused;
-            const bool away = vrTestAway || (vrHadFocus && !focused);
-            if (away == vrAway) {
-                return;
-            }
-            vrAway = away;
-            vrLookReady = false;
-            vrLookTime = 0;
-            SDL_Log("DeusExXR_VR: game %s", vrAway ? "paused, something else has the controllers" : "goes on");
-            if (vrAway) {
-                rumble.stopAll();
-                dx::audio::suspend();
-            } else if (!inBackground) {
-                dx::audio::resume();
-            }
-        }
-
-        // The game lets the aim of a drunk player wander in a circle, faster the more there is to sleep off. Here the hand
-        // sets the aim, so the hand wanders, with all that it holds. The view stays with the head, or it would be sickening.
-        void vrSwayHand(dx::UObject* player, float delta)
-        {
-            vrSteadyAims = { vrHands[0].aim, vrHands[1].aim };
-            const float left = std::max(dx::deusexplayer::drugEffectTimer(player), 0.0f);
-            const float wanted = std::min(left / 3.0f, 1.0f);
-            vrSwayPart += std::clamp(wanted - vrSwayPart, -delta, delta);
-            if (vrSwayPart <= 0) {
-                vrSwayTurn = 0;
-                return;
-            }
-            vrSwayTurn = std::fmod(vrSwayTurn + std::clamp(left / 10.0f, 0.5f, 3.0f) * delta, 2.0f * dx::Pi);
-            // The game's 1024 of 65536 parts of a turn. A scope magnifies the sway, so it is less there.
-            const float reach = vrSwayPart * dx::Pi / 32.0f * (vrScopeView(player) ? 0.35f : 1.0f);
-            const float yaw = -std::cos(vrSwayTurn) * reach;
-            const float pitch = std::sin(vrSwayTurn) * reach;
-            vr::EyePose& aim = vrHands[1].aim;
-            const dx::Vector right = aim.right * std::cos(yaw) + aim.back * std::sin(yaw);
-            const dx::Vector back = aim.back * std::cos(yaw) - aim.right * std::sin(yaw);
-            aim.right = right;
-            aim.back = back * std::cos(pitch) - aim.up * std::sin(pitch);
-            aim.up = aim.up * std::cos(pitch) + back * std::sin(pitch);
-        }
-
-        // Lets go of everything. The press that brings the player back must end before it can do anything here.
-        void vrLetGo()
-        {
-            vrLoadHold = {};
-            vrSaveHold = {};
-            vrDropWheel();
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, false, vrGui);
-            vrMouse(dx::IK_RightMouse, vrUseHeld, false, vrGui);
-            vrHeld = {};
-            vrWasHeld = {};
-            vrIgnored.fill(~0u);
-            vrMove = {};
-            vrAimed = false;
-        }
-
-        // An open window keeps the controllers, and the headset's own menu offers no way back to the game.
-        // The head is all the game still sees, so looking up at the sign for a moment brings the player back.
-        void vrLookToReturn(float delta)
-        {
-            const float up = std::asin(std::clamp(-vrHead.back.y, -1.0f, 1.0f)) + vrTestLookUp;
-            if (up < VrSignHeight - 0.17f) {
-                // Someone who leans back must look down first, or the game would never stay paused.
-                vrLookReady = true;
-                vrLookTime = 0;
-                return;
-            }
-            if (!vrLookReady) {
-                return;
-            }
-            vrLookTime += delta;
-            if (vrLookTime < VrLookSeconds) {
-                return;
-            }
-            vrLookReady = false;
-            vrLookTime = 0;
-            vrTestAway = false;
-            vrTestLookUp = 0;
-            SDL_Log("DeusExXR_VR: looked up to return");
-#ifdef __ANDROID__
-            callOpenDEActivityVoidMethod("returnToGame");
-#endif
-        }
-
-        // The sign above the player that says how to get back.
-        void drawVrReturnSign()
-        {
-            constexpr int width = 440;
-            constexpr int height = 120;
-            renderer->beginSheet(vr::Session::SheetWidth, vr::Session::SheetHeight);
-            dx::Canvas2D& canvas = renderer->canvas();
-            canvas.drawRect(0, 0, width, height, { 0, 0, 0, 0.8f }, dx::BlendStyle::Normal);
-            auto* font = dx::cast<dx::UFont>(dx::objects::loadObject("DeusExUI.FontMenuExtraLarge", dx::objects::findClass("Engine.Font")));
-            const auto line = [&](const char* text, float y) {
-                dx::drawText(canvas, font, text, (static_cast<float>(width) - dx::textWidth(font, text, 1)) / 2, y, { 1, 1, 1, 1 }, dx::BlendStyle::Normal, 1);
-            };
-            line("Game paused", 18);
-            line("Look up here to return", 50);
-            const float done = std::min(vrLookTime / VrLookSeconds, 1.0f);
-            canvas.drawRect(40, 92, width - 80, 8, { 0.25f, 0.25f, 0.25f, 1 }, dx::BlendStyle::Normal);
-            canvas.drawRect(40, 92, (width - 80) * done, 8, { 0.35f, 0.75f, 1, 1 }, dx::BlendStyle::Normal);
-            renderer->endSheet();
-            saveVrShot(".hud.bmp");
-            vrSession->endSheet();
-
-            // It turns with the player but keeps its height, so looking up finds it from anywhere.
-            vr::Panel panel;
-            panel.sheetWidth = width;
-            panel.sheetHeight = height;
-            panel.width = 1.1f;
-            panel.height = panel.width * height / width;
-            panel.followsHead = false;
-            panel.yaw = std::atan2(vrHead.back.x, vrHead.back.z);
-            const float level = VrPanelDistance * std::cos(VrSignHeight);
-            panel.position = vrHead.position + dx::Vector { -std::sin(panel.yaw) * level, VrPanelDistance * std::sin(VrSignHeight), -std::cos(panel.yaw) * level };
-            vrSession->showPanel(panel);
-        }
-
-        void pollVrInput(float delta)
-        {
-            lastInputWasGamepad = true;
-            dx::extension::setTouchInputActive(false);
-            std::array<vr::EyePose, 2> eyes;
-            if (vrLocateEyes(eyes)) {
-                vrHead = eyes[0];
-                vrHead.position = (eyes[0].position + eyes[1].position) * 0.5f;
-                if (vrSession->takeRecenter() || vrStartFacing) {
-                    vrAnchor.recenter(vrHead.position, vrHead.back);
-                    vrStartFacing = false;
-                    vrMenuPlaced = false;
-                    vrShot = {};
-                    vrLeanStart = true;
-                    SDL_Log("DeusExXR_VR: recentred");
-                }
-            }
-            vrSession->readHands(vrHands);
-            applyVrTestInput();
-            if (vrAway) {
-                vrLetGo();
-                if (!pcVr) {
-                    vrLookToReturn(delta);
-                }
-                return;
-            }
-
-            dx::UObject* player = vrPlayer();
-            if (player != vrLastPlayer) {
-                vrLastPlayer = player;
-                vrBodyYaw = player ? static_cast<float>(dx::pawn::ViewRotation(player).yaw) : 0.0f;
-                vrCrouch = false;
-                vrWalk = false;
-                vrStartFacing = true;
-                vrAimed = false;
-                vrLeanShift = {};
-                vrLeanLast = player ? dx::deusexplayer::curLeanDist(player) : 0.0f;
-                vrLeanShare = 0;
-                vrLeanRise = 0;
-            }
-            // Teleporters and scripts turn the character. The view then turns by the same amount.
-            if (player && vrAimed) {
-                const auto turned = static_cast<int16_t>(dx::pawn::ViewRotation(player).yaw - vrAimYaw);
-                if (std::abs(static_cast<int>(turned)) > 4096) {
-                    vrBodyYaw += static_cast<float>(turned);
-                }
-            }
-            vrAimed = false;
-
-            // The player's own head does the moving.
-            if (player) {
-                dx::playerpawn::Bob(player) = 0;
-            }
-
-            const bool gui = dx::extension::isPointerNeeded();
-            const std::array<uint32_t, 2> raw { vrHands[0].buttons, vrHands[1].buttons };
-            if (gui != vrGui) {
-                // A press that opened or closed a window must end before it can do anything else.
-                vrMouse(dx::IK_LeftMouse, vrFireHeld, false, vrGui);
-                vrMouse(dx::IK_RightMouse, vrUseHeld, false, vrGui);
-                vrIgnored = raw;
-                vrGui = gui;
-                vrMenuPlaced = false;
-            }
-            for (size_t i = 0; i < 2; i++) {
-                vrIgnored[i] &= raw[i];
-                vrWasHeld[i] = vrHeld[i];
-                vrHeld[i] = raw[i] & ~vrIgnored[i];
-            }
-            vrMove = {};
-            const bool playing = !gui && vrPlaying(player);
-            if (gui) {
-                vrFollowTextField();
-                vrMenuInput(delta);
-            } else if (playing) {
-                vrSwayHand(player, delta);
-                vrPlayInput(player, delta);
-            } else {
-                vrSceneInput(player);
-            }
-            if (!gui) {
-                vrTextField = nullptr;
-            }
-            if (!playing) {
-                vrLoadHold = {};
-                vrSaveHold = {};
-                vrDropWheel();
-                vrMouse(dx::IK_RightMouse, vrUseHeld, gui && (vrHeld[1] & vr::BUTTON_Grip), gui);
-            }
-        }
-
-        // The on-screen keyboard comes with OpenDE's gamepad support. A headset does not show Android's own.
-        static dx::UObject* vrKeyboard()
-        {
-            dx::UObject** keyboard = vrField<dx::UObject*>(dx::extension::rootWindow(), "keyboard");
-            return keyboard && *keyboard && !(*keyboard)->destroyed ? *keyboard : nullptr;
-        }
-
-        static bool vrTyping()
-        {
-            const uint32_t* open = vrField<uint32_t>(vrKeyboard(), "bOpen");
-            return open && *open;
-        }
-
-        // The keyboard has capitals only. This gives it small letters too, with "^" as the shift key.
-        void vrSetCapitals(dx::UObject* keyboard, bool capitals)
-        {
-            static constexpr std::array<const char*, 4> large = { "1234567890", "QWERTYUIOP", "ASDFGHJKL#", "ZXCVBNM,'^" };
-            static constexpr std::array<const char*, 4> small = { "1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._^" };
-            std::string* rows = vrField<std::string>(keyboard, "kbRows");
-            for (size_t i = 0; rows && i < large.size(); i++) {
-                rows[i] = capitals ? large[i] : small[i];
-            }
-            vrCapitals = capitals;
-        }
-
-        void vrOpenKeyboard(dx::UObject* field)
-        {
-            dx::UObject* keyboard = vrKeyboard();
-            if (!keyboard) {
-                return;
-            }
-            const std::string* allowed = vrField<std::string>(field, "filterString");
-            // Opening moves the cursor to the end. Typing should replace what the field has selected, such as a suggested name.
-            const std::array<int32_t*, 3> places { vrField<int32_t>(field, "selectStart"), vrField<int32_t>(field, "selectEnd"), vrField<int32_t>(field, "insertPos") };
-            std::array<int32_t, 3> kept {};
-            for (size_t i = 0; i < places.size(); i++) {
-                kept[i] = places[i] ? *places[i] : 0;
-            }
-            dx::vm::Call(keyboard, dx::Name("Open")).obj(field).obj(field).s("ENTER TEXT").s(allowed ? *allowed : std::string()).run();
-            for (size_t i = 0; i < places.size(); i++) {
-                if (places[i]) {
-                    *places[i] = kept[i];
-                }
-            }
-            // A solid background, since the screen behind it would show through and make the keys hard to read.
-            if (uint8_t* style = vrField<uint8_t>(keyboard, "backgroundDrawStyle")) {
-                constexpr uint8_t styleNormal = 1;
-                *style = styleNormal;
-            }
-            // A new text starts with a capital.
-            vrFirstLetter = std::abs(kept[1] - kept[0]) >= vrTextLength(field);
-            vrSetCapitals(keyboard, vrFirstLetter);
-            vrEraseWait = -1;
-            SDL_Log("DeusExXR_VR: keyboard opened for %s", field->cls ? field->cls->name.str().c_str() : "?");
-        }
-
-        static int32_t vrTextLength(dx::UObject* field)
-        {
-            dx::vm::Call length(field, dx::Name("GetTextLength"));
-            if (!length.valid()) {
-                return 0;
-            }
-            length.run();
-            return *reinterpret_cast<int32_t*>(length.returnValue());
-        }
-
-        void vrCloseKeyboard()
-        {
-            dx::vm::Call(dx::extension::rootWindow(), dx::Name("CloseGamepadKeyboard")).run();
-            SDL_Log("DeusExXR_VR: keyboard closed");
-        }
-
-        // As on a phone, the keyboard opens when a text field gets the focus and closes when the field loses it.
-        void vrFollowTextField()
-        {
-            dx::UObject* field = dx::extension::focusedEdit();
-            if (field == vrTextField) {
-                return;
-            }
-            vrTextField = field;
-            if (vrTyping()) {
-                vrCloseKeyboard();
-            }
-            if (field) {
-                vrOpenKeyboard(field);
-            }
-        }
-
-        // Point at a key and pull a trigger. The buttons do what the keyboard's own hints say: A picks, X erases, B closes.
-        void vrType(float delta)
-        {
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, false, true);
-            dx::UObject* keyboard = vrKeyboard();
-            float x = 0;
-            float y = 0;
-            float width = 0;
-            float height = 0;
-            int32_t* focusRow = vrField<int32_t>(keyboard, "focusRow");
-            int32_t* focusCol = vrField<int32_t>(keyboard, "focusCol");
-            if (!focusRow || !focusCol || !dx::extension::cursorInWindow(keyboard, x, y, width, height)) {
-                return;
-            }
-            // The layout of OnScreenKeyboardWindow, which is centred in its window.
-            constexpr float panelWidth = 332;
-            constexpr float panelHeight = 252;
-            constexpr float keysLeft = 18;
-            constexpr float keysTop = 76;
-            constexpr float columnStep = 30;
-            constexpr float rowStep = 26;
-            constexpr float wideKey = 130;
-            constexpr int32_t lastRow = 4;
-            x -= (width - panelWidth) / 2;
-            y -= (height - panelHeight) / 2;
-            const bool onPanel = x >= 0 && x < panelWidth && y >= 0 && y < panelHeight;
-            const float keysX = x - keysLeft;
-            const float keysY = y - keysTop;
-            constexpr float keysWidth = panelWidth - 2 * keysLeft;
-            int32_t row = -1;
-            int32_t column = -1;
-            // The gaps between the keys belong to the key before them, so that no pull is lost.
-            if (keysX >= 0 && keysX < keysWidth && keysY >= 0 && keysY < rowStep * (lastRow + 1)) {
-                row = static_cast<int32_t>(keysY / rowStep);
-                if (row < lastRow) {
-                    column = std::min(static_cast<int32_t>(keysX / columnStep), 9);
-                } else if (keysX < wideKey) {
-                    column = 0;
-                } else if (keysX >= keysWidth - wideKey) {
-                    column = 1;
-                } else {
-                    row = -1;
-                }
-            }
-            *focusRow = row;
-            *focusCol = column;
-
-            const bool pull = vrPressed(vrPointerHand, vr::BUTTON_Trigger);
-            const bool pick = pull || vrPressed(1, vr::BUTTON_Lower);
-            const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) || (vrHeld[1] & vr::BUTTON_Lower);
-            const bool close = vrPressed(1, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Menu)
-                || vrPressed(0, vr::BUTTON_Grip) || (pull && !onPanel);
-            if (close) {
-                vrCloseKeyboard();
-                return;
-            }
-            const bool onErase = row == lastRow && column == 1;
-            if (vrPressed(0, vr::BUTTON_Lower) || (pick && onErase)) {
-                dx::vm::Call(keyboard, dx::Name("DoBackspace")).run();
-                vrEraseWait = 0.45f;
-                return;
-            }
-            // Erases on while the button is held.
-            if (vrEraseWait >= 0 && ((vrHeld[0] & vr::BUTTON_Lower) || (pickHeld && onErase))) {
-                vrEraseWait -= delta;
-                if (vrEraseWait < 0) {
-                    dx::vm::Call(keyboard, dx::Name("DoBackspace")).run();
-                    vrEraseWait = 0.08f;
-                }
-                return;
-            }
-            vrEraseWait = -1;
-            if (!pick || row < 0) {
-                return;
-            }
-            const std::string* rows = vrField<std::string>(keyboard, "kbRows");
-            const char key = row < lastRow && rows ? rows[row][static_cast<size_t>(column)] : ' ';
-            if (key == '^') {
-                vrFirstLetter = false;
-                vrSetCapitals(keyboard, !vrCapitals);
-                return;
-            }
-            dx::vm::Call(keyboard, dx::Name("ActivateFocusedKey")).run();
-            if (vrFirstLetter && std::isalpha(static_cast<unsigned char>(key))) {
-                vrFirstLetter = false;
-                vrSetCapitals(keyboard, false);
-            }
-        }
-
-        void vrMenuInput(float delta)
-        {
-            if (!vrMenuPlaced || vrMenuIsAnswers != dx::extension::isChoosingAnswer()) {
-                vrPlaceMenu();
-                vrMenuPlaced = true;
-            }
-            // Either trigger picks, and the hand that pulled last does the pointing.
-            for (size_t i = 0; i < 2; i++) {
-                if (vrPressed(i, vr::BUTTON_Trigger)) {
-                    vrPointerHand = i;
-                }
-            }
-            const vr::HandState& hand = vrHands[vrPointerHand];
-            const bool onTracker = vrPointAtTracker(vrPlayer(), hand);
-            // The tracker shows a cursor of its own.
-            dx::extension::setCursorHidden(onTracker);
-            if (hand.tracked && !onTracker) {
-                const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
-                    vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
-                if (hit.hit) {
-                    dx::extension::mouseMove(hit.u * static_cast<float>(vr::Session::SheetWidth), hit.v * static_cast<float>(vr::Session::SheetHeight));
-                }
-            }
-            if (vrTyping()) {
-                vrType(delta);
-                return;
-            }
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, !onTracker && (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) != 0, true);
-            // A click on the field that already has the focus brings its keyboard back.
-            if (vrTextField && vrPressed(vrPointerHand, vr::BUTTON_Trigger) && dx::extension::focusedEdit() == vrTextField) {
-                float x = 0;
-                float y = 0;
-                float width = 0;
-                float height = 0;
-                if (dx::extension::cursorInWindow(vrTextField, x, y, width, height) && x >= 0 && y >= 0 && x < width && y < height) {
-                    vrOpenKeyboard(vrTextField);
-                }
-            }
-            const bool closing = vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper)
-                || vrPressed(0, vr::BUTTON_Grip) || vrPressed(1, vr::BUTTON_Upper);
-            if (closing) {
-                vrTapKey(dx::IK_Escape);
-            }
-            // The right stick scrolls lists.
-            const float push = vrHands[1].stickY;
-            vrScrollWait -= delta;
-            if (std::fabs(push) < 0.5f) {
-                vrScrollWait = 0;
-            } else if (vrScrollWait <= 0) {
-                vrScrollWait = 0.12f;
-                const uint8_t wheel = push > 0 ? dx::IK_MouseWheelUp : dx::IK_MouseWheelDown;
-                dx::extension::mouseButton(wheel, true);
-                dx::extension::mouseButton(wheel, false);
-            }
-        }
-
-        // Title sequence, cutscenes and conversations without choices.
-        void vrSceneInput(dx::UObject* player)
-        {
-            if (vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower)) {
-                vrTapKey(dx::IK_Escape);
-                return;
-            }
-            // The game's own prompts name B for cutscenes and A for conversations, so both work in both.
-            const bool next = vrPressed(1, vr::BUTTON_Trigger) || vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Lower)
-                || vrPressed(1, vr::BUTTON_Upper);
-            if (!next) {
-                vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
-                return;
-            }
-            // Answers may follow, so the same hand is ready to point at them.
-            if (vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Trigger)) {
-                vrPointerHand = vrPressed(1, vr::BUTTON_Trigger) ? 1 : 0;
-            }
-            // The intro and the endings can only be skipped as a whole.
-            const bool talking = player && dx::deusexplayer::ConPlay(player) && dx::vm::stateName(player) != dx::Name("Paralyzed")
-                && dx::vm::stateName(player) != dx::Name("Interpolating");
-            const bool dead = player && dx::pawn::Health(player) <= 0;
-            if (talking) {
-                vrTapKey(dx::IK_Enter);
-            } else if (dead) {
-                vrMouse(dx::IK_LeftMouse, vrFireHeld, true, false);
-            } else {
-                vrTapKey(dx::IK_Escape);
-            }
-        }
-
-        // The trigger also sets off the spy drone, which leaves the hands empty.
-        static bool vrHandsEmpty(dx::UObject* player)
-        {
-            return !dx::deusexplayer::inHand(player) && !dx::deusexplayer::inHandPending(player) && !dx::pawn::Weapon(player)
-                && !dx::pawn::carriedDecoration(player) && !dx::deusexplayer::bSpyDroneActive(player);
-        }
-
-        void vrPlayInput(dx::UObject* player, float delta)
-        {
-            vrMenuPlaced = false;
-            const vr::HandState& left = vrHands[0];
-            const vr::HandState& right = vrHands[1];
-            vrMove = vr::shapeMoveStick(left.stickX, left.stickY);
-            // The view and the hands turn together with the body.
-            const int push = vr::verticalPush(right.stickX, right.stickY);
-            if (vrWheelHand < 0 && push == 0) {
-                vrBodyYaw += vr::smoothTurn(right.stickX, delta, VrTurnSpeed);
-            }
-            vrAim(player);
-
-            vrWheels(player, delta);
-            if (vrWheelHand >= 0) {
-                // The game stands still, so nothing may pile up and happen when it goes on.
-                vrMove = {};
-                vrLoadHold = {};
-                vrSaveHold = {};
-                vrStashHold = {};
-                vrAmmoPending = false;
-                vrPushDone = true;
-                vrPushTime = 0;
-                vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
-                vrMouse(dx::IK_RightMouse, vrUseHeld, false, false);
-                return;
-            }
-            // With empty hands the trigger is a second use button. A pull keeps its meaning until it ends, so
-            // that picking up a gun does not fire it.
-            if (vrPressed(1, vr::BUTTON_Trigger)) {
-                vrTriggerUses = vrHandsEmpty(player);
-                // A carried object is thrown, and the rest of the pull does nothing.
-                vrTriggerThrows = dx::pawn::carriedDecoration(player) && !dx::deusexplayer::bSpyDroneActive(player);
-                if (vrTriggerThrows) {
-                    dropHeld(false);
-                }
-            }
-            const bool pulled = (vrHeld[1] & vr::BUTTON_Trigger) != 0 && !vrTriggerThrows;
-            vrMouse(dx::IK_LeftMouse, vrFireHeld, pulled && !vrTriggerUses, false);
-            // Use acts on what is highlighted, or sets down what is carried. With nothing there, holding the button puts the
-            // held item away, and a tap that just missed something does nothing. What a press means is settled when it starts.
-            if (vrPressed(1, vr::BUTTON_Lower)) {
-                dx::UObject** lit = vrField<dx::UObject*>(player, "FrobTarget");
-                dx::UObject* item = dx::deusexplayer::inHand(player);
-                dx::UClass* body = dx::objects::findClass("DeusEx.POVCorpse");
-                dx::UObject* target = lit && *lit && !(*lit)->destroyed ? *lit : nullptr;
-                dx::UObject* box = dx::pawn::carriedDecoration(player);
-                dx::UObject* carried = box ? box : (body && item && item->isA(body) ? item : nullptr);
-                // Another box cannot be used while carrying one.
-                dx::UClass* decoration = dx::objects::findClass("Engine.Decoration");
-                const uint32_t* pushable = vrField<uint32_t>(target, "bPushable");
-                const bool another = target && decoration && target->isA(decoration) && pushable && *pushable;
-                vrStashes = item && !target && !carried;
-                vrSetsDown = carried && (!target || another);
-                if (vrSetsDown) {
-                    // Like the stick held down. The game's own use button would throw it.
-                    const std::string name = carried->cls->name.str();
-                    dropHeld(true);
-                    SDL_Log("DeusExXR_VR: set down %s, let go %d, speed %.0f", name.c_str(), dx::pawn::carriedDecoration(player) != carried ? 1 : 0,
-                        carried->destroyed || !carried->data ? 0.0 : static_cast<double>(std::sqrt(dx::actor::Velocity(carried).sizeSquared())));
-                }
-            }
-            if (vrTapOrHold(vrStashHold, 1, vr::BUTTON_Lower, delta, 0.35f) == VrPress::Hold && vrStashes) {
-                dx::vm::Call(player, dx::Name("PutInHand")).obj(nullptr).run();
-            }
-            vrMouse(dx::IK_RightMouse, vrUseHeld, ((vrHeld[1] & vr::BUTTON_Lower) != 0 && !vrStashes && !vrSetsDown) || (pulled && vrTriggerUses), false);
-            if (vrPressed(1, vr::BUTTON_Upper)) {
-                vrCommand("Jump");
-            }
-            vrDropOrThrow(player, push, delta);
-            // Stick click: a tap changes ammunition, holding it switches the laser sight.
-            if (vrPressed(1, vr::BUTTON_Stick)) {
-                vrAmmoTime = 0;
-                vrAmmoPending = true;
-            }
-            if (vrAmmoPending) {
-                vrAmmoTime += delta;
-                if (!(vrHeld[1] & vr::BUTTON_Stick)) {
-                    vrAmmoPending = false;
-                    vrCommand("SwitchAmmo");
-                } else if (vrAmmoTime > 0.35f) {
-                    vrAmmoPending = false;
-                    vrCommand("ToggleLaser");
-                }
-            }
-            if (vrPressed(0, vr::BUTTON_Stick)) {
-                vrCrouch = !vrCrouch;
-                dx::deusexplayer::bCrouchOn(player) = vrCrouch ? 1u : 0u;
-                dx::deusexplayer::bWasCrouchOn(player) = vrCrouch ? 1u : 0u;
-            }
-            if (vrPressed(0, vr::BUTTON_ThumbRest)) {
-                if (viewportTime - vrRestTime < 0.4) {
-                    vrWalk = !vrWalk;
-                    vrRestTime = -1;
-                } else {
-                    vrRestTime = viewportTime;
-                }
-            }
-            if (vrPressed(1, vr::BUTTON_ThumbRest)) {
-                if (viewportTime - vrScopeTime < 0.4) {
-                    vrToggleScope(player);
-                    vrScopeTime = -1;
-                } else {
-                    vrScopeTime = viewportTime;
-                }
-            }
-            // X and Y: a tap opens a window, holding them loads and saves.
-            const bool menu = vrPressed(0, vr::BUTTON_Menu);
-            // SteamVR keeps the menu button for itself, so on a PC both buttons together do the same.
-            constexpr uint32_t both = vr::BUTTON_Lower | vr::BUTTON_Upper;
-            if (pcVr && (vrHeld[0] & both) == both && (vrPressed(0, vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper))) {
-                vrLoadHold = {};
-                vrSaveHold = {};
-                vrTapKey(dx::IK_Escape);
-                return;
-            }
-            const VrPress lower = vrTapOrHold(vrLoadHold, 0, vr::BUTTON_Lower, delta, VrSaveSeconds);
-            const VrPress upper = vrTapOrHold(vrSaveHold, 0, vr::BUTTON_Upper, delta, VrSaveSeconds);
-            if (menu) {
-                vrTapKey(dx::IK_Escape);
-            } else if (lower == VrPress::Tap) {
-                vrCommand("ShowInventoryWindow");
-            } else if (upper == VrPress::Tap) {
-                vrCommand("ShowGoalsWindow");
-            } else if (lower == VrPress::Hold) {
-                vrQuickLoad(player);
-            } else if (upper == VrPress::Hold) {
-                vrQuickSave(player);
-            }
-        }
-
-        // Runs after the game has read its own keys, right before it moves the player.
-        void applyVrMovement(dx::UObject* player, float delta)
-        {
-            if (!vrSession || delta <= 0 || player != vrPlayer()) {
-                return;
-            }
-            const bool playing = vrPlaying(player);
-            vrLean(player, delta, playing);
-            if (playing && vrCrouch) {
-                dx::pawn::bDuck(player) = 1;
-                vrDuckSet = true;
-            } else if (vrDuckSet) {
-                dx::pawn::bDuck(player) = 0;
-                vrDuckSet = false;
-            }
-            if (playing && vrWalk) {
-                dx::pawn::bRun(player) = 1;
-                vrWalkSet = true;
-            } else if (vrWalkSet) {
-                dx::pawn::bRun(player) = 0;
-                vrWalkSet = false;
-            }
-            if (!playing || (vrMove.x == 0.0f && vrMove.y == 0.0f)) {
-                return;
-            }
-            // The stick follows where the head looks. The game moves the character along its own heading.
-            const dx::Vector look = vr::composeEye({}, vrViewYaw(player), vrAnchor, vrHead).axes.xAxis;
-            const float level = look.size2D();
-            const float lookYaw = level > 0.01f ? std::atan2(look.y, look.x) : dx::unrToRad(vrViewYaw(player));
-            const float turn = lookYaw - dx::unrToRad(dx::actor::Rotation(player).yaw);
-            constexpr float FullSpeed = 6000.0f;
-            dx::playerpawn::aBaseY(player) += (vrMove.y * std::cos(turn) - vrMove.x * std::sin(turn)) * FullSpeed;
-            dx::playerpawn::aStrafe(player) += (vrMove.y * std::sin(turn) + vrMove.x * std::cos(turn)) * FullSpeed;
-        }
-
-        // Stands in for the controllers in tests: "vrhand 1 x y z yaw pitch" in metres and degrees from
-        // the recentred head, "vrstick 1 x y", "vrhold 1 mask" and "vrtest off".
-        // "vrgive WeaponRifle" puts such an item in the player's hands, and "vrheld" writes its state and the lean to the log.
-        // "vraug AugCloak" switches an augmentation on or off.
-        // "vrlaser" gives the held gun a laser and switches it on.
-        // "vrkit" lays one of everything on the floor, "vrkit x y z yaw" goes to that place first. "vropen tag" opens the doors
-        // with that tag. Both are meant for the map 00_TrainingCombat.
-        // "vrcarry" picks up the nearest object that can be carried, with empty hands.
-        // "vrlook UNATCOTroop" points the right hand at the nearest such character or item.
-        // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
-        // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
-        // "vrradio DL_StartGame" plays that radio message.
-        bool vrTestCommand(const std::string& verb, const std::string& rest)
-        {
-            if (verb == "vrtalk") {
-                dx::UObject* player = vrPlayer();
-                dx::UObject* nearest = nullptr;
-                for (dx::UObject* actor : world->actors) {
-                    if (player && actor && !actor->destroyed && actor->data && dx::isPawn(actor) && (actor->cls->name == dx::Name(rest) || dx::iequals(dx::actor::BindName(actor), rest))
-                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
-                        nearest = actor;
-                    }
-                }
-                if (nearest) {
-                    const dx::Vector facing = dx::rotationVector({ 0, dx::actor::Rotation(nearest).yaw, 0 });
-                    world->farMoveActor(player, dx::actor::Location(nearest) + facing * 64.0f, false, false);
-                    constexpr uint8_t frobbed = 1;
-                    dx::vm::Call(player, dx::Name("StartConversation")).obj(nearest).byte(frobbed).run();
-                }
-                return nearest != nullptr;
-            }
-            if (verb == "vrtracker") {
-                game::vrgraphics::setTracker(rest != "0");
-                return true;
-            }
-            // "vrtracklog" writes the tracker's page to the log, and "vrgoto SkillAwardTrigger3" moves the player to that place.
-            if (verb == "vrtracklog") {
-                if (dx::UObject* hero = vrPlayer()) {
-                    const game::vrtracker::Page page = vrCompletion.page(dx::actor::Location(hero), VrMetre);
-                    std::string line = page.place + ", " + page.summary;
-                    for (const game::vrtracker::Group& group : page.groups) {
-                        line += ", " + group.name + " " + std::to_string(group.found) + "/" + std::to_string(group.total);
-                    }
-                    SDL_Log("DeusExXR_VR: tracker: %s; %s %s", line.c_str(), page.listed.c_str(), page.elsewhere.c_str());
-                    for (const game::vrtracker::Entry& entry : page.entries) {
-                        SDL_Log("DeusExXR_VR: entry: %s, %s %s%s", entry.name.c_str(), entry.worth.c_str(), entry.distance.c_str(), entry.tracked ? ", tracked" : "");
-                    }
-                    for (const game::vrtracker::Ray& ray : vrRays) {
-                        const dx::Vector way = ray.end - dx::actor::Location(hero);
-                        SDL_Log("DeusExXR_VR: ray %.0f m away, %.0f degrees left of ahead", static_cast<double>(way.size() / VrMetre), static_cast<double>((dx::unrToRad(vrViewYaw(hero)) - std::atan2(way.y, way.x)) * 180.0f / dx::Pi));
-                    }
-                }
-                return true;
-            }
-            // "vrcheck" compares the level with the tracker's table, also without a headset.
-            if (verb == "vrcheck") {
-                if (dx::UObject* hero = vrPlayer()) {
-                    vrCompletion.forget();
-                    vrCompletion.update(*world, hero, VrMetre);
-                    SDL_Log("DeusExXR_VR: check %s", vrCompletion.check().c_str());
-                }
-                return true;
-            }
-            // "vrnotice 0.0.9 .apk" looks for something newer than that version.
-            if (verb == "vrnotice") {
-                const size_t gap = rest.find(' ');
-                game::vrupdate::start(rest.substr(0, gap), gap == std::string::npos ? std::string() : rest.substr(gap + 1));
-                return true;
-            }
-            if (verb == "vrgoto") {
-                dx::UObject* hero = vrPlayer();
-                for (dx::UObject* actor : world->actors) {
-                    if (hero && actor && !actor->destroyed && actor->data && actor->name == dx::Name(rest)) {
-                        world->farMoveActor(hero, dx::actor::Location(actor), false, true);
-                        dx::beginTouch(hero, actor);
-                        return true;
-                    }
-                }
-                return false;
-            }
-            // "vrtravel 01_NYC_UNATCOHQ" leaves for another level as the game's own exits do.
-            if (verb == "vrtravel") {
-                dx::UObject* hero = vrPlayer();
-                dx::UObject** flags = hero ? vrField<dx::UObject*>(hero, "FlagBase") : nullptr;
-                if (!flags || !*flags || !world->gameInfo) {
-                    return false;
-                }
-                dx::vm::Call(*flags, dx::Name("SetBool")).n(dx::Name("PlayerTraveling")).b(true).b(true).i(0).run();
-                dx::vm::Call(world->gameInfo, dx::Name("SendPlayer")).obj(hero).s(rest).run();
-                return true;
-            }
-            // "vrtake WeaponCrowbar0", or "vrtake WeaponCrowbar" for any, picks it up from anywhere.
-            if (verb == "vrtake") {
-                dx::UObject* hero = vrPlayer();
-                for (dx::UObject* actor : world->actors) {
-                    if (hero && actor && !actor->destroyed && actor->data && !dx::actor::Owner(actor) && (actor->name == dx::Name(rest) || actor->cls->name == dx::Name(rest))) {
-                        world->farMoveActor(hero, dx::actor::Location(actor), false, true);
-                        if (dx::UObject** target = reinterpret_cast<dx::UObject**>(hero->propertyAddress(dx::Name("FrobTarget"), 0))) {
-                            *target = actor;
-                        }
-                        dx::vm::Call(hero, dx::Name("HandleItemPickup")).obj(actor).run();
-                        return true;
-                    }
-                }
-                return false;
-            }
-            // "vrkill Terrorist" kills the nearest such character and puts the player next to the place.
-            if (verb == "vrkill") {
-                dx::UObject* hero = vrPlayer();
-                dx::UObject* nearest = nullptr;
-                for (dx::UObject* actor : world->actors) {
-                    if (hero && actor && !actor->destroyed && actor->data && actor->cls->name == dx::Name(rest)
-                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(hero)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(hero)).sizeSquared())) {
-                        nearest = actor;
-                    }
-                }
-                if (nearest) {
-                    const dx::Vector place = dx::actor::Location(nearest);
-                    const dx::Rotator facing { 0, dx::actor::Rotation(nearest).yaw, 0 };
-                    dx::vm::Call(nearest, dx::Name("TakeDamage")).i(200).obj(hero).v(place + dx::Vector { 0, 0, 40 }).v({}).n(dx::Name("Shot")).run();
-                    world->farMoveActor(hero, place + dx::rotationVector(facing) * 70.0f, false, false);
-                }
-                return nearest != nullptr;
-            }
-            // "vrtrackpress 100 60" presses the tracker's page there.
-            if (verb == "vrtrackpress") {
-                float x = 0;
-                float y = 0;
-                if (dx::UObject* hero = vrPlayer(); hero && std::sscanf(rest.c_str(), "%f %f", &x, &y) == 2) {
-                    vrSidePointer = { true, x, y };
-                    vrPressTracker(hero, x, y);
-                }
-                return true;
-            }
-            if (verb == "vrradio") {
-                if (dx::UObject* player = vrPlayer()) {
-                    dx::vm::Call(player, dx::Name("StartDataLinkTransmission")).s(rest).run();
-                    return true;
-                }
-                return false;
-            }
-            if (verb == "vrgive") {
-                dx::UObject* player = vrPlayer();
-                dx::UClass* wanted = dx::objects::findClass("DeusEx." + rest);
-                dx::UObject* item = player && wanted ? world->spawn(wanted, player, {}, dx::actor::Location(player), {}, nullptr, true) : nullptr;
-                if (item) {
-                    dx::vm::Call(item, dx::Name("GiveTo")).obj(player).run();
-                    dx::UClass* gun = dx::objects::findClass("Engine.Weapon");
-                    if (gun && item->cls->isChildOf(gun)) {
-                        dx::vm::Call(item, dx::Name("GiveAmmo")).obj(player).run();
-                    }
-                    dx::vm::Call(player, dx::Name("PutInHand")).obj(item).run();
-                }
-                return item != nullptr;
-            }
-            if (verb == "vropen") {
-                int opened = 0;
-                for (dx::UObject* actor : world->actors) {
-                    uint32_t* locked = actor && !actor->destroyed && actor->data ? vrField<uint32_t>(actor, "bLocked") : nullptr;
-                    if (locked && dx::actor::Tag(actor) == dx::Name(rest)) {
-                        *locked = 0;
-                        dx::vm::Call(actor, dx::Name("DoOpen")).run();
-                        opened++;
-                    }
-                }
-                SDL_Log("DeusExXR_VR: opened %d doors named %s", opened, rest.c_str());
-                return opened > 0;
-            }
-            if (verb == "vrkit") {
-                if (dx::UObject* player = vrPlayer()) {
-                    dx::Vector place;
-                    int yaw = 0;
-                    if (std::sscanf(rest.c_str(), "%f %f %f %d", &place.x, &place.y, &place.z, &yaw) == 4) {
-                        if (!world->farMoveActor(player, place, false, false)) {
-                            SDL_Log("DeusExXR_VR: no room to stand there");
-                            return false;
-                        }
-                        dx::actor::Rotation(player) = { 0, yaw, 0 };
-                        dx::pawn::ViewRotation(player) = { 0, yaw, 0 };
-                    }
-                    vrLayOutKit(player);
-                    return true;
-                }
-                return false;
-            }
-            // "vrstep 0.5" is a heavy footstep nearby, at half strength.
-            if (verb == "vrstep") {
-                if (dx::UObject* player = vrPlayer()) {
-                    dx::vm::Call(player, dx::Name("JoltView")).f(static_cast<float>(std::atof(rest.c_str()))).run();
-                    return true;
-                }
-                return false;
-            }
-            if (verb == "vraug") {
-                dx::UObject* player = vrPlayer();
-                dx::UObject* system = player ? dx::deusexplayer::AugmentationSystem(player) : nullptr;
-                dx::UClass* wanted = dx::objects::findClass("DeusEx." + rest);
-                if (!system || !wanted) {
-                    return false;
-                }
-                dx::vm::Call found(system, dx::Name("FindAugmentation"));
-                found.obj(wanted).run();
-                dx::UObject* aug = found.returnValue() ? *reinterpret_cast<dx::UObject**>(found.returnValue()) : nullptr;
-                const uint32_t* active = vrField<uint32_t>(aug, "bIsActive");
-                // Two augmentations share a place in the body, and only one of them was given.
-                uint32_t* owned = vrField<uint32_t>(aug, "bHasIt");
-                int32_t* strength = vrField<int32_t>(aug, "CurrentLevel");
-                if (owned && strength && !*owned) {
-                    *owned = 1;
-                    *strength = 3;
-                }
-                if (active) {
-                    dx::vm::Call(aug, dx::Name(*active ? "Deactivate" : "Activate")).run();
-                    SDL_Log("DeusExXR_VR: %s active %d, cloaked %d", rest.c_str(), *active ? 1 : 0, vrCloaked(player) ? 1 : 0);
-                }
-                return active != nullptr;
-            }
-            // "vrmods 1" puts a silencer, laser and scope on the gun in the hand, "vrtool 1" sets a lockpick or multitool to
-            // work, "vruse" uses the item in the hand, "vrwater 1" floods the room, and "vrdrug 20" is twenty seconds of drink.
-            if (verb == "vrmods" || verb == "vrtool" || verb == "vruse" || verb == "vrwater" || verb == "vrdrug") {
-                dx::UObject* player = vrPlayer();
-                dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
-                const bool on = rest != "0";
-                if (!player) {
-                    return false;
-                }
-                if (verb == "vrdrug") {
-                    dx::deusexplayer::drugEffectTimer(player) = static_cast<float>(std::atof(rest.c_str()));
-                } else if (verb == "vrwater") {
-                    dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
-                    if (zone) {
-                        dx::zoneinfo::bWaterZone(zone) = on ? 1 : 0;
-                    }
-                } else if (!item) {
-                    return false;
-                } else if (verb == "vrtool") {
-                    dx::vm::Call(item, dx::Name(on ? "PlayUseAnim" : "StopUseAnim")).run();
-                } else if (verb == "vruse") {
-                    dx::vm::Call(item, dx::Name("Activate")).run();
-                } else {
-                    for (const char* name : { "bHasSilencer", "bHasLaser", "bHasScope" }) {
-                        const uint32_t* can = vrField<uint32_t>(item, name[4] == 'S' ? (name[5] == 'i' ? "bCanHaveSilencer" : "bCanHaveScope") : "bCanHaveLaser");
-                        uint32_t* has = vrField<uint32_t>(item, name);
-                        if (can && *can && has) {
-                            *has = on ? 1 : 0;
-                        }
-                    }
-                }
-                return true;
-            }
-            if (verb == "vrenhance") {
-                game::vrgraphics::setEnhancements(rest != "0");
-                return true;
-            }
-            // "vrhit Shot 90 10" is a hit from the right, and "vrhealth 40" sets the player's health.
-            if (verb == "vrhit" || verb == "vrhealth") {
-                dx::UObject* player = vrPlayer();
-                if (!player) {
-                    return false;
-                }
-                if (verb == "vrhealth") {
-                    const int health = std::atoi(rest.c_str());
-                    for (const char* part : { "HealthHead", "HealthTorso", "HealthLegLeft", "HealthLegRight", "HealthArmLeft", "HealthArmRight" }) {
-                        if (int32_t* value = vrField<int32_t>(player, part)) {
-                            *value = health;
-                        }
-                    }
-                    dx::vm::Call(player, dx::Name("GenerateTotalHealth")).run();
-                    return true;
-                }
-                char type[32] = "Shot";
-                float degrees = 0;
-                int damage = 10;
-                std::sscanf(rest.c_str(), "%31s %f %d", type, &degrees, &damage);
-                const int32_t yaw = dx::actor::Rotation(player).yaw + static_cast<int32_t>(degrees * 65536.0f / 360.0f);
-                const dx::Vector place = dx::actor::Location(player) + dx::rotationVector({ 0, yaw & 65535, 0 }) * 18.0f;
-                dx::vm::Call(player, dx::Name("TakeDamage")).i(damage).obj(nullptr).v(place).v({}).n(dx::Name(type)).run();
-                return true;
-            }
-            if (verb == "vrlaser") {
-                dx::UObject* player = vrPlayer();
-                dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
-                uint32_t* laser = vrField<uint32_t>(item, "bHasLaser");
-                if (laser) {
-                    *laser = 1;
-                    dx::vm::Call(item, dx::Name("LaserOn")).run();
-                }
-                return laser != nullptr;
-            }
-            if (verb == "vrheld") {
-                dx::UObject* player = vrPlayer();
-                if (player) {
-                    const dx::Vector side = dx::rotationAxes({ 0, vrViewYaw(player), 0 }).yAxis;
-                    const dx::Vector& stand = dx::actor::Location(player);
-                    SDL_Log("DeusExXR_VR: spread %.3f, marks seen %d, colour %.1f %.1f %.1f", static_cast<double>(vrSpread(player)), vrMarkSeen ? 1 : 0,
-                        static_cast<double>(vrMarkColour.r), static_cast<double>(vrMarkColour.g), static_cast<double>(vrMarkColour.b));
-                    dx::UObject** lit = vrField<dx::UObject*>(player, "FrobTarget");
-                    SDL_Log("DeusExXR_VR: highlighted %s, hands empty %d", lit && *lit ? (*lit)->cls->name.str().c_str() : "nothing", vrHandsEmpty(player) ? 1 : 0);
-                    SDL_Log("DeusExXR_VR: lean %.1f, character at %.1f sideways and %.1f high, view at %.1f sideways and %.1f high",
-                        static_cast<double>(dx::deusexplayer::curLeanDist(player)), static_cast<double>(stand.dot(side)), static_cast<double>(stand.z),
-                        static_cast<double>(vrHeadCamera.location.dot(side)), static_cast<double>(vrHeadCamera.location.z));
-                }
-                dx::UObject* item = player ? dx::deusexplayer::inHand(player) : nullptr;
-                const uint32_t* scope = vrField<uint32_t>(item, "bHasScope");
-                const uint32_t* zoomed = vrField<uint32_t>(item, "bZoomed");
-                const int32_t* fired = vrField<int32_t>(item, "ClipCount");
-                const uint32_t* ready = vrField<uint32_t>(item, "bReadyToFire");
-                if (item) {
-                    const dx::Rotator& aim = dx::pawn::ViewRotation(player);
-                    SDL_Log("DeusExXR_VR: level time %.2f, aim %.1f sideways and %.1f up", static_cast<double>(world->timeSeconds),
-                        static_cast<double>(static_cast<int16_t>(aim.yaw - vrViewYaw(player))) * 360.0 / 65536.0, static_cast<double>(static_cast<int16_t>(aim.pitch)) * 360.0 / 65536.0);
-                    SDL_Log("DeusExXR_VR: %d shots gone from the magazine, ready %d, is the weapon %d, firing key %d, playing %d", fired ? *fired : -1, ready && *ready,
-                        dx::pawn::Weapon(player) == item ? 1 : 0, vrFireHeld ? 1 : 0, vrPlaying(player) ? 1 : 0);
-                    SDL_Log("DeusExXR_VR: holding %s in state %s, scope %d, zoomed %d, view %.1f", item->cls->name.str().c_str(), dx::vm::stateName(item).c_str(),
-                        scope && *scope, zoomed && *zoomed, static_cast<double>(dx::pawn::FovAngle(player)));
-                }
-                return item != nullptr;
-            }
-            // "vraway 1" acts as if another window had the controllers, "vraway 35" as if the player then looked up 35 degrees.
-            if (verb == "vraway") {
-                const float degrees = static_cast<float>(std::atof(rest.c_str()));
-                vrTestAway = degrees != 0;
-                vrTestLookUp = degrees > 1 ? degrees * dx::Pi / 180.0f : 0;
-                return true;
-            }
-            // "vrlevel 1" looks straight ahead however the headset lies on the table.
-            if (verb == "vrlevel") {
-                vrTestLevel = rest != "0";
-                return true;
-            }
-            if (verb == "vrhead") {
-                vrTestTurn = std::strtof(rest.c_str(), nullptr) * dx::Pi / 180.0f;
-                return true;
-            }
-            if (verb == "vrcarry") {
-                dx::UObject* player = vrPlayer();
-                dx::UClass* kind = dx::objects::findClass("DeusEx.DeusExDecoration");
-                dx::UObject* nearest = nullptr;
-                for (dx::UObject* actor : world->actors) {
-                    if (!player || !kind || !actor || actor->destroyed || !actor->data || !actor->cls->isChildOf(kind) || dx::actor::Mass(actor) > 40.0f) {
-                        continue;
-                    }
-                    const uint32_t* pushable = vrField<uint32_t>(actor, "bPushable");
-                    if (pushable && *pushable
-                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
-                        nearest = actor;
-                    }
-                }
-                dx::UObject** target = vrField<dx::UObject*>(player, "FrobTarget");
-                if (nearest && target) {
-                    *target = nearest;
-                    dx::vm::Call(player, dx::Name("GrabDecoration")).run();
-                    *target = nullptr;
-                    SDL_Log("DeusExXR_VR: carrying %s: %d", nearest->cls->name.str().c_str(), dx::pawn::carriedDecoration(player) == nearest ? 1 : 0);
-                }
-                return nearest != nullptr;
-            }
-            if (verb == "vrlook") {
-                dx::UObject* player = vrPlayer();
-                dx::UObject* nearest = nullptr;
-                for (dx::UObject* actor : world->actors) {
-                    if (player && actor && !actor->destroyed && actor->data && actor->cls->name == dx::Name(rest)
-                        && (!nearest || (dx::actor::Location(actor) - dx::actor::Location(player)).sizeSquared() < (dx::actor::Location(nearest) - dx::actor::Location(player)).sizeSquared())) {
-                        nearest = actor;
-                    }
-                }
-                if (nearest) {
-                    const dx::Vector way = dx::actor::Location(nearest) + dx::Vector { 0, 0, dx::isPawn(nearest) ? 20.0f : 0.0f } - vrHeadCamera.location;
-                    vrTest[1].used = true;
-                    vrTest[1].placed = true;
-                    vrTest[1].since = viewportTime;
-                    vrTest[1].position = {};
-                    vrTest[1].yaw = std::atan2(way.y, way.x) - dx::unrToRad(vrViewYaw(player));
-                    vrTest[1].pitch = std::atan2(way.z, way.size2D());
-                    SDL_Log("DeusExXR_VR: looking at %s, %.0f m away", rest.c_str(), static_cast<double>(way.size2D() / VrMetre));
-                }
-                return nearest != nullptr;
-            }
-            if (verb == "vrlean") {
-                float tilt = 0;
-                std::sscanf(rest.c_str(), "%f %f", &vrTestSide, &tilt);
-                vrTestTilt = tilt * dx::Pi / 180.0f;
-                return true;
-            }
-            if (verb == "vrtest") {
-                vrTest = {};
-                vrTestTurn = 0;
-                vrTestLevel = false;
-                vrTestAway = false;
-                vrTestLookUp = 0;
-                vrTestSide = 0;
-                vrTestTilt = 0;
-                return true;
-            }
-            unsigned hand = 0;
-            float a = 0;
-            float b = 0;
-            float c = 0;
-            float d = 0;
-            float e = 0;
-            const int count = std::sscanf(rest.c_str(), "%u %f %f %f %f %f", &hand, &a, &b, &c, &d, &e);
-            if (count < 2 || hand > 1) {
-                return false;
-            }
-            VrTestHand& test = vrTest[hand];
-            test.used = true;
-            test.since = viewportTime;
-            if (verb == "vrhand" && count == 6) {
-                test.placed = true;
-                test.position = { a, b, c };
-                test.yaw = d * dx::Pi / 180.0f;
-                test.pitch = e * dx::Pi / 180.0f;
-            } else if (verb == "vrstick" && count == 3) {
-                test.stick = { a, b };
-            } else if (verb == "vrhold") {
-                test.buttons = static_cast<uint32_t>(a);
-            } else {
-                return false;
-            }
-            return true;
-        }
-
-        // For trying everything out: lays one of each weapon, ammunition and item on the floor around the
-        // player, in that order, and gives all augmentations and full energy.
-        void vrLayOutKit(dx::UObject* player)
-        {
-            static constexpr const char* kit[] = {
-                "WeaponPistol", "WeaponStealthPistol", "WeaponAssaultGun", "WeaponAssaultShotgun", "WeaponSawedOffShotgun", "WeaponRifle",
-                "WeaponMiniCrossbow", "WeaponPlasmaRifle", "WeaponFlamethrower", "WeaponGEPGun", "WeaponLAW", "WeaponHideAGun", "WeaponPepperGun",
-                "WeaponProd", "WeaponBaton", "WeaponCrowbar", "WeaponCombatKnife", "WeaponSword", "WeaponNanoSword", "WeaponShuriken",
-                "WeaponLAM", "WeaponGasGrenade", "WeaponEMPGrenade", "WeaponNanoVirusGrenade",
-                "Ammo10mm", "Ammo10mm", "Ammo762mm", "Ammo762mm", "Ammo20mm", "AmmoShell", "AmmoSabot", "Ammo3006", "Ammo3006", "AmmoDart",
-                "AmmoDartPoison", "AmmoDartFlare", "AmmoPlasma", "AmmoNapalm", "AmmoRocket", "AmmoRocketWP", "AmmoPepper", "AmmoBattery",
-                "Lockpick", "Multitool", "MedKit", "BioelectricCell", "Binoculars", "TechGoggles", "Rebreather", "HazMatSuit", "BallisticArmor",
-                "AdaptiveArmor", "FireExtinguisher", "Flare", "Candybar", "Sodacan", "SoyFood", "Cigarettes", "WineBottle", "WeaponModScope",
-                "WeaponModLaser", "WeaponModSilencer", "WeaponModAccuracy", "WeaponModClip", "WeaponModRange", "WeaponModRecoil", "WeaponModReload",
-            };
-            const dx::Vector& stand = dx::actor::Location(player);
-            std::vector<dx::Vector> places;
-            for (int column = -14; column <= 14; column++) {
-                for (int row = -14; row <= 14; row++) {
-                    const dx::Vector place = stand + dx::Vector { static_cast<float>(column) * 34.0f, static_cast<float>(row) * 34.0f, 0 };
-                    dx::CheckResult floor;
-                    // In sight, and on the floor that the player stands on.
-                    if ((place - stand).size2D() > 60.0f && world->fastLineCheck(place, stand)
-                        && world->bspLineCheck(floor, place, place - dx::Vector { 0, 0, 200 }, {})
-                        && std::fabs(floor.location.z - (stand.z - dx::actor::CollisionHeight(player))) < 24.0f) {
-                        places.push_back(floor.location + dx::Vector { 0, 0, 16 });
-                    }
-                }
-            }
-            std::sort(places.begin(), places.end(), [&](const dx::Vector& a, const dx::Vector& b) { return (a - stand).size2D() < (b - stand).size2D(); });
-            places.resize(std::min(places.size(), std::size(kit)));
-            // Around the player, starting straight ahead.
-            const float ahead = dx::unrToRad(dx::actor::Rotation(player).yaw);
-            auto around = [&](const dx::Vector& place) {
-                const float angle = std::remainder(std::atan2(place.y - stand.y, place.x - stand.x) - ahead, 2 * dx::Pi);
-                return angle < -0.6f ? angle + 2 * dx::Pi : angle;
-            };
-            std::sort(places.begin(), places.end(), [&](const dx::Vector& a, const dx::Vector& b) { return around(a) < around(b); });
-            int made = 0;
-            for (size_t i = 0; i < places.size(); i++) {
-                dx::UClass* wanted = dx::objects::findClass(std::string("DeusEx.") + kit[i]);
-                if (wanted && world->spawn(wanted, nullptr, {}, places[i], {}, nullptr, true)) {
-                    made++;
-                } else {
-                    SDL_Log("DeusExXR_VR: could not lay out %s", kit[i]);
-                }
-            }
-            dx::playerpawn::bCheatsEnabled(player) = 1;
-            dx::console::execute(player, "AllAugs");
-            dx::console::execute(player, "AllEnergy");
-            SDL_Log("DeusExXR_VR: laid out %d of %d things", made, static_cast<int>(std::size(kit)));
-        }
-
-        void applyVrTestInput()
-        {
-            for (size_t i = 0; i < 2; i++) {
-                VrTestHand& test = vrTest[i];
-                vr::HandState& hand = vrHands[i];
-                // A real button press, or half a minute without test commands, gives the hand back to the player.
-                if (test.used && ((hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || viewportTime - test.since > 30)) {
-                    test = {};
-                    SDL_Log("DeusExXR_VR: hand %d is real again", static_cast<int>(i));
-                }
-                if (!test.used) {
-                    continue;
-                }
-                hand.buttons = test.buttons;
-                hand.stickX = test.stick.x;
-                hand.stickY = test.stick.y;
-                hand.tracked = test.placed;
-                const float yaw = vrAnchor.yaw - test.yaw;
-                auto room = [](const dx::Vector& v, float angle) {
-                    return dx::Vector { std::cos(angle) * v.x + std::sin(angle) * v.z, v.y, -std::sin(angle) * v.x + std::cos(angle) * v.z };
-                };
-                hand.aim.position = vrAnchor.position + room(test.position, vrAnchor.yaw);
-                hand.aim.right = room({ 1, 0, 0 }, yaw);
-                hand.aim.up = room({ 0, std::cos(test.pitch), std::sin(test.pitch) }, yaw);
-                hand.aim.back = room({ 0, -std::sin(test.pitch), std::cos(test.pitch) }, yaw);
-            }
-        }
-#endif
 
         void pollGamepad(float delta)
         {
@@ -3665,8 +1885,7 @@ namespace {
         {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
-                // The controllers point at the menus. The computer's mouse would only pull the pointer away.
-                if (pcVr && options.vr && event.type >= SDL_EVENT_MOUSE_MOTION && event.type <= SDL_EVENT_MOUSE_WHEEL) {
+                if (vrGame && vrGame->ignores(event)) {
                     continue;
                 }
                 switch (event.type) {
@@ -3687,11 +1906,9 @@ namespace {
                     frameDeadline = 0;
                     gyroAim.setSuspended(false);
                     gyroAim.refreshDisplayRotation();
-#ifdef OPENDEX_HAS_VR
-                    if (vrAway) {
+                    if (vrGame && vrGame->away()) {
                         break;
                     }
-#endif
                     dx::audio::resume();
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
@@ -4132,1261 +2349,6 @@ namespace {
             profOvlMs = tOvl1 - tOvl0;
         }
 
-#ifdef OPENDEX_HAS_VR
-        // World to HUD position, on the panel that hangs in front of the head.
-        bool projectVr(const dx::Vector& location, float& pixelX, float& pixelY) const
-        {
-            const dx::Vector place = dx::transformVector(vrHeadCamera.axes, location - vrHeadCamera.location);
-            if (place.x <= 1.0f) {
-                return false;
-            }
-            pixelX = (0.5f + place.y / place.x * VrPanelDistance / VrHudWidth) * static_cast<float>(vr::Session::SheetWidth);
-            pixelY = (0.5f - (place.z / place.x * VrPanelDistance + VrHudDrop) / VrHudHeight) * static_cast<float>(vr::Session::SheetHeight);
-            return true;
-        }
-
-        // The game places a held item relative to its own aim. Here it moves to the hand instead.
-        void drawVrHeldActor(dx::UObject* actor, const dx::EyeView& eye)
-        {
-            if (!actor || actor->destroyed || !actor->data) {
-                return;
-            }
-            dx::UObject* player = vrPlayer();
-            const dx::Vector location = dx::actor::Location(actor);
-            const dx::Rotator rotation = dx::actor::Rotation(actor);
-            const float size = dx::actor::DrawScale(actor);
-            // Weapons and tools are drawn with a hand and follow the controller. Everything else, such as a
-            // medkit or the gas mask, stays in the middle and low, in front of the chest.
-            dx::UClass* pickup = dx::objects::findClass("DeusEx.DeusExPickup");
-            dx::UClass* tool = dx::objects::findClass("DeusEx.SkilledTool");
-            if (player && vrOwnsView(player) && pickup && tool && actor->cls->isChildOf(pickup) && !actor->cls->isChildOf(tool)) {
-                if (vrScopeView(player)) {
-                    return;
-                }
-                const dx::Vector& side = vrHeadCamera.axes.yAxis;
-                const dx::Coords front = dx::rotationAxes({ 0, dx::vectorRotation({ side.y, -side.x, 0 }).yaw, 0 });
-                const dx::Coords aim = dx::rotationAxes(dx::pawn::ViewRotation(player));
-                const dx::Coords item = dx::rotationAxes(rotation);
-                auto turn = [&](const dx::Vector& v) {
-                    return dx::untransformVector(front, dx::transformVector(aim, v));
-                };
-                dx::actor::Location(actor) = vrHeadCamera.location + dx::untransformVector(front, VrBareItem);
-                dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes({ {}, turn(item.xAxis), turn(item.yAxis), turn(item.zAxis) });
-                dx::actor::DrawScale(actor) = size * VrBareScale;
-            } else if (player && vrHands[1].tracked && vrOwnsView(player)) {
-                const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
-                const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
-                const dx::Coords aim = dx::rotationAxes(dx::pawn::ViewRotation(player));
-                const dx::Coords item = dx::rotationAxes(rotation);
-                auto turn = [&](const dx::Vector& v) {
-                    return dx::untransformVector(hand.axes, dx::transformVector(aim, v));
-                };
-                const dx::Coords turned { {}, turn(item.xAxis), turn(item.yAxis), turn(item.zAxis) };
-                const dx::Vector offset = dx::transformVector(aim, location - eyes) - vrGrip;
-                dx::actor::Location(actor) = hand.location + dx::untransformVector(hand.axes, offset);
-                dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
-                vrFindLaserMount(actor);
-                vrMeasureItem(actor);
-                if (vrEnhanced) {
-                    drawVrGunParts(actor, eye, vrCloaked(player));
-                }
-            }
-            // A silencer hides the flash.
-            dx::UObject* flash = nullptr;
-            const uint32_t* silenced = vrEnhanced ? vrField<uint32_t>(actor, "bHasSilencer") : nullptr;
-            if (silenced && *silenced) {
-                std::swap(flash, dx::actor::MultiSkins(actor, 2));
-            }
-            if (player && vrEnhanced && vrCloaked(player)) {
-                drawVrCloaked(actor, eye);
-            } else {
-                renderer->drawEyeActor(actor, eye);
-            }
-            if (flash) {
-                dx::actor::MultiSkins(actor, 2) = flash;
-            }
-            dx::actor::Location(actor) = location;
-            dx::actor::Rotation(actor) = rotation;
-            dx::actor::DrawScale(actor) = size;
-        }
-
-        // Remembers where the muzzle and other places of the item in the hand are in the world.
-        void vrMeasureItem(dx::UObject* item)
-        {
-            const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(item));
-            if (!mesh) {
-                return;
-            }
-            std::vector<dx::Vector> pose;
-            mesh->framePose(dx::actor::AnimSequence(item), dx::actor::AnimFrame(item), pose);
-            const game::vrgun::GunPlaces places = game::vrgun::findPlaces(mesh, pose);
-            const dx::Coords axes = dx::rotationAxes(dx::actor::Rotation(item));
-            const dx::Vector origin = dx::actor::Location(item) + dx::actor::PrePivot(item);
-            const float size = dx::actor::DrawScale(item);
-            auto turn = [&](const dx::Vector& v) { return dx::untransformVector(axes, v); };
-            vrItem.actor = item;
-            vrItem.time = world->timeSeconds;
-            vrItem.muzzle = origin + turn(places.muzzle) * size;
-            vrItem.port = origin + turn(places.port) * size;
-            vrItem.scope = origin + turn(places.scope) * size;
-            vrItem.axes = { {}, turn(places.axes.xAxis), turn(places.axes.yAxis), turn(places.axes.zAxis) };
-            vrItem.silencerScale = places.silencerScale * size;
-            vrItem.scopeScale = places.scopeScale * size;
-        }
-
-        // The game changes nothing on a gun that has been modded. In VR the silencer, laser and scope can be seen.
-        void drawVrGunParts(dx::UObject* gun, const dx::EyeView& eye, bool cloaked)
-        {
-            auto has = [&](const char* name) {
-                const uint32_t* value = vrField<uint32_t>(gun, name);
-                return value && *value;
-            };
-            if (vrItem.silencerScale > 0 && has("bHasSilencer")) {
-                drawVrGunPart(gun, game::vrgun::silencerMesh(), vrItem.muzzle, vrItem.silencerScale, eye, cloaked);
-            }
-            if (vrItem.scopeScale > 0 && has("bHasScope")) {
-                drawVrGunPart(gun, game::vrgun::scopeMesh(), vrItem.scope, vrItem.scopeScale, eye, cloaked);
-            }
-            if (has("bHasLaser") && vrFindLaserPlace(gun)) {
-                const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
-                const float scale = mesh && mesh->name == dx::Name("SniperRifle") ? 1.6f : 1.0f;
-                drawVrGunPart(gun, game::vrgun::laserMesh(), vrLaserMount, scale * dx::actor::DrawScale(gun), eye, cloaked);
-            }
-        }
-
-        void drawVrGunPart(dx::UObject* gun, dx::UMesh* mesh, const dx::Vector& place, float scale, const dx::EyeView& eye, bool cloaked)
-        {
-            // Never part of the level, so it is not saved with the game.
-            if (!vrGunPart) {
-                vrGunPart = dx::objects::newObject(dx::objects::findClass("Engine.Effects"), dx::objects::packageObject(dx::Name("Transient")), dx::Name(), 0);
-            }
-            constexpr uint8_t drawnAsMesh = 2;
-            constexpr uint8_t solid = 1;
-            dx::actor::Level(vrGunPart) = dx::actor::Level(gun);
-            dx::actor::XLevel(vrGunPart) = dx::actor::XLevel(gun);
-            dx::region(vrGunPart) = dx::region(gun);
-            dx::actor::DrawType(vrGunPart) = drawnAsMesh;
-            dx::actor::Style(vrGunPart) = solid;
-            dx::actor::Mesh(vrGunPart) = mesh;
-            dx::actor::Location(vrGunPart) = place;
-            dx::actor::Rotation(vrGunPart) = dx::actorselect::rotatorFromAxes(vrItem.axes);
-            dx::actor::DrawScale(vrGunPart) = scale;
-            dx::actor::ScaleGlow(vrGunPart) = dx::actor::ScaleGlow(gun);
-            dx::actor::AmbientGlow(vrGunPart) = dx::actor::AmbientGlow(gun);
-            if (cloaked) {
-                drawVrCloaked(vrGunPart, eye);
-            } else {
-                renderer->drawEyeActor(vrGunPart, eye);
-            }
-        }
-
-        // The game starts bullet trails and empty cases at the player's eyes, where a flat screen has the gun.
-        // Bullets still hit the same place.
-        bool vrPlaceSpawn(dx::UObject* spawner, dx::UClass* cls, dx::Vector& location, dx::Rotator& rotation)
-        {
-            dx::UObject* player = spawner && cls && vrSession && world ? vrPlayer() : nullptr;
-            if (!player || !vrOwnsView(player)) {
-                return true;
-            }
-            if (vrTest[1].used) {
-                SDL_Log("DeusExXR_VR: %s makes %s", spawner->cls->name.str().c_str(), cls->name.str().c_str());
-            }
-            if (spawner == player) {
-                // The player breathes out through the mouth, not the hand.
-                if (vrEnhanced && cls->name == dx::Name("AirBubble")) {
-                    location = vrMouth();
-                }
-                return true;
-            }
-            if (!spawner->data || !spawner->hasClassBit(dx::CLS_Actor) || dx::actor::Owner(spawner) != player) {
-                return true;
-            }
-            const bool measured = vrItem.actor && vrItem.actor == dx::pawn::Weapon(player) && std::abs(world->timeSeconds - vrItem.time) < 0.25;
-            if (!measured) {
-                return true;
-            }
-            dx::UClass* casing = dx::objects::findClass("DeusEx.ShellCasing");
-            dx::UClass* bigCasing = dx::objects::findClass("DeusEx.ShellCasing2");
-            if ((casing && cls->isChildOf(casing)) || (bigCasing && cls->isChildOf(bigCasing))) {
-                location = vrItem.port + vrItem.axes.yAxis * 1.5f;
-            } else if (cls->name == dx::Name("MuzzleFlash")) {
-                const uint32_t* silenced = vrField<uint32_t>(spawner, "bHasSilencer");
-                if (vrEnhanced && silenced && *silenced) {
-                    return false;
-                }
-                location = vrItem.muzzle + vrItem.axes.xAxis * 4.0f;
-            } else if (cls->name == dx::Name("Tracer")) {
-                const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::BaseEyeHeight(player) };
-                const dx::Vector target = eyes + dx::rotationVector(rotation) * std::max((vrTarget - eyes).size(), 200.0f);
-                const dx::Vector way = (target - vrItem.muzzle).normal();
-                // It would burst on the player's own body.
-                dx::Vector place = vrItem.muzzle + way * 4.0f;
-                const float body = dx::actor::CollisionRadius(player) + 12.0f;
-                for (int i = 0; i < 12; i++) {
-                    const dx::Vector gap = place - dx::actor::Location(player);
-                    if (gap.x * gap.x + gap.y * gap.y > body * body) {
-                        break;
-                    }
-                    place += way * 6.0f;
-                }
-                location = place;
-                rotation = dx::vectorRotation(way);
-            } else {
-                return true;
-            }
-            if (vrTest[1].used) {
-                SDL_Log("DeusExXR_VR: %s at %.0f %.0f %.0f, muzzle %.0f %.0f %.0f, eyes %.0f %.0f %.0f", cls->name.c_str(),
-                    static_cast<double>(location.x), static_cast<double>(location.y), static_cast<double>(location.z),
-                    static_cast<double>(vrItem.muzzle.x), static_cast<double>(vrItem.muzzle.y), static_cast<double>(vrItem.muzzle.z),
-                    static_cast<double>(vrHeadCamera.location.x), static_cast<double>(vrHeadCamera.location.y), static_cast<double>(vrHeadCamera.location.z));
-            }
-            return true;
-        }
-
-        static float vrChance()
-        {
-            return static_cast<float>(std::rand()) / static_cast<float>(RAND_MAX);
-        }
-
-        dx::Vector vrMouth() const
-        {
-            const dx::Coords& head = vrHeadCamera.axes;
-            return vrHeadCamera.location + head.xAxis * (16.0f + vrChance() * 4.0f) - head.zAxis * 8.0f + head.yAxis * (vrChance() * 8.0f - 4.0f);
-        }
-
-        // Medkits and bioelectric cells only make a sound in the game.
-        void vrHearItem(std::string_view sound)
-        {
-            const bool heals = sound.find("MedicalHiss") != std::string_view::npos;
-            if (heals || sound.find("BioElectricHiss") != std::string_view::npos) {
-                vrUsedAt = world->timeSeconds;
-                vrUsedColour = heals ? dx::Vector { 0.12f, 0.36f, 0.85f } : dx::Vector { 0.75f, 0.52f, 0.10f };
-            }
-        }
-
-        // A rebreather lets out a stream of bubbles with every breath.
-        void vrBreathe(dx::UObject* player)
-        {
-            dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
-            dx::UClass* bubble = dx::objects::findClass("DeusEx.AirBubble");
-            const double now = world->timeSeconds;
-            if (!zone || !dx::zoneinfo::bWaterZone(zone) || !bubble || std::fmod(now, 2.8) > 1.0 || std::abs(now - vrBubbleAt) < 0.07 || !vrWearing(player, "DeusEx.Rebreather")) {
-                return;
-            }
-            vrBubbleAt = now;
-            // The valves are on both sides of the mask.
-            const float side = vrChance() < 0.5f ? -5.0f : 5.0f;
-            world->spawn(bubble, player, {}, vrMouth() + vrHeadCamera.axes.yAxis * side, {}, nullptr, false);
-        }
-
-        static bool vrWearing(dx::UObject* player, const char* name)
-        {
-            dx::UClass* wanted = dx::objects::findClass(name);
-            if (!wanted) {
-                return false;
-            }
-            dx::vm::Call wearing(player, dx::Name("UsingChargedPickup"));
-            wearing.obj(wanted).run();
-            return wearing.returnValue() && *reinterpret_cast<const uint32_t*>(wearing.returnValue()) != 0;
-        }
-
-        // The cloak augmentation or adaptive armour hides the player from people.
-        static bool vrCloaked(dx::UObject* player)
-        {
-            dx::UClass* cloak = dx::objects::findClass("DeusEx.AugCloak");
-            dx::UObject* system = dx::deusexplayer::AugmentationSystem(player);
-            if (cloak && system && !system->destroyed) {
-                dx::vm::Call level(system, dx::Name("GetAugLevelValue"));
-                level.obj(cloak).run();
-                if (level.returnValue() && *reinterpret_cast<const float*>(level.returnValue()) >= 0.0f) {
-                    return true;
-                }
-            }
-            return vrWearing(player, "DeusEx.AdaptiveArmor");
-        }
-
-        // The game gives the player's own cloak no look. Here the hand and what it holds get the moving static
-        // of its cloaked enemies, but brighter, so that they can still be used.
-        void drawVrCloaked(dx::UObject* actor, const dx::EyeView& eye, float brightness = VrCloakGlow)
-        {
-            // The game's numbers for a see-through surface and a see-through object.
-            constexpr uint32_t translucentFlag = 4;
-            constexpr uint8_t translucentStyle = 3;
-            static const std::string staticName = "Effects.UserInterface.WhiteStatic";
-            dx::UObject* shimmer = dx::objects::loadObject(staticName, dx::objects::findClass("Engine.Texture"));
-            const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(actor));
-            if (!shimmer || !mesh) {
-                renderer->drawEyeActor(actor, eye);
-                return;
-            }
-            // Parts that glow, such as the muzzle flash, stay as they are.
-            std::array<bool, 8> glows {};
-            for (const dx::MeshTriangle& triangle : mesh->triangles()) {
-                if (triangle.textureIndex >= 0 && triangle.textureIndex < 8 && (triangle.polyFlags & translucentFlag)) {
-                    glows[static_cast<size_t>(triangle.textureIndex)] = true;
-                }
-            }
-            std::array<dx::UObject*, 8> skins {};
-            for (int i = 0; i < 8; i++) {
-                dx::UObject*& skin = dx::actor::MultiSkins(actor, i);
-                skins[static_cast<size_t>(i)] = skin;
-                if (!glows[static_cast<size_t>(i)] && !(skin && skin->name == dx::Name("BlackMaskTex"))) {
-                    skin = shimmer;
-                }
-            }
-            dx::UObject* skin = dx::actor::Skin(actor);
-            const uint8_t style = dx::actor::Style(actor);
-            const float glow = dx::actor::ScaleGlow(actor);
-            const uint32_t unlit = dx::actor::bUnlit(actor);
-            dx::actor::Skin(actor) = shimmer;
-            dx::actor::Style(actor) = translucentStyle;
-            dx::actor::ScaleGlow(actor) = brightness;
-            dx::actor::bUnlit(actor) = 1;
-            renderer->drawEyeActor(actor, eye);
-            for (int i = 0; i < 8; i++) {
-                dx::actor::MultiSkins(actor, i) = skins[static_cast<size_t>(i)];
-            }
-            dx::actor::Skin(actor) = skin;
-            dx::actor::Style(actor) = style;
-            dx::actor::ScaleGlow(actor) = glow;
-            dx::actor::bUnlit(actor) = unlit;
-        }
-
-        // Tech goggles, the vision augmentation and drink paint patterns over the flat screen. On the panel in front of
-        // the player that would be a box, so they are kept off it and drawn over the whole view.
-        void vrFindVision(dx::UObject* player)
-        {
-            vrVision = {};
-            dx::UObject** hud = player ? vrField<dx::UObject*>(dx::extension::rootWindow(), "hud") : nullptr;
-            dx::UObject** display = hud ? vrField<dx::UObject*>(*hud, "augDisplay") : nullptr;
-            const uint32_t* active = display ? vrField<uint32_t>(*display, "bVisionActive") : nullptr;
-            const int32_t* level = active ? vrField<int32_t>(*display, "visionLevel") : nullptr;
-            const float* reach = active ? vrField<float>(*display, "visionLevelValue") : nullptr;
-            if (active && *active && level && reach) {
-                vrVision.on = true;
-                vrVision.display = *display;
-                vrVision.level = *level;
-                vrVision.reach = *reach;
-            }
-            if (hud && *hud && dx::deusexplayer::drugEffectTimer(player) > 0) {
-                vrVision.hud = *hud;
-                vrVision.haze = dx::window::Background(*hud);
-            }
-        }
-
-        void drawVrVision(dx::UObject* player, const dx::EyeView& eye)
-        {
-            dx::UClass* people = dx::objects::findClass("DeusEx.ScriptedPawn");
-            dx::UClass* bodies = dx::objects::findClass("DeusEx.DeusExCarcass");
-            dx::UClass* flesh = dx::objects::findClass("DeusEx.FleshFragment");
-            if (vrVision.on && vrVision.level >= 1) {
-                bool first = true;
-                for (dx::UObject* actor : world->actors) {
-                    if (!actor || actor->destroyed || !actor->data || dx::actor::bHidden(actor)
-                        || !((people && actor->cls->isChildOf(people)) || (bodies && actor->cls->isChildOf(bodies)) || (flesh && actor->cls->isChildOf(flesh)))) {
-                        continue;
-                    }
-                    // Warm bodies: near ones through walls, others when in sight.
-                    const dx::Vector& place = dx::actor::Location(actor);
-                    if ((place - dx::actor::Location(player)).size() > vrVision.reach && !world->fastLineCheck(place, vrHeadCamera.location)) {
-                        continue;
-                    }
-                    if (first) {
-                        renderer->clearEyeDepth();
-                        first = false;
-                    }
-                    drawVrCloaked(actor, eye, 2.0f);
-                }
-            }
-            if (vrVision.on) {
-                // The game makes green four times as strong and drops the rest. That is right for a box on a screen, but
-                // glaring all around the player, and hides detail.
-                renderer->tintEye({ 0.45f, 1.7f, 0.45f });
-                renderer->tintEye({ 1.0f, 1.45f, 1.0f });
-            }
-            renderer->tintEye(dx::cast<dx::UTexture>(vrVision.haze), eye);
-        }
-
-        // Where the beam leaves a held gun whose laser is on: a mount under the barrel. The crossbow's is on top,
-        // because the fist is in front of the stock.
-        bool vrFindLaserPlace(dx::UObject* gun)
-        {
-            struct Mount {
-                const char* mesh;
-                // Two corners of the model that the mount moves with, and its place from the middle between them.
-                int32_t corners[2];
-                dx::Vector offset;
-            };
-            static const std::array<Mount, 6> mounts { {
-                { "Glock", { 42, 42 }, { -0.8f, 1.5f, -0.6f } },
-                { "StealthPistol", { 142, 143 }, { 0.5f, 0, 0 } },
-                { "AssaultGun", { 227, 227 }, { -0.2f, 0.4f, -0.3f } },
-                { "SniperRifle", { 52, 128 }, { -1.0f, 0, -0.4f } },
-                { "PlasmaRifle", { 55, 58 }, { 0, 0, -0.3f } },
-                { "MiniCrossbow", { 118, 118 }, { -0.4f, -0.4f, 0.5f } },
-            } };
-            const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(gun));
-            const auto mount = std::find_if(mounts.begin(), mounts.end(), [&](const Mount& m) { return mesh && mesh->name == dx::Name(m.mesh); });
-            if (mount == mounts.end() || mesh->frameVerts <= std::max(mount->corners[0], mount->corners[1])) {
-                return false;
-            }
-            std::vector<dx::Vector> pose;
-            mesh->framePose(dx::actor::AnimSequence(gun), dx::actor::AnimFrame(gun), pose);
-            const dx::Vector place = (pose[static_cast<size_t>(mount->corners[0])] + pose[static_cast<size_t>(mount->corners[1])]) * 0.5f + mount->offset;
-            const dx::Vector turned = dx::untransformVector(dx::rotationAxes(dx::actor::Rotation(gun)), place);
-            vrLaserMount = dx::actor::Location(gun) + dx::actor::PrePivot(gun) + turned * dx::actor::DrawScale(gun);
-            return true;
-        }
-
-        void vrFindLaserMount(dx::UObject* gun)
-        {
-            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (vrEnhanced && gunClass && gun->cls->isChildOf(gunClass) && dx::deusexweapon::bLasing(gun) && vrFindLaserPlace(gun)) {
-                vrLaserGun = gun;
-            }
-        }
-
-        // The game shows only the laser's dot. In VR a faint beam leads to it from the gun.
-        void drawVrBeam(const dx::EyeView& eye)
-        {
-            dx::UObject** emitter = vrField<dx::UObject*>(vrLaserGun, "Emitter");
-            const uint32_t* lit = emitter ? vrField<uint32_t>(*emitter, "bIsOn") : nullptr;
-            dx::UObject** dot = lit && *lit ? vrField<dx::UObject*>(*emitter, "spot") : nullptr;
-            if (dot && *dot && !(*dot)->destroyed && (*dot)->data) {
-                renderer->drawEyeBeam(vrLaserMount, dx::actor::Location(*dot), VrBeamColour, eye);
-            }
-        }
-
-        static dx::UObject* vrAugmentation(dx::UObject* player, const char* name)
-        {
-            dx::UObject* system = player ? dx::deusexplayer::AugmentationSystem(player) : nullptr;
-            dx::UClass* wanted = dx::objects::findClass(name);
-            if (!system || system->destroyed || !wanted) {
-                return nullptr;
-            }
-            dx::vm::Call found(system, dx::Name("FindAugmentation"));
-            found.obj(wanted).run();
-            return found.returnValue() ? *reinterpret_cast<dx::UObject**>(found.returnValue()) : nullptr;
-        }
-
-        static bool vrAugmentationOn(dx::UObject* player, const char* name)
-        {
-            const uint32_t* active = vrField<uint32_t>(vrAugmentation(player, name), "bIsActive");
-            return active && *active;
-        }
-
-        // The game's damage display knows what hit the player, from where, and that some of it was absorbed.
-        void vrFindShieldHits(dx::UObject* player)
-        {
-            dx::UObject** hud = vrField<dx::UObject*>(dx::extension::rootWindow(), "hud");
-            dx::UObject** display = hud ? vrField<dx::UObject*>(*hud, "damageDisplay") : nullptr;
-            float* absorbed = display ? vrField<float>(*display, "absorptionPercent") : nullptr;
-            const dx::UProperty* icons = absorbed ? (*display)->cls->findProperty(dx::Name("iconInfo")) : nullptr;
-            if (!icons || !icons->structType) {
-                return;
-            }
-            const dx::UProperty* activeField = icons->structType->findProperty(dx::Name("bActive"));
-            const dx::UProperty* timeField = icons->structType->findProperty(dx::Name("initTime"));
-            const dx::UProperty* yawField = icons->structType->findProperty(dx::Name("hitDir"));
-            const dx::UProperty* middleField = icons->structType->findProperty(dx::Name("bHitCenter"));
-            if (!activeField || !timeField || !yawField || !middleField) {
-                return;
-            }
-            const float strength = 0.5f + 0.5f * std::clamp(*absorbed, 0.0f, 1.0f);
-            const double now = world->timeSeconds;
-            bool showing = false;
-            for (size_t i = 0; i < vrHitTimes.size(); i++) {
-                const uint8_t* icon = (*display)->propertyAddress(dx::Name("iconInfo"), static_cast<int32_t>(i));
-                if (!icon || !*reinterpret_cast<const uint32_t*>(icon + activeField->offset)) {
-                    vrHitTimes[i] = -1;
-                    continue;
-                }
-                showing = true;
-                const float time = *reinterpret_cast<const float*>(icon + timeField->offset);
-                if (time == vrHitTimes[i]) {
-                    continue;
-                }
-                vrHitTimes[i] = time;
-                // Electricity, fire and explosions, bullets, and the gas and radiation that a hazmat suit keeps out.
-                // Burning hurts from everywhere, but the game shows those flames itself.
-                const bool everywhere = *reinterpret_cast<const uint32_t*>(icon + middleField->offset) != 0;
-                if (*absorbed <= 0.0f || i == 1 || (i == 2 && everywhere)) {
-                    continue;
-                }
-                const bool fumes = i >= 3 && i <= 5;
-                if (fumes) {
-                    // A cloud hurts many times a second.
-                    if (now - vrFumesAt > 0.6 || now < vrFumesAt) {
-                        vrFumesAt = now;
-                        vrShieldHits.push_back({ {}, { 0.20f, 0.55f, 0.14f }, now, strength });
-                    }
-                    continue;
-                }
-                dx::Vector from;
-                if (!everywhere) {
-                    const auto yaw = static_cast<int32_t>(*reinterpret_cast<const float*>(icon + yawField->offset));
-                    from = dx::rotationVector({ 0, (dx::actor::Rotation(player).yaw + yaw) & 65535, 0 });
-                }
-                const dx::Vector color = i == 6 ? dx::Vector { 0.30f, 0.45f, 0.70f } : i == 0 ? dx::Vector { 0.15f, 0.55f, 0.70f } : dx::Vector { 0.70f, 0.38f, 0.12f };
-                vrShieldHits.push_back({ from, color, now, strength });
-            }
-            // Turret bullets have no icon in the game. Without one its number is never shown, only kept.
-            if (!showing && *absorbed > 0.0f) {
-                *absorbed = 0.0f;
-                vrShieldHits.push_back({ {}, { 0.30f, 0.45f, 0.70f }, now, strength });
-            }
-            std::erase_if(vrShieldHits, [&](const game::vreffects::ShieldHit& hit) {
-                return now < hit.start || now - hit.start >= static_cast<double>(game::vreffects::ShieldSeconds);
-            });
-            constexpr size_t most = 4;
-            if (vrShieldHits.size() > most) {
-                vrShieldHits.erase(vrShieldHits.begin(), vrShieldHits.end() - static_cast<std::ptrdiff_t>(most));
-            }
-        }
-
-        // What the active augmentations look like in this frame, the same for both eyes.
-        void vrUpdateEffects(dx::UObject* player, bool playing)
-        {
-            vrHealGlow = 0;
-            vrStreaks = 0;
-            if (!vrEnhanced || !player) {
-                vrShieldHits.clear();
-                vrHealedAt = -10;
-                return;
-            }
-            const double now = world->timeSeconds;
-            if (vrHealedAt > now) {
-                vrHealedAt = -10;
-            }
-            if (vrAugmentationOn(player, "DeusEx.AugHealing")) {
-                vrHealedAt = now;
-            }
-            if (!playing) {
-                return;
-            }
-            vrFindShieldHits(player);
-            vrBreathe(player);
-            vrHealGlow = std::clamp(1.0f - static_cast<float>(now - vrHealedAt) * 2.0f, 0.0f, 1.0f);
-            vrVelocity = dx::actor::Velocity(player);
-            const float speed = std::sqrt(vrVelocity.dot(vrVelocity));
-            vrTravelled = std::fmod(vrTravelled + speed * std::min(vrSession->frameDelta(), 0.05f), 42000.0f);
-            if (vrAugmentationOn(player, "DeusEx.AugSpeed")) {
-                vrStreaks = std::clamp((speed - 180.0f) / 220.0f, 0.0f, 1.0f);
-            }
-        }
-
-        void drawVrEffects(dx::UObject* player, const dx::EyeView& eye)
-        {
-            std::vector<dx::GlowPoint> glow;
-            for (const game::vreffects::ShieldHit& hit : vrShieldHits) {
-                game::vreffects::addShieldHit(glow, hit, eye.headLocation, world->timeSeconds);
-            }
-            if (vrHealGlow > 0.0f && vrHands[1].tracked) {
-                const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
-                const float beat = 0.5f - 0.5f * std::cos(static_cast<float>(std::fmod(world->timeSeconds, 1.0)) * 2.0f * dx::Pi);
-                game::vreffects::addHandGlow(glow, hand.location, eye.location, { 0.10f, 0.30f, 0.75f }, vrHealGlow * (0.25f + 0.75f * beat));
-            }
-            const auto since = static_cast<float>(world->timeSeconds - vrUsedAt);
-            if (since >= 0.0f && since < 1.2f && vrHands[1].tracked) {
-                const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
-                game::vreffects::addHandGlow(glow, hand.location, eye.location, vrUsedColour, since < 0.15f ? since / 0.15f : 1.0f - (since - 0.15f) / 1.05f);
-            }
-            dx::UObject* held = dx::deusexplayer::inHand(player);
-            if (held && !held->destroyed && held == vrItem.actor && dx::vm::stateName(held) == dx::Name("UseIt")) {
-                const bool pick = held->cls->name == dx::Name("Lockpick");
-                if (pick || held->cls->name == dx::Name("Multitool")) {
-                    game::vreffects::addSparks(glow, vrItem.muzzle, eye.location, pick ? dx::Vector { 0.75f, 0.45f, 0.12f } : dx::Vector { 0.15f, 0.55f, 0.75f }, world->timeSeconds);
-                }
-            }
-            game::vreffects::addSpeedStreaks(glow, eye.headLocation, vrHeadCamera.axes.xAxis, vrVelocity, vrTravelled, vrStreaks);
-            renderer->drawEyeGlow(glow, eye);
-        }
-
-        void vrFindRays(dx::UObject* player)
-        {
-            std::vector<game::vrtracker::Ray> rays;
-            if (vrTracker && player) {
-                const dx::Vector body = dx::actor::Location(player);
-                vrCompletion.update(*world, player, VrMetre);
-                rays = vrCompletion.rays(body, VrMetre);
-                // What is this close needs no pointing out, and the light would cover the crosshair.
-                std::erase_if(rays, [&](const game::vrtracker::Ray& ray) {
-                    return (ray.end - body).size() <= VrRayNearest * VrMetre;
-                });
-                game::vrtracker::placeRays(rays, vrRays, body, VrMetre);
-            }
-            vrRays = std::move(rays);
-        }
-
-        void drawVrRays(const dx::EyeView& eye)
-        {
-            std::vector<dx::GlowPoint> glow;
-            const float pixel = (eye.tanRight - eye.tanLeft) / static_cast<float>(vrSession->width());
-            for (const game::vrtracker::Ray& ray : vrRays) {
-                game::vrtracker::addRay(glow, ray, eye.location, eye.headLocation, pixel, VrMetre);
-            }
-            renderer->drawEyeGlow(glow, eye, true);
-        }
-
-        dx::UObject* vrGoalsScreen() const
-        {
-            dx::UObject* root = dx::extension::rootWindow();
-            if (!vrTracker || !vrGui || !vrMenuPlaced || !root || root->destroyed) {
-                return nullptr;
-            }
-            dx::vm::Call top(root, dx::Name("GetTopWindow"));
-            if (!top.valid()) {
-                return nullptr;
-            }
-            top.run();
-            dx::UObject* shown = *reinterpret_cast<dx::UObject**>(top.returnValue());
-            return shown && !shown->destroyed && shown->cls->name == dx::Name("PersonaScreenGoals") ? shown : nullptr;
-        }
-
-        vr::Panel vrSidePanel() const
-        {
-            vr::Panel panel;
-            panel.side = true;
-            panel.followsHead = false;
-            panel.sheetWidth = vr::Session::SideWidth;
-            panel.sheetHeight = vr::Session::SideHeight;
-            // As large as the goals screen beside it.
-            constexpr float scale = VrPanelWidth / static_cast<float>(vr::Session::SheetWidth);
-            panel.width = scale * static_cast<float>(vr::Session::SideWidth);
-            panel.height = scale * static_cast<float>(vr::Session::SideHeight);
-            panel.yaw = vrMenuYaw - VrSideTurn;
-            const dx::Vector along { std::cos(vrMenuYaw), 0, -std::sin(vrMenuYaw) };
-            const dx::Vector turned { std::cos(panel.yaw), 0, -std::sin(panel.yaw) };
-            panel.position = vrMenuPosition + along * VrSideEdge + turned * (panel.width / 2);
-            return panel;
-        }
-
-        // Returns whether the hand points at the tracker, which then gets its trigger.
-        bool vrPointAtTracker(dx::UObject* player, const vr::HandState& hand)
-        {
-            vrSidePointer.shown = false;
-            if (!player || !hand.tracked || !vrGoalsScreen()) {
-                return false;
-            }
-            const vr::Panel panel = vrSidePanel();
-            const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, panel.position, panel.yaw, panel.width, panel.height);
-            if (!hit.hit) {
-                return false;
-            }
-            vrSidePointer = { true, hit.u * static_cast<float>(game::vrtracker::PageWidth), hit.v * static_cast<float>(game::vrtracker::PageHeight) };
-            if (vrPressed(vrPointerHand, vr::BUTTON_Trigger)) {
-                vrPressTracker(player, vrSidePointer.x, vrSidePointer.y);
-            }
-            return true;
-        }
-
-        void vrPressTracker(dx::UObject* player, float x, float y)
-        {
-            const dx::Vector body = dx::actor::Location(player);
-            if (vrCompletion.press(game::vrtracker::spotAt(vrCompletion.page(body, VrMetre), x, y), body)) {
-                static const dx::Name nameSound("PlaySound");
-                if (dx::UObject* click = dx::objects::loadObject("DeusExSounds.UserInterface.Menu_Press", dx::objects::findClass("Engine.Sound"))) {
-                    dx::vm::Call(player, nameSound).obj(click).run();
-                }
-            }
-        }
-
-        // Beside the goals screen and turned towards the player, in the colours that the player chose for it.
-        void drawVrTracker(dx::UObject* player)
-        {
-            if (!player || !vrGoalsScreen() || !vrSession->beginSide()) {
-                return;
-            }
-            game::vrtracker::Colours colours;
-            dx::UObject** manager = vrField<dx::UObject*>(player, "ThemeManager");
-            dx::UObject* theme = nullptr;
-            if (manager && *manager) {
-                dx::vm::Call current(*manager, dx::Name("GetCurrentHUDColorTheme"));
-                current.run();
-                theme = *reinterpret_cast<dx::UObject**>(current.returnValue());
-            }
-            auto themed = [&](const char* name) -> dx::LinearColor {
-                if (!theme) {
-                    return {};
-                }
-                dx::vm::Call colour(theme, dx::Name("GetColorFromName"));
-                colour.n(dx::Name(name)).run();
-                const auto* c = reinterpret_cast<const dx::Color*>(colour.returnValue());
-                return { static_cast<float>(c->r) / 255.0f, static_cast<float>(c->g) / 255.0f, static_cast<float>(c->b) / 255.0f, 1 };
-            };
-            colours.background = themed("HUDColor_Background");
-            colours.border = themed("HUDColor_Borders");
-            colours.title = themed("HUDColor_TitleText");
-            colours.header = themed("HUDColor_HeaderText");
-            colours.text = themed("HUDColor_NormalText");
-            colours.face = themed("HUDColor_ButtonFace");
-            colours.focus = themed("HUDColor_ButtonTextFocus");
-            dx::vm::Call seeThrough(player, dx::Name("GetHUDBackgroundTranslucency"));
-            if (seeThrough.valid()) {
-                seeThrough.run();
-                colours.seeThrough = *reinterpret_cast<const uint32_t*>(seeThrough.returnValue()) != 0;
-            }
-            renderer->beginSheet(vr::Session::SideWidth, vr::Session::SideHeight);
-            game::vrtracker::drawPage(renderer->canvas(), vrCompletion.page(dx::actor::Location(player), VrMetre), colours, vrSidePointer);
-            renderer->endSheet();
-            saveVrShot(".side.bmp");
-            vrSession->endSide();
-
-            vrSession->showPanel(vrSidePanel());
-        }
-
-        // Regeneration turns the whole view blue every second. The light on the hand says the same.
-        dx::Vector vrFlashFog(dx::UObject* player) const
-        {
-            dx::Vector fog = dx::playerpawn::FlashFog(player);
-            if (vrEnhanced && world->timeSeconds - vrHealedAt < 3.0) {
-                dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
-                const float usual = dx::playerpawn::ConstantGlowFog(player).z + (zone ? dx::zoneinfo::ViewFog(zone).z : 0.0f);
-                fog.z = std::min(fog.z, usual);
-            }
-            return fog;
-        }
-
-        // Zero is a perfect aim. It shrinks while standing still.
-        float vrSpread(dx::UObject* player) const
-        {
-            dx::UObject* held = dx::deusexplayer::inHand(player);
-            dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-            if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)) {
-                return std::clamp(dx::deusexweapon::currentAccuracy(held), 0.0f, 1.0f);
-            }
-            return 0;
-        }
-
-        // Where a shot would land, drawn into each eye so that it sits at the target's distance.
-        void drawVrCrosshair(dx::UObject* player, const dx::EyeView& eye)
-        {
-            const dx::Vector place = dx::transformVector(eye.axes, vrTarget - eye.location);
-            if (place.x <= 4.0f) {
-                return;
-            }
-            const float width = static_cast<float>(vrSession->width());
-            const float height = static_cast<float>(vrSession->height());
-            const float scale = width / (eye.tanRight - eye.tanLeft);
-            const float x = std::round((place.y / place.x - eye.tanLeft) * scale);
-            const float y = std::round((eye.tanUp - place.z / place.x) * height / (eye.tanUp - eye.tanDown));
-            if (vrMarkSeen) {
-                // The flat screen is 640 units and 75 degrees wide.
-                drawVrBrackets(player, x, y, 0.0024f * VrMarkSize * scale);
-                return;
-            }
-            // The gap shows the current accuracy here too.
-            const float inner = std::round((0.008f + vrSpread(player) * 0.12f) * VrMarkSize * scale);
-            const float length = std::round(0.014f * VrMarkSize * scale);
-            const std::array<std::array<float, 4>, 4> bars { { { x - inner - length, y - 1, length, 3 }, { x + inner, y - 1, length, 3 }, { x - 1, y - inner - length, 3, length }, { x - 1, y + inner, 3, length } } };
-            drawVrBars(bars);
-        }
-
-        // The game's own brackets, in the colour it gives to friends and enemies. They replace the plain
-        // crosshair over a target, and close in as the aim gets better.
-        void drawVrBrackets(dx::UObject* player, float x, float y, float unit)
-        {
-            const float spread = vrSpread(player);
-            const float outer = std::round((spread > 0 ? std::fmax(spread * 80.0f, 13.0f) : 9.0f) * unit);
-            const float length = std::round(9 * unit);
-            const float half = std::round(length / 2);
-            const std::array<std::array<float, 4>, 8> bars { {
-                { x - outer, y - 1, length, 3 },
-                { x + outer - length, y - 1, length, 3 },
-                { x - 1, y - outer, 3, length },
-                { x - 1, y + outer - length, 3, length },
-                { x - outer - 1, y - half, 3, half * 2 },
-                { x + outer - 1, y - half, 3, half * 2 },
-                { x - half, y - outer - 1, half * 2, 3 },
-                { x - half, y + outer - 1, half * 2, 3 },
-            } };
-            drawVrBars(bars);
-        }
-
-        template <size_t Count>
-        void drawVrBars(const std::array<std::array<float, 4>, Count>& bars)
-        {
-            dx::Canvas2D& target = renderer->canvas();
-            for (const auto& [left, top, w, h] : bars) {
-                target.drawRect(left - 1, top - 1, w + 2, h + 2, { 0, 0, 0, 0.6f }, dx::BlendStyle::Normal);
-            }
-            for (const auto& [left, top, w, h] : bars) {
-                target.drawRect(left, top, w, h, vrMarkColour, dx::BlendStyle::Normal);
-            }
-        }
-
-        // Where the weapon points, magnified as much as the game's scope would.
-        void drawVrScope(dx::UObject* player, dx::UObject* view, dx::UObject* viewActor)
-        {
-            if (!vrSession->beginScope()) {
-                return;
-            }
-            constexpr int size = vr::Session::ScopeSize;
-            renderer->beginSecondEye(size, size);
-            const float edge = vr::Session::ScopeTangent / vr::scopeZoom(dx::pawn::FovAngle(player));
-            dx::EyeView eye;
-            // Shots leave from here, so the middle of the picture is the point of aim.
-            eye.location = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::BaseEyeHeight(player) };
-            eye.headLocation = eye.location;
-            eye.axes = dx::rotationAxes({ dx::pawn::ViewRotation(player).pitch, dx::pawn::ViewRotation(player).yaw, 0 });
-            eye.tanLeft = -edge;
-            eye.tanRight = edge;
-            eye.tanUp = edge;
-            eye.tanDown = -edge;
-            renderer->drawEye(world->level, world->actors, eye, viewActor);
-            const uint32_t* binoculars = vrField<uint32_t>(view, "bBinocs");
-            const dx::Color* lines = vrField<dx::Color>(view, "colLines");
-            dx::LinearColor colour { 1, 1, 1, 1 };
-            if (lines) {
-                colour = { static_cast<float>(lines->r) / 255.0f, static_cast<float>(lines->g) / 255.0f, static_cast<float>(lines->b) / 255.0f, 1 };
-            }
-            auto marks = [&](const char* name, float x, float y, float width) {
-                auto* texture = dx::cast<dx::UTexture>(dx::objects::loadObject(std::string("DeusExUI.UserInterface.") + name, dx::objects::findClass("Engine.Texture")));
-                if (texture) {
-                    renderer->canvas().drawTile(texture, x, y, width, width, 0, 0, 256, 256, colour, dx::BlendStyle::Masked, true);
-                }
-            };
-            constexpr auto whole = static_cast<float>(size);
-            if (binoculars && *binoculars) {
-                marks("HUDBinocularCrosshair_1", 0, whole / 4, whole / 2);
-                marks("HUDBinocularCrosshair_2", whole / 2, whole / 4, whole / 2);
-            } else {
-                marks("HUDScopeCrosshair", 0, 0, whole);
-                // The scope has marks of its own. The game's coloured ones join them over a target.
-                if (vrMarkSeen) {
-                    drawVrBrackets(player, whole / 2, whole / 2, 3.0f);
-                }
-            }
-            renderer->endFrame();
-            vrSession->roundScope();
-            saveVrShot(".scope.bmp");
-            vrSession->endScope();
-        }
-
-        // Everything flat, drawn once per frame.
-        // Adds what is on the body that the player looks at to its label. The caller puts the old name back,
-        // because the game uses it for other things too.
-        std::string* vrNameBody(dx::UObject* player, std::string& old)
-        {
-            dx::UObject** target = vrTracker ? vrField<dx::UObject*>(player, "FrobTarget") : nullptr;
-            dx::UClass* carcass = dx::objects::findClass("DeusEx.DeusExCarcass");
-            if (!target || !*target || (*target)->destroyed || !carcass || !(*target)->isA(carcass)) {
-                return nullptr;
-            }
-            std::string* name = vrField<std::string>(*target, "itemName");
-            const uint32_t* animal = vrField<uint32_t>(*target, "bAnimalCarcass");
-            if (!name || (animal && *animal)) {
-                return nullptr;
-            }
-            old = *name;
-            *name += "\n" + game::vrcompletion::bodyContents(*target);
-            return name;
-        }
-
-        void drawVrSheet(dx::UObject* player, dx::UObject* canvasActor)
-        {
-            if (!vrSession->beginSheet()) {
-                return;
-            }
-            if (vrAway && pcVr) {
-                // Closing the runtime's menu brings the player back here, so there is nothing to explain.
-                vrSession->endSheet();
-                return;
-            }
-            if (vrAway) {
-                drawVrReturnSign();
-                return;
-            }
-            renderer->beginSheet(vr::Session::SheetWidth, vr::Session::SheetHeight);
-            // These colour the whole view instead of the panel.
-            uint32_t* seeing = vrVision.on ? vrField<uint32_t>(vrVision.display, "bVisionActive") : nullptr;
-            if (seeing) {
-                *seeing = 0;
-            }
-            if (vrVision.haze) {
-                dx::window::Background(vrVision.hud) = nullptr;
-            }
-            if (player && canvasActor) {
-                // The game's windows are drawn in the flash step.
-                static const dx::Name namePostRenderFlash("PostRenderFlash");
-                static const dx::Name namePostRender("PostRender");
-                std::string bodyName;
-                std::string* label = vrNameBody(player, bodyName);
-                dx::vm::Call(player, namePostRenderFlash).obj(canvasActor).run();
-                dx::vm::Call(player, namePostRender).obj(canvasActor).run();
-                if (label) {
-                    *label = bodyName;
-                }
-                if (dx::UObject* console = scriptConsole()) {
-                    dx::console::FrameX(console) = static_cast<float>(vr::Session::SheetWidth);
-                    dx::console::FrameY(console) = static_cast<float>(vr::Session::SheetHeight);
-                    dx::vm::Call(console, namePostRender).obj(canvasActor).run();
-                }
-            }
-            if (seeing) {
-                *seeing = 1;
-            }
-            if (vrVision.haze) {
-                dx::window::Background(vrVision.hud) = vrVision.haze;
-            }
-            drawVrNotice();
-            renderer->endSheet();
-            saveVrShot(".hud.bmp");
-            vrSession->endSheet();
-
-            // One panel for now. Separate HUD items will each show their own part of the sheet.
-            vr::Panel panel;
-            panel.sheetWidth = vr::Session::SheetWidth;
-            panel.sheetHeight = vr::Session::SheetHeight;
-            const bool menu = vrGui && vrMenuPlaced;
-            panel.width = menu && !vrMenuIsAnswers ? VrPanelWidth : VrHudWidth;
-            panel.height = menu && !vrMenuIsAnswers ? VrPanelHeight : VrHudHeight;
-            if (menu) {
-                panel.followsHead = false;
-                panel.position = vrMenuPosition;
-                panel.yaw = vrMenuYaw;
-            } else {
-                panel.position = { 0, -VrHudDrop, -VrPanelDistance };
-            }
-            if (panel.followsHead != vrPanelFollows) {
-                vrPanelFollows = panel.followsHead;
-                SDL_Log("DeusExXR_VR: panel %s", vrPanelFollows ? "follows the head" : "stays in place");
-            }
-            vrSession->showPanel(panel);
-        }
-
-        // Says for a few seconds that there is a newer version, near the top of whatever is shown.
-        void drawVrNotice()
-        {
-            float strength = 0;
-            const std::string words = game::vrupdate::notice(static_cast<double>(SDL_GetTicks()) / 1000.0, strength);
-            if (!words.empty()) {
-                game::vrtracker::drawNotice(renderer->canvas(), words, strength);
-            }
-        }
-
-        void saveVrShot(const char* suffix)
-        {
-            if (pendingShot.empty()) {
-                return;
-            }
-            std::vector<uint8_t> pixels;
-            int shotWidth = 0;
-            int shotHeight = 0;
-            vrSession->prepareRead();
-            renderer->readPixels(pixels, shotWidth, shotHeight);
-            saveBmp(pendingShot + suffix, pixels, shotWidth, shotHeight);
-        }
-
-        // Where the player's eyes are, without the walking bob, which is uncomfortable in a headset.
-        dx::Vector vrBodyLocation(dx::UObject* player) const
-        {
-            if (player && !player->destroyed && !dx::pawn::bBehindView(player) && !dx::playerpawn::ViewTarget(player)) {
-                return dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) + vrLeanRise } - vrLeanShift * vrLeanShare;
-            }
-            return viewLocation;
-        }
-
-        // Distance from the camera to a body or object, and how far ahead and to the side it is.
-        // Game characters fill only the middle of their collision cylinder.
-        float vrGapTo(dx::UObject* actor, const dx::Vector& from, const dx::Vector& forward, float& ahead, float& aside) const
-        {
-            const dx::Vector offset = dx::actor::Location(actor) - from;
-            const float radius = dx::isPawn(actor) ? 8.0f : dx::actor::CollisionRadius(actor);
-            ahead = offset.x * forward.x + offset.y * forward.y;
-            aside = std::max(std::fabs(offset.y * forward.x - offset.x * forward.y) - radius, 0.0f);
-            const float level = std::max(std::hypot(offset.x, offset.y) - radius, 0.0f);
-            const float height = std::max(std::fabs(offset.z) - dx::actor::CollisionHeight(actor), 0.0f);
-            return std::hypot(level, height);
-        }
-
-        bool vrSolid(dx::UObject* actor, dx::UObject* player) const
-        {
-            if (!actor || actor->destroyed || !actor->data || dx::actor::bHidden(actor) || dx::actor::DrawType(actor) != dx::DT_Mesh) {
-                return false;
-            }
-            if (actor == player) {
-                return dx::pawn::bBehindView(player) != 0;
-            }
-            static const dx::Name decorationName("Engine.Decoration");
-            return dx::isPawn(actor) || (actor->cls && actor->cls->isChildOf(dx::objects::findClass(decorationName.str())));
-        }
-
-        // Cutscenes choose their own camera. Each new shot starts straight ahead of wherever the
-        // player is facing, and steps back when somebody would stand in the player's face.
-        void vrFollowShot(dx::UObject* player)
-        {
-            vrShotHidden.clear();
-            if (!player || !world || vrOwnsView(player)) {
-                vrShot = {};
-                return;
-            }
-            const auto turned = static_cast<int16_t>(viewRotation.yaw - vrShot.yaw);
-            const bool cut = !vrShot.active || (viewLocation - vrShot.camera).sizeSquared() > VrMetre * VrMetre || std::abs(static_cast<int>(turned)) > 2731;
-            vrShot.camera = viewLocation;
-            vrShot.yaw = viewRotation.yaw;
-            if (cut) {
-                vrShot.active = true;
-                vrShot.back = 0;
-                vrShot.anchor.recenter(vrHead.position, vrHead.back);
-                vrMenuPlaced = false;
-            }
-            // Security cameras and other remote views stay where they are.
-            const bool staged = dx::deusexplayer::ConPlay(player) || !dx::playerpawn::ViewTarget(player);
-            if (!staged || dx::pawn::Health(player) <= 0) {
-                vrShot.moved = 0;
-                return;
-            }
-            const dx::Vector forward = dx::rotationVector({ 0, viewRotation.yaw, 0 });
-            float ahead = 0;
-            float aside = 0;
-            if (vrShot.back < VrStepBack) {
-                bool close = false;
-                for (dx::UObject* actor : world->actors) {
-                    // Objects only count when a shot starts, so a moving camera glides past them.
-                    if (vrSolid(actor, player) && (cut || dx::isPawn(actor)) && vrGapTo(actor, viewLocation, forward, ahead, aside) < VrPersonalSpace
-                        && ahead > 0 && aside < ahead) {
-                        close = true;
-                        break;
-                    }
-                }
-                if (close) {
-                    vrShot.back = cut ? VrStepBack : std::min(vrShot.back + VrStepBack * std::min(vrSession->frameDelta(), 0.05f), VrStepBack);
-                }
-            }
-            vrShot.moved = vrShot.back;
-            if (vrShot.back > 0) {
-                // Stop short of walls.
-                constexpr float margin = 10.0f;
-                const float reach = vrShot.back + margin;
-                dx::CheckResult hit;
-                if (world->lineCheck(hit, viewLocation, viewLocation - forward * reach, { 6, 6, 6 }, player, dx::TRACE_World)) {
-                    vrShot.moved = std::clamp(hit.time * reach - margin, 0.0f, vrShot.back);
-                }
-                // Close-ups are taken from between two people. Whoever was behind the camera and is
-                // now around it is left out of the picture.
-                const dx::Vector place = viewLocation - forward * vrShot.moved;
-                for (dx::UObject* actor : world->actors) {
-                    if (vrSolid(actor, player) && dx::isPawn(actor)) {
-                        vrGapTo(actor, viewLocation, forward, ahead, aside);
-                        if (ahead <= 0 && vrGapTo(actor, place, forward, ahead, aside) < VrPersonalSpace) {
-                            vrShotHidden.push_back(actor);
-                        }
-                    }
-                }
-                const size_t people = vrShotHidden.size();
-                for (dx::UObject* actor : world->actors) {
-                    if (people && actor && !actor->destroyed && actor->data && !dx::actor::bHidden(actor)
-                        && std::find(vrShotHidden.begin(), vrShotHidden.begin() + static_cast<std::ptrdiff_t>(people), dx::actor::Owner(actor)) != vrShotHidden.begin() + static_cast<std::ptrdiff_t>(people)) {
-                        vrShotHidden.push_back(actor);
-                    }
-                }
-            }
-            if (cut) {
-                SDL_Log("DeusExXR_VR: shot at %.0f %.0f %.0f yaw %d, back %.0f of %.0f, left out %d", static_cast<double>(viewLocation.x),
-                    static_cast<double>(viewLocation.y), static_cast<double>(viewLocation.z), viewRotation.yaw & 65535,
-                    static_cast<double>(vrShot.moved), static_cast<double>(vrShot.back), static_cast<int>(vrShotHidden.size()));
-            }
-        }
-
-        void renderVr()
-        {
-            profHudMs = 0.0f;
-            frameWidth = vr::Session::SheetWidth;
-            frameHeight = vr::Session::SheetHeight;
-            dx::extension::setViewportSize(static_cast<float>(frameWidth), static_cast<float>(frameHeight));
-            dx::extension::setAimMarksHidden(true);
-            dx::Color mark;
-            vrMarkSeen = dx::extension::takeAimMarkColor(mark);
-            vrMarkColour = { 1, 1, 1, 0.9f };
-            if (vrMarkSeen) {
-                vrMarkColour = { static_cast<float>(mark.r) / 255.0f, static_cast<float>(mark.g) / 255.0f, static_cast<float>(mark.b) / 255.0f, 0.9f };
-            }
-            dx::extension::setBackdropHidden(true);
-            dx::extension::setDialogueOnTop(true);
-            // Text near the middle is easier to read, and streaming to a headset blurs the edges.
-            dx::extension::setCutsceneDrop(VrCutsceneDrop);
-            if (world) {
-                renderer->setTime(world->timeSeconds);
-            }
-            renderer->setViewportTime(viewportTime);
-            viewLocation = {};
-            viewRotation = {};
-            viewFov = 90;
-            const bool hasView = world && world->calcView(viewLocation, viewRotation, viewFov);
-            std::array<vr::EyePose, 2> poses;
-            if (vrLocateEyes(poses)) {
-                vrHead = poses[0];
-                vrHead.position = (poses[0].position + poses[1].position) * 0.5f;
-                dx::UObject* player = world ? world->player() : nullptr;
-                if (player && player->destroyed) {
-                    player = nullptr;
-                }
-                dx::UObject* viewActor = nullptr;
-                if (player && !dx::pawn::bBehindView(player)) {
-                    viewActor = dx::playerpawn::ViewTarget(player) ? dx::playerpawn::ViewTarget(player) : player;
-                }
-                dx::UObject* hero = vrPlayer();
-                if (hasView) {
-                    vrFollowShot(hero);
-                }
-                if (hero) {
-                    vrTrackLean(hero);
-                }
-                const int32_t yaw = vrViewYaw(hero);
-                const dx::Vector body = vrBodyLocation(player) - dx::rotationVector({ 0, yaw, 0 }) * vrShot.moved;
-                const vr::Anchor& anchor = vrShot.active ? vrShot.anchor : vrAnchor;
-                vrHeadCamera = vr::composeEye(body, yaw, anchor, vrHead);
-                const bool aiming = hasView && vrPlaying(hero);
-                dx::UObject* scope = aiming ? vrScopeView(hero) : nullptr;
-                if (aiming) {
-                    const dx::Vector start = dx::actor::Location(hero) + dx::Vector { 0, 0, dx::pawn::EyeHeight(hero) };
-                    vrTarget = start + dx::rotationVector(dx::pawn::ViewRotation(hero)) * 8192.0f;
-                    dx::CheckResult hit;
-                    if (world->lineCheck(hit, start, vrTarget, {}, hero, dx::TRACE_AllColliding | dx::TRACE_OnlyProjActor)) {
-                        vrTarget = hit.location;
-                    }
-                    dx::UObject** lit = vrField<dx::UObject*>(hero, "FrobTarget");
-                    if (lit && !scope && vrHands[1].tracked) {
-                        const dx::Vector hand = vr::composeEye(vrBodyLocation(hero), yaw, vrAnchor, vrHands[1].aim).location;
-                        dx::UObject* item = vrItemAt(hero, vrTarget, vrHeadCamera.location, hand, !*lit);
-                        dx::UClass* items = dx::objects::findClass("Engine.Inventory");
-                        // People come first, as in the game, and so does something smaller, like a button.
-                        const bool keep = *lit && (dx::isPawn(*lit) || (items && !(*lit)->isA(items) && dx::actor::CollisionRadius(*lit) < dx::actor::CollisionRadius(item ? item : *lit)));
-                        if (item && !keep) {
-                            *lit = item;
-                        }
-                    }
-                }
-                dx::UObject* canvasActor = hasView && player ? canvas(frameWidth, frameHeight) : nullptr;
-                if (canvasActor) {
-                    static const dx::Name namePreRender("PreRender");
-                    dx::vm::Call(player, namePreRender).obj(canvasActor).run();
-                }
-                vrUpdateEffects(hero, aiming);
-                vrFindRays(aiming ? hero : nullptr);
-                vrFindVision(aiming ? hero : nullptr);
-                for (dx::UObject* actor : vrShotHidden) {
-                    dx::actor::bHidden(actor) = 1;
-                }
-                for (size_t i = 0; i < poses.size(); i++) {
-                    if (vrSession->beginEye(i)) {
-                        if (i == 0) {
-                            renderer->beginFrame(vrSession->width(), vrSession->height());
-                        } else {
-                            renderer->beginSecondEye(vrSession->width(), vrSession->height());
-                        }
-                        if (hasView) {
-                            const vr::EyeCamera camera = vr::composeEye(body, yaw, anchor, poses[i]);
-                            dx::EyeView eye;
-                            eye.location = camera.location;
-                            eye.axes = camera.axes;
-                            eye.headLocation = vrHeadCamera.location;
-                            eye.tanLeft = poses[i].tanLeft;
-                            eye.tanRight = poses[i].tanRight;
-                            eye.tanUp = poses[i].tanUp;
-                            eye.tanDown = poses[i].tanDown;
-                            renderer->drawEye(world->level, world->actors, eye, viewActor);
-                            // The headset shows its own controllers while the game is paused.
-                            if (canvasActor && viewActor && !vrAway) {
-                                // Held items draw themselves from script. Flat drawing there would land in the
-                                // eye picture, so it is switched off.
-                                static const dx::Name nameRenderOverlays("RenderOverlays");
-                                dx::CanvasHooks& hooks = dx::canvasHooks();
-                                hooks.target = nullptr;
-                                vrEye = &eye;
-                                vrLaserGun = nullptr;
-                                // Drink narrows the flat game's view, and guns are left out of a narrowed view. The headset's
-                                // view never narrows.
-                                const bool narrowed = hero && !scope && dx::deusexplayer::drugEffectTimer(hero) > 0;
-                                const float angle = narrowed ? dx::pawn::FovAngle(hero) : 0;
-                                const float wantedAngle = narrowed ? dx::playerpawn::DesiredFOV(hero) : 0;
-                                if (narrowed) {
-                                    dx::pawn::FovAngle(hero) = dx::playerpawn::DefaultFOV(hero);
-                                    dx::playerpawn::DesiredFOV(hero) = dx::playerpawn::DefaultFOV(hero);
-                                }
-                                dx::vm::Call(viewActor, nameRenderOverlays).obj(canvasActor).run();
-                                if (narrowed) {
-                                    dx::pawn::FovAngle(hero) = angle;
-                                    dx::playerpawn::DesiredFOV(hero) = wantedAngle;
-                                }
-                                vrEye = nullptr;
-                                if (vrLaserGun) {
-                                    drawVrBeam(eye);
-                                }
-                                hooks.target = &renderer->canvas();
-                            }
-                            if (aiming) {
-                                drawVrVision(hero, eye);
-                            }
-                            if (aiming && vrEnhanced) {
-                                drawVrEffects(hero, eye);
-                            }
-                            if (!vrRays.empty() && !scope && !vrAway) {
-                                drawVrRays(eye);
-                            }
-                            if (aiming && !scope && !vrAway && dx::deusexplayer::bCrosshairVisible(hero)) {
-                                drawVrCrosshair(hero, eye);
-                            }
-                            if (player && player->hasClassBit(dx::CLS_PlayerPawn)) {
-                                renderer->drawScreenFlash(dx::playerpawn::FlashScale(player), vrFlashFog(player));
-                            }
-                        }
-                        renderer->endFrame();
-                        saveVrShot(i == 0 ? "" : ".right.bmp");
-                    }
-                    vrSession->endEye(i);
-                }
-                for (dx::UObject* actor : vrShotHidden) {
-                    dx::actor::bHidden(actor) = 0;
-                }
-                if (scope) {
-                    drawVrScope(hero, scope, viewActor);
-                }
-                const float hudStart = dx::profNowMs();
-                drawVrSheet(player, canvasActor);
-                drawVrTracker(hero);
-                profHudMs = dx::profNowMs() - hudStart;
-                pendingShot.clear();
-            }
-            vrSession->endFrame();
-        }
-
-        void logVrFrame(float tickMs, float drawMs)
-        {
-            vrTickMs += tickMs;
-            vrDrawMs += drawMs;
-            vrWorstMs = std::max(vrWorstMs, tickMs + drawMs);
-            if (++vrFrames < 360) {
-                return;
-            }
-            const auto count = static_cast<float>(vrFrames);
-            const auto& st = renderer->stats();
-            SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
-                static_cast<double>(vrSession->refreshRate()), vrSession->takeMissedFrames(), vrFrames,
-                static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrWorstMs),
-                static_cast<double>(st.lightsMs), static_cast<double>(st.occludeMs), static_cast<double>(st.skyMs),
-                static_cast<double>(st.bspMs), static_cast<double>(st.actorsMs), st.drawCalls, st.triangles);
-            vrFrames = 0;
-            vrTickMs = 0;
-            vrDrawMs = 0;
-            vrWorstMs = 0;
-        }
-#endif
-
-        // Size of the picture that menus and the HUD are drawn into.
-        void canvasSize(int& width, int& height) const
-        {
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                width = vr::Session::SheetWidth;
-                height = vr::Session::SheetHeight;
-                return;
-            }
-#endif
-            SDL_GetWindowSizeInPixels(window, &width, &height);
-        }
-
         std::vector<uint8_t> captureScene(int width, int height)
         {
             dx::Vector location;
@@ -5397,33 +2359,25 @@ namespace {
             }
             int frameW = 0;
             int frameH = 0;
-            canvasSize(frameW, frameH);
+            SDL_GetWindowSizeInPixels(window, &frameW, &frameH);
+            if (vrGame) {
+                vrGame->canvasSize(frameW, frameH);
+            }
             if (frameW <= 0 || frameH <= 0) {
                 return {};
             }
-#ifdef OPENDEX_HAS_VR
-            if (vrSession && !vrSession->beginPicture(frameW, frameH)) {
+            if (vrGame && !vrGame->beginPicture(frameW, frameH)) {
                 return {};
             }
-#endif
             renderer->beginFrame(frameW, frameH);
             dx::UObject* player = world->player();
             dx::UObject* viewActor = nullptr;
             if (player && !dx::pawn::bBehindView(player)) {
                 viewActor = dx::playerpawn::ViewTarget(player) ? dx::playerpawn::ViewTarget(player) : player;
             }
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                dx::EyeView eye;
-                eye.location = location;
-                eye.headLocation = location;
-                eye.axes = dx::rotationAxes(rotation);
-                eye.tanUp = static_cast<float>(frameH) / static_cast<float>(frameW);
-                eye.tanDown = -eye.tanUp;
-                renderer->drawEye(world->level, world->actors, eye, viewActor);
-            } else
-#endif
-            {
+            if (vrGame) {
+                vrGame->drawPicture(location, rotation, frameW, frameH, viewActor);
+            } else {
                 renderer->drawScene(world->level, world->actors, location, rotation, displayFov(fov, frameW, frameH), viewActor);
             }
             renderer->endFrame();
@@ -5432,11 +2386,9 @@ namespace {
             int shotWidth = 0;
             int shotHeight = 0;
             renderer->readPixels(pixels, shotWidth, shotHeight);
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                vrSession->endPicture();
+            if (vrGame) {
+                vrGame->endPicture();
             }
-#endif
             if (shotWidth <= 0 || shotHeight <= 0 || pixels.size() < static_cast<size_t>(shotWidth) * static_cast<size_t>(shotHeight) * 4) {
                 return {};
             }
@@ -5483,12 +2435,8 @@ namespace {
                 } else {
                     handleKey(key, verb == "press");
                 }
-#ifdef OPENDEX_HAS_VR
-            } else if (verb == "vrgrip") {
-                std::sscanf(rest.c_str(), "%f %f %f", &vrGrip.x, &vrGrip.y, &vrGrip.z);
-            } else if (verb.rfind("vr", 0) == 0) {
-                vrTestCommand(verb, rest);
-#endif
+            } else if (game::VrGame::testCommand(vrGame.get(), vrHost(), verb, rest)) {
+                return;
             } else if (verb == "cursor") {
                 float x = 0;
                 float y = 0;
@@ -5515,11 +2463,6 @@ namespace {
                 std::string output = dx::console::execute(world ? world->player() : nullptr, rest);
                 if (!output.empty()) {
                     std::printf("%s\n", output.c_str());
-                }
-            } else if (verb == "video") {
-                const size_t gap = rest.find(' ');
-                if (gap != std::string::npos) {
-                    dx::config::system().set(videoSection(), rest.substr(0, gap), rest.substr(gap + 1));
                 }
             } else if (verb == "shot") {
                 pendingShot = rest;
@@ -5581,10 +2524,6 @@ namespace {
                     dx::World::useCyclePawnIndex = value != 0;
                 } else if (std::strcmp(key, "uiminimalscale") == 0) {
                     dx::extension::setSkipModalScaleAtMinimum(value != 0);
-                } else if (std::strcmp(key, "eyespanlimit") == 0) {
-                    renderer->setEyeSpanLimit(value);
-                } else if (std::strcmp(key, "eyemeshdetail") == 0) {
-                    renderer->setEyeMeshDetail(static_cast<float>(value) * 0.01f);
                 } else if (std::strcmp(key, "decalclip") == 0) {
                     renderer->setDecalClipCache(value != 0);
                 } else if (std::strcmp(key, "mirrorworker") == 0) {
@@ -6034,21 +2973,11 @@ namespace {
         void step()
         {
             processEvents();
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                if (!vrSession->poll()) {
-                    running = false;
-                    return;
-                }
-                vrCheckFocus();
-                if (!vrSession->running() || !vrSession->beginFrame()) {
-                    SDL_Delay(10);
-                    last = SDL_GetPerformanceCounter();
-                    return;
-                }
+            if (vrGame && !vrGame->beginFrame(running)) {
+                last = SDL_GetPerformanceCounter();
+                return;
             }
-#endif
-            if (inBackground && !options.vr) {
+            if (inBackground && !vrGame) {
                 SDL_Delay(50);
                 return;
             }
@@ -6058,17 +2987,13 @@ namespace {
             if (options.frames >= 0) {
                 delta = 1.0f / 30.0f;
             }
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                delta = vrSession->frameDelta();
+            if (vrGame) {
+                delta = vrGame->frameDelta();
             }
-#endif
             pollGamepad(delta);
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                pollVrInput(delta);
+            if (vrGame) {
+                vrGame->pollInput(delta);
             }
-#endif
             touchOverlay.emitAxes(touchCallbacks());
             bool modal = dx::extension::isModalOpen();
             if ((modal && !wasModalOpen) || touchOverlay.isEditorOpen()) {
@@ -6077,15 +3002,13 @@ namespace {
             }
             wasModalOpen = modal;
             bool gui = dx::extension::wantsMouse() || modal || touchOverlay.isEditorOpen();
-            if (gui != guiMode) {
+            if (gui != guiMode && !(vrGame && vrGame->mirrorsWindow())) {
                 guiMode = gui;
-                if (!(pcVr && options.vr)) {
-                    SDL_SetWindowRelativeMouseMode(window, !gui);
-                }
+                SDL_SetWindowRelativeMouseMode(window, !gui);
 #ifndef __ANDROID__
                 float cursorX = 0;
                 float cursorY = 0;
-                if (gui && !(pcVr && options.vr) && dx::extension::cursorPosition(cursorX, cursorY)) {
+                if (gui && dx::extension::cursorPosition(cursorX, cursorY)) {
                     int windowWidth = 0;
                     int windowHeight = 0;
                     SDL_GetWindowSize(window, &windowWidth, &windowHeight);
@@ -6111,14 +3034,8 @@ namespace {
             uint64_t tTick0 = SDL_GetPerformanceCounter();
             {
                 DX_TRACE_SCOPE("DX_Tick");
-#ifdef OPENDEX_HAS_VR
-                const bool away = vrAway;
-                // The world stands still while the player chooses from a wheel. The wheel itself goes on.
-                const bool frozen = away || vrWheelHand >= 0;
-#else
-                constexpr bool away = false;
-                constexpr bool frozen = false;
-#endif
+                const bool away = vrGame && vrGame->away();
+                const bool frozen = vrGame && vrGame->frozen();
                 if (world && !touchOverlay.isEditorOpen() && !frozen) {
                     if (renderer) {
                         renderer->beginAsyncProcedural(viewportTime);
@@ -6148,9 +3065,12 @@ namespace {
                 if (console && !away) {
                     static const dx::Name nameConsoleTick("Tick");
                     dx::vm::Call(console, nameConsoleTick).f(delta).run();
-                    int consoleWidth = 0;
                     int consoleHeight = 0;
-                    canvasSize(consoleWidth, consoleHeight);
+                    SDL_GetWindowSizeInPixels(window, nullptr, &consoleHeight);
+                    if (vrGame) {
+                        int consoleWidth = 0;
+                        vrGame->canvasSize(consoleWidth, consoleHeight);
+                    }
                     dx::console::ConsoleLines(console) = static_cast<int32_t>(std::min(dx::console::ConsolePos(console) * static_cast<float>(consoleHeight), static_cast<float>(consoleHeight)));
                 }
                 if (renderer) {
@@ -6170,24 +3090,19 @@ namespace {
             uint64_t tRender0 = SDL_GetPerformanceCounter();
             {
                 DX_TRACE_SCOPE("DX_Render");
-#ifdef OPENDEX_HAS_VR
-                if (vrSession) {
-                    renderVr();
-                } else
-#endif
-                {
+                if (vrGame) {
+                    vrGame->render();
+                } else {
                     render(width, height);
                 }
                 DX_TRACE_SCOPE("DX_RenderBrightness");
                 renderer->applyBrightness(cachedBrightness);
             }
             uint64_t tRender1 = SDL_GetPerformanceCounter();
-#ifdef OPENDEX_HAS_VR
-            if (vrSession) {
-                logVrFrame(static_cast<float>(static_cast<double>(tTick1 - tTick0) / perfFreqMs), static_cast<float>(static_cast<double>(tRender1 - tRender0) / perfFreqMs));
+            if (vrGame) {
+                vrGame->logFrame(static_cast<double>(tTick1 - tTick0) / perfFreqMs, static_cast<double>(tRender1 - tRender0) / perfFreqMs);
             }
-#endif
-            if (!options.vr && !pendingShot.empty()) {
+            if (!vrGame && !pendingShot.empty()) {
                 std::vector<uint8_t> pixels;
                 int shotWidth = 0;
                 int shotHeight = 0;
@@ -6222,17 +3137,10 @@ namespace {
             }
             dx::Vector audioLoc = viewLocation;
             dx::Rotator audioRot = viewRotation;
-#ifdef OPENDEX_HAS_VR
-            if (vrSession && !dx::Vector(vrHeadCamera.axes.xAxis).zero()) {
-                audioLoc = vrHeadCamera.location;
-                audioRot = dx::vectorRotation(vrHeadCamera.axes.xAxis);
+            if (vrGame) {
+                vrGame->placeEars(audioLoc, audioRot);
             }
-#endif
-#ifdef OPENDEX_HAS_VR
-            const float audioDelta = vrAway ? 0.0f : delta;
-#else
-            const float audioDelta = delta;
-#endif
+            const float audioDelta = vrGame && vrGame->away() ? 0.0f : delta;
             dx::World* syncWorld = (world && world->levelInfo && !world->paused) ? world.get() : nullptr;
             audioWorker.run([audioLoc, audioRot, audioDelta, syncWorld]() {
                 dx::audio::update(audioLoc, audioRot, audioDelta);
@@ -6243,7 +3151,7 @@ namespace {
             uint64_t tSwap0 = SDL_GetPerformanceCounter();
             {
                 DX_TRACE_SCOPE("DX_Swap");
-                if (!options.vr) {
+                if (!vrGame) {
                     SDL_GL_SwapWindow(window);
                 }
             }
@@ -6347,192 +3255,9 @@ namespace {
 
     private:
         SDL_Window* window;
-#ifdef OPENDEX_HAS_VR
-        vr::Session* vrSession = nullptr;
-        vr::Anchor vrAnchor;
-        // Two metres away. Menus are 62 degrees wide, like the PC mod.
-        static constexpr float VrPanelDistance = 2.0f;
-        static constexpr float VrPanelWidth = 2.4f;
-        static constexpr float VrPanelHeight = 1.8f;
-        // The HUD and dialogue are 48 degrees wide, and their top edge is 17 degrees above eye level.
-        static constexpr float VrHudWidth = 1.78f;
-        static constexpr float VrHudHeight = VrHudWidth * 0.75f;
-        static constexpr float VrHudDrop = VrHudHeight / 2 - 0.61f;
-        // Puts cutscene text 9 degrees above eye level instead.
-        static constexpr float VrCutsceneDrop = 0.21f;
-        static constexpr float VrTurnSpeed = 180.0f;
-        // Anybody closer than three feet makes a cutscene camera step back by three feet.
-        static constexpr float VrMetre = vr::UnitsPerMetre;
-        static constexpr float VrPersonalSpace = 0.91f * VrMetre;
-        static constexpr float VrStepBack = 0.91f * VrMetre;
-        struct VrShot {
-            bool active = false;
-            dx::Vector camera;
-            int32_t yaw = 0;
-            vr::Anchor anchor;
-            float back = 0;
-            float moved = 0;
-        };
-        VrShot vrShot;
-        std::vector<dx::UObject*> vrShotHidden;
-        struct VrTestHand {
-            bool used = false;
-            bool placed = false;
-            dx::Vector position;
-            float yaw = 0;
-            float pitch = 0;
-            vr::Stick stick;
-            uint32_t buttons = 0;
-            double since = 0;
-        };
-        std::array<VrTestHand, 2> vrTest {};
-        float vrTestTurn = 0;
-        bool vrTestLevel = false;
-        bool vrTestAway = false;
-        float vrTestLookUp = 0;
-        // Up from level, in radians: about 32 degrees, clear of a window in front.
-        static constexpr float VrSignHeight = 0.56f;
-        static constexpr float VrLookSeconds = 1.0f;
-        bool vrLookReady = false;
-        float vrLookTime = 0;
-        bool vrHadFocus = false;
-        // Where the hands really point, for the wheels.
-        std::array<vr::EyePose, 2> vrSteadyAims {};
-        float vrSwayPart = 0;
-        float vrSwayTurn = 0;
-        bool vrAway = false;
-        float vrTestSide = 0;
-        float vrTestTilt = 0;
-        std::array<vr::HandState, 2> vrHands {};
-        std::array<uint32_t, 2> vrHeld {};
-        std::array<uint32_t, 2> vrWasHeld {};
-        std::array<uint32_t, 2> vrIgnored {};
-        vr::EyePose vrHead;
-        vr::EyeCamera vrHeadCamera;
-        const dx::EyeView* vrEye = nullptr;
-        dx::UObject* vrLastPlayer = nullptr;
-        // Heading of the body. The hand never turns it.
-        float vrBodyYaw = 0;
-        int32_t vrAimYaw = 0;
-        dx::Vector vrTarget;
-        dx::UObject* vrLaserGun = nullptr;
-        dx::Vector vrLaserMount;
-        static constexpr float VrCloakGlow = 0.35f;
-        // The "VR Visual Enhancements" setting: looks that the original game does not have.
-        bool vrEnhanced = true;
-        std::vector<game::vreffects::ShieldHit> vrShieldHits;
-        std::array<float, 7> vrHitTimes { -1, -1, -1, -1, -1, -1, -1 };
-        double vrHealedAt = -10;
-        double vrUsedAt = -10;
-        dx::Vector vrUsedColour;
-        double vrFumesAt = -10;
-        double vrBubbleAt = -10;
-        struct VrVision {
-            bool on = false;
-            dx::UObject* display = nullptr;
-            int32_t level = 0;
-            float reach = 0;
-            dx::UObject* hud = nullptr;
-            dx::UObject* haze = nullptr;
-        };
-        VrVision vrVision;
-        struct VrItem {
-            dx::UObject* actor = nullptr;
-            double time = -10;
-            dx::Vector muzzle;
-            dx::Vector port;
-            dx::Vector scope;
-            dx::Coords axes;
-            float silencerScale = 0;
-            float scopeScale = 0;
-        };
-        // The item in the hand, as it was last drawn.
-        VrItem vrItem;
-        dx::UObject* vrGunPart = nullptr;
-        float vrHealGlow = 0;
-        float vrStreaks = 0;
-        float vrTravelled = 0;
-        dx::Vector vrVelocity;
-        // The tracker starts just right of the goals screen's frame, and turns towards the player.
-        static constexpr float VrSideEdge = 1.06f;
-        static constexpr float VrSideTurn = 0.75f;
-        bool vrTracker = false;
-        std::vector<game::vrtracker::Ray> vrRays;
-        game::vrcompletion::Tracker vrCompletion;
-        game::vrtracker::Pointer vrSidePointer;
-        static constexpr dx::Vector VrBeamColour { 0.45f, 0.02f, 0.02f };
-        // Where the hand holds an item, seen from the game's eye point.
-        dx::Vector vrGrip { 14, 6, -9 };
-        // Where items without a hand sit, seen from the head: 28 degrees below eye level.
-        static constexpr dx::Vector VrBareItem { 22, 0, -11.7f };
-        static constexpr float VrBareScale = 0.6f;
-        vr::Stick vrMove;
-        dx::Vector vrMenuPosition;
-        bool vrMenuIsAnswers = false;
-        float vrMenuYaw = 0;
-        float vrScrollWait = 0;
-        float vrAmmoTime = 0;
-        double vrRestTime = -1;
-        double vrScopeTime = -1;
-        int vrPushWay = 0;
-        float vrPushTime = 0;
-        bool vrPushDone = true;
-        // In a headset the crosshair looks larger than on a monitor, so it is drawn smaller.
-        static constexpr float VrMarkSize = 0.7f;
-        dx::LinearColor vrMarkColour { 1, 1, 1, 0.9f };
-        bool vrMarkSeen = false;
-        // Where the neck was before leaning, which way the character leans, and how far that moved it.
-        dx::Vector vrLeanRest;
-        dx::Vector vrLeanSide;
-        dx::Vector vrLeanShift;
-        float vrLeanLast = 0;
-        float vrLeanShare = 0;
-        float vrLeanEyes = 0;
-        float vrLeanRise = 0;
-        bool vrLeanStart = true;
-        bool vrAmmoPending = false;
-        bool vrStartFacing = true;
-        bool vrAimed = false;
-        bool vrGui = false;
-        bool vrMenuPlaced = false;
-        bool vrPanelFollows = false;
-        size_t vrPointerHand = 1;
-        bool vrFireHeld = false;
-        bool vrTriggerUses = false;
-        bool vrTriggerThrows = false;
-        // How far the player can reach items and bodies, 2.7 m. The game's own reach is 2.3 m, but things on the floor look closer in the headset.
-        static constexpr float VrItemReach = 130.0f;
-        // The tracker's rays are off for anything this close, in metres.
-        static constexpr float VrRayNearest = 2.3f;
-        VrHold vrGripHold;
-        // The text field that had the focus last. Only compared, since the game may have removed it.
-        dx::UObject* vrTextField = nullptr;
-        bool vrCapitals = false;
-        bool vrFirstLetter = false;
-        float vrEraseWait = -1;
-        VrHold vrLoadHold;
-        VrHold vrSaveHold;
-        VrHold vrStashHold;
-        bool vrStashes = false;
-        bool vrSetsDown = false;
-        static constexpr float VrSaveSeconds = 0.6f;
-        // The hand that opened a wheel, or -1.
-        int vrWheelHand = -1;
-        vr::EyePose vrWheelAim;
-        static constexpr float VrWheelTilt = 0.12f;
-        // Counts from zero for F3. The light is on F12.
-        int32_t vrAugSlot = 9;
-        bool vrUseHeld = false;
-        bool vrCrouch = false;
-        bool vrWalk = false;
-        bool vrDuckSet = false;
-        bool vrWalkSet = false;
-        int vrFrames = 0;
-        float vrTickMs = 0;
-        float vrDrawMs = 0;
-        float vrWorstMs = 0;
-#endif
         Options options;
+        // Only while playing in a headset.
+        std::unique_ptr<game::VrGame> vrGame;
         std::unique_ptr<dx::SceneRenderer> renderer;
         std::unique_ptr<dx::World> world;
         dx::UObject* canvasObject = nullptr;
@@ -6678,12 +3403,9 @@ int main(int argc, char** argv)
 {
     Options options = parseOptions(argc, argv);
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    game::VrDisplay::beforeStart(options.vr);
 #ifdef __ANDROID__
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    if (options.vr) {
-        // The headset session must keep answering while Android has the app paused.
-        SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
-    }
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_SENSOR)) {
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK)) {
@@ -6693,25 +3415,10 @@ int main(int argc, char** argv)
             }
         }
     }
-#if defined(OPENDEX_HAS_VR) && defined(_WIN32)
-    vr::windows::startLog();
-    if (!options.steamVr.empty()) {
-        const bool done = vr::windows::registerWithSteamVr(options.steamVr == "add");
+    if (const std::optional<int> done = game::VrDisplay::prepare(options.vr, options.gameDir)) {
         SDL_Quit();
-        return done ? 0 : 1;
+        return *done;
     }
-    options.gameDir = vr::windows::locateGame(options.gameDir).string();
-    if (options.gameDir.empty()) {
-        SDL_Quit();
-        return 1;
-    }
-    if (const std::string problem = vr::windows::prepareScripts(options.gameDir); !problem.empty()) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", problem.c_str());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DeusExXR", problem.c_str(), nullptr);
-        SDL_Quit();
-        return 1;
-    }
-#endif
     bool returnToLauncher = false;
 #ifdef OPENDEX_HAS_DXLAUNCHER
     if (!options.noLauncher && options.frames < 0 && options.map.empty()) {
@@ -6763,55 +3470,22 @@ int main(int argc, char** argv)
 #else
     SDL_WindowFlags gameWindowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 #endif
-    SDL_Window* window = nullptr;
-#ifdef OPENDEX_HAS_VR
-    std::unique_ptr<vr::GlContext> vrContext;
-    std::unique_ptr<vr::Session> vrSession;
-    if (options.vr && pcVr) {
-        // The PC runtimes need a newer version than the game itself.
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-        window = SDL_CreateWindow("DeusExXR", options.width, options.height, gameWindowFlags);
-    } else if (options.vr) {
-        SDL_PropertiesID properties = SDL_CreateProperties();
-        SDL_SetStringProperty(properties, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Deus Ex");
-        SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, options.width);
-        SDL_SetNumberProperty(properties, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, options.height);
-        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
-        SDL_SetBooleanProperty(properties, SDL_PROP_WINDOW_CREATE_EXTERNAL_GRAPHICS_CONTEXT_BOOLEAN, true);
-        window = SDL_CreateWindowWithProperties(properties);
-        SDL_DestroyProperties(properties);
-    } else
-#endif
-    {
-        window = SDL_CreateWindow("Deus Ex", options.width, options.height, gameWindowFlags);
+    std::unique_ptr<game::VrDisplay> vrDisplay;
+    if (options.vr.on) {
+        vrDisplay = game::VrDisplay::open(options.width, options.height, gameWindowFlags);
+        if (!vrDisplay) {
+            return 1;
+        }
     }
+    SDL_Window* window = vrDisplay ? vrDisplay->window() : SDL_CreateWindow("Deus Ex", options.width, options.height, gameWindowFlags);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_GLContext context = nullptr;
-#ifdef OPENDEX_HAS_VR
-    if (options.vr) {
-        vrContext = vr::GlContext::create(window);
-        if (pcVr && vrContext && !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
-            vrContext.reset();
-        }
-        vrSession = vrContext ? vr::Session::create() : nullptr;
-        if (!vrSession) {
-            if (pcVr) {
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DeusExXR", "No headset was found. Connect it, start SteamVR or your headset's own software, and try again.", window);
-            }
-            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: the headset view could not start");
-            return 1;
-        }
-    } else
-#endif
-    {
-        context = SDL_GL_CreateContext(window);
-        if (!context) {
-            std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
-            return 1;
-        }
+    SDL_GLContext context = vrDisplay ? nullptr : SDL_GL_CreateContext(window);
+    if (!context && !vrDisplay) {
+        std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
+        return 1;
     }
     if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
         std::fprintf(stderr, "failed to load OpenGL\n");
@@ -6866,9 +3540,9 @@ int main(int argc, char** argv)
     int result = 0;
     try {
         Game game(window, options);
-#ifdef OPENDEX_HAS_VR
-        game.setVrSession(vrSession.get());
-#endif
+        if (vrDisplay) {
+            game.startVr(*vrDisplay);
+        }
         if (!game.start()) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "failed to start game");
             std::fprintf(stderr, "failed to start game\n");
@@ -6883,10 +3557,7 @@ int main(int argc, char** argv)
         result = 1;
     }
     dx::audio::shutdown();
-#ifdef OPENDEX_HAS_VR
-    vrSession.reset();
-    vrContext.reset();
-#endif
+    vrDisplay.reset();
     if (context) {
         SDL_GL_DestroyContext(context);
     }

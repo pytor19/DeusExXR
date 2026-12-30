@@ -54,6 +54,13 @@ target_include_directories(dx-render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(dx-render PUBLIC dx-engine glad stb_image)
 
 file(GLOB DX_GAME_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/game/*.cc)
+# In builds without the headset version, vr_none.cc takes the place of all other vr_ files.
+if(ANDROID OR DEUSEXXR_PCVR)
+  list(FILTER DX_GAME_SOURCES EXCLUDE REGEX "/vr_none[.]cc$")
+else()
+  list(FILTER DX_GAME_SOURCES EXCLUDE REGEX "/game/vr_")
+  list(APPEND DX_GAME_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/game/vr_none.cc)
+endif()
 if(ANDROID)
   # The headset version has no launcher, and does not unpack installers.
   list(FILTER DX_GAME_SOURCES EXCLUDE REGEX "/inno_extract")
