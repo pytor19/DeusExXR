@@ -184,7 +184,7 @@ namespace dx::deusex {
             UFunction* enumSaveSetting = nullptr;
             UFunction* enumSetValue = nullptr;
             std::function<void(std::string_view)> onLanguageChanged;
-            std::function<void()> onOpenTouchEditor;
+            std::function<void(UObject* choice)> onOpenTouchEditor;
             bool refreshingLanguage = false;
             std::string previousLabel = "Previous Menu";
         };
@@ -400,7 +400,7 @@ namespace dx::deusex {
                             }
                         }
                         if (state.touchEditorChoiceClass && p->isA(state.touchEditorChoiceClass) && state.onOpenTouchEditor) {
-                            state.onOpenTouchEditor();
+                            state.onOpenTouchEditor(p);
                             vm::retBool(result, true);
                             return;
                         }
@@ -918,7 +918,7 @@ namespace dx::deusex {
                 if (newValue != 0) {
                     NativeFlagGuard guard(state.enumSetValue);
                     vm::Call(object, state.enumSetValue).i(0).run();
-                    state.onOpenTouchEditor();
+                    state.onOpenTouchEditor(object);
                 }
             }
         }
@@ -1136,7 +1136,7 @@ namespace dx::deusex {
         }
     }
 
-    void configureTouchEditorChoice(UClass* choiceClass, const std::function<void()>& onOpen)
+    void configureTouchEditorChoice(UClass* choiceClass, const std::function<void(UObject* choice)>& onOpen)
     {
         ControllerMenuState& state = controllerMenuState();
         state.touchEditorChoiceClass = choiceClass;

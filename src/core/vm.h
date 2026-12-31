@@ -57,6 +57,7 @@ namespace dx {
         void registerScriptOverride(std::string_view className, std::string_view functionName, NativeFunction function, size_t expectedScriptSize = 0, uint64_t expectedScriptHash = 0);
         void registerOptionalScriptOverride(std::string_view className, std::string_view functionName, NativeFunction function, size_t expectedScriptSize = 0, uint64_t expectedScriptHash = 0);
         void setOptionalScriptOverridesEnabled(bool enabled);
+        bool hasNative(int32_t index, std::string_view className, std::string_view functionName);
         void callFunction(Frame& stack, UObject* context, UFunction* function, void* result);
         void execute(Frame& frame);
         UFunction* findFunction(UObject* object, Name functionName, bool global = false);

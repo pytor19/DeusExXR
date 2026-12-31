@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/mods.h"
 #include "core/object.h"
 
 #include <filesystem>
@@ -36,16 +37,16 @@ namespace dx {
     namespace config {
         std::filesystem::path findGameRoot(const std::filesystem::path& fallback);
         std::filesystem::path resolveSubdir(const std::filesystem::path& root, std::string_view name);
+        std::filesystem::path baseUserDirectory();
         std::filesystem::path userDirectory();
         // Where a mod keeps its saves, or the game itself when the name is empty.
         std::filesystem::path saveDirectory(const std::string& mod);
-        void useMod(const std::filesystem::path& directory);
-        const std::filesystem::path& modDirectory();
+        void useMods(const std::vector<std::filesystem::path>& directories);
+        const mods::Layout& modLayout();
+        std::vector<std::filesystem::path> modDirectories();
         std::filesystem::path resolveCase(const std::filesystem::path& path);
         std::filesystem::path findFile(std::string relativeToSystem);
-        void initialize(const std::filesystem::path& systemDirectory,
-                        const std::filesystem::path& systemIniPath = {},
-                        const std::filesystem::path& userIniPath = {});
+        void initialize(const std::filesystem::path& systemDirectory, const std::filesystem::path& systemIni = {}, const std::filesystem::path& userIni = {});
         Ini& system();
         Ini& user();
         Ini* forName(Name configName);

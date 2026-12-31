@@ -88,6 +88,8 @@ namespace game {
         // Starting up, in this order.
         virtual void prepareSettings() = 0;
         virtual dx::UClass* addMenus(dx::UClass* gameplay, dx::UClass* graphics) = 0;
+        // A page with a switch for each mod. Comes right after the other menus.
+        virtual void addModsPage(dx::UClass* page) = 0;
         virtual void localizeMenus(bool portuguese) = 0;
         virtual void attachHooks() = 0;
         virtual void attachWorld(dx::World& world) = 0;
@@ -105,6 +107,8 @@ namespace game {
 
         // Something else has the controllers, such as the headset's own menu.
         virtual bool away() const = 0;
+        // Shows a line for a few seconds.
+        virtual void say(const std::string& words) = 0;
         // The world stands still, also while the player chooses from a wheel. The wheel itself goes on.
         virtual bool frozen() const = 0;
         // The window only shows what the player sees, and the computer's mouse does nothing.

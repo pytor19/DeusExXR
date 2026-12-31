@@ -1,5 +1,6 @@
 #include "core/config.h"
 
+#include "core/mods.h"
 #include "core/objects.h"
 #include "engine/package.h"
 
@@ -60,7 +61,7 @@ namespace dx {
 
         struct ConfigState {
             std::filesystem::path systemDirectory;
-            std::filesystem::path modDirectory;
+            mods::Layout mods;
             std::string activeLanguage = "int";
             std::string initialLanguage = "int";
             Ini system;
@@ -691,7 +692,7 @@ namespace dx {
 #endif
         }
 
-        std::filesystem::path userDirectory()
+        std::filesystem::path baseUserDirectory()
         {
 #ifdef __ANDROID__
             std::error_code error;
@@ -703,10 +704,6 @@ namespace dx {
                     directory = std::move(extDir);
                 }
             }
-            if (!state().modDirectory.empty()) {
-                directory /= "mods";
-                directory /= state().modDirectory.filename();
-            }
             std::filesystem::create_directories(directory, error);
             return directory;
 #else
@@ -716,10 +713,6 @@ namespace dx {
                 if (char* pref = SDL_GetPrefPath("", OPENDEX_USER_FOLDER)) {
                     // SDL ends the path with a separator, which would make it differ from the parent of its own folders.
                     std::filesystem::path directory = takeUtf8(pref).parent_path();
-                    if (!state().modDirectory.empty()) {
-                        directory /= "mods";
-                        directory /= state().modDirectory.filename();
-                    }
                     std::error_code error;
                     std::filesystem::create_directories(directory, error);
                     return directory;
@@ -729,10 +722,6 @@ namespace dx {
             const char* home = std::getenv("HOME");
             std::filesystem::path base = xdg ? std::filesystem::path(xdg) : (home ? std::filesystem::path(home) / ".local" / "share" : std::filesystem::temp_directory_path());
             std::filesystem::path directory = base / OPENDEX_USER_FOLDER;
-            if (!state().modDirectory.empty()) {
-                directory /= "mods";
-                directory /= state().modDirectory.filename();
-            }
             std::error_code error;
             std::filesystem::create_directories(directory, error);
             return directory;
@@ -824,14 +813,23 @@ namespace dx {
 #endif
         }
 
-        void useMod(const std::filesystem::path& directory)
+        void useMods(const std::vector<std::filesystem::path>& directories)
         {
-            state().modDirectory = directory;
+            state().mods = mods::layout(directories);
         }
 
-        const std::filesystem::path& modDirectory()
+        const mods::Layout& modLayout()
         {
-            return state().modDirectory;
+            return state().mods;
+        }
+
+        std::vector<std::filesystem::path> modDirectories()
+        {
+            std::vector<std::filesystem::path> directories = state().mods.addons;
+            if (!state().mods.base.empty()) {
+                directories.push_back(state().mods.base);
+            }
+            return directories;
         }
 
         std::filesystem::path resolveCase(const std::filesystem::path& path)
@@ -891,11 +889,8 @@ namespace dx {
         {
             std::replace(relativeToSystem.begin(), relativeToSystem.end(), '\\', '/');
             std::vector<std::filesystem::path> systems;
-            if (!state().modDirectory.empty()) {
-                std::filesystem::path modSys = resolveSubdir(state().modDirectory, "System");
-                if (!modSys.empty()) {
-                    systems.push_back(modSys);
-                }
+            for (const std::filesystem::path& mod : modDirectories()) {
+                systems.push_back(resolveSubdir(mod, "System"));
             }
             systems.push_back(state().systemDirectory);
             std::error_code ec;
@@ -906,6 +901,27 @@ namespace dx {
                 }
             }
             return {};
+        }
+
+        std::filesystem::path userDirectory()
+        {
+            std::filesystem::path directory = baseUserDirectory();
+            std::vector<std::filesystem::path> directories = modDirectories();
+            if (!directories.empty()) {
+                std::vector<std::string> names;
+                for (const std::filesystem::path& mod : directories) {
+                    names.push_back(mod.filename().string());
+                }
+                std::sort(names.begin(), names.end());
+                std::string joined;
+                for (const std::string& name : names) {
+                    joined += (joined.empty() ? "" : "+") + name;
+                }
+                directory = directory / "mods" / joined;
+            }
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            return directory;
         }
 
         void loadPreferred(Ini& ini, const std::filesystem::path& userFile, const std::filesystem::path& gameFile, const std::filesystem::path& fallbackFile)
@@ -923,70 +939,54 @@ namespace dx {
         }
 
         namespace {
-            std::filesystem::path findModIni(const std::filesystem::path& modSys, std::string_view name)
+            // Where scripts and their texts can be, the first one wins. The second value is true for a mod's own folder.
+            std::vector<std::pair<std::filesystem::path, bool>> scriptDirectories()
             {
-                if (modSys.empty()) {
-                    return {};
+                std::vector<std::pair<std::filesystem::path, bool>> directories { { resolveSubdir(userDirectory(), "System"), false } };
+                for (const std::filesystem::path& mod : modDirectories()) {
+                    directories.emplace_back(resolveSubdir(mod, "System"), true);
                 }
-                std::string exact = std::string(name) + ".ini";
-                std::filesystem::path exactPath = resolveCase(modSys / exact);
-                std::error_code ec;
-                if (std::filesystem::is_regular_file(exactPath, ec)) {
-                    return exactPath;
+                if (directories.size() > 1) {
+                    directories.emplace_back(resolveSubdir(baseUserDirectory(), "System"), false);
                 }
-                std::vector<std::filesystem::path> candidates;
-                for (const auto& entry : std::filesystem::directory_iterator(modSys, ec)) {
-                    if (ec || !entry.is_regular_file()) {
-                        continue;
-                    }
-                    if (iequals(entry.path().extension().string(), ".ini")) {
-                        candidates.push_back(entry.path());
-                    }
+                directories.emplace_back(state().systemDirectory, false);
+                return directories;
+            }
+
+            bool endsWith(const std::string& text, std::string_view suffix)
+            {
+                return text.size() > suffix.size() && iequals(std::string_view(text).substr(text.size() - suffix.size()), suffix);
+            }
+
+            std::filesystem::path findModUserIni(const std::filesystem::path& systemIni)
+            {
+                std::string stem = systemIni.stem().string();
+                std::string wanted = stem + "User.ini";
+                if (endsWith(stem, "Default")) {
+                    wanted = stem.substr(0, stem.size() - 7) + "DefUser.ini";
                 }
-                std::sort(candidates.begin(), candidates.end());
-                for (const auto& candidate : candidates) {
-                    Ini probe;
-                    if (probe.load(candidate) && probe.get("Engine.Engine", "GameRenderDevice").has_value()) {
-                        return candidate;
+                for (const auto& item : std::filesystem::directory_iterator(systemIni.parent_path())) {
+                    if (iequals(item.path().filename().string(), wanted)) {
+                        return item.path();
                     }
                 }
                 return {};
             }
 
-            std::filesystem::path findModUserIni(const std::filesystem::path& modSys)
+            std::string userCopyName(const std::filesystem::path& file)
             {
-                if (modSys.empty()) {
-                    return {};
+                std::string stem = file.stem().string();
+                if (endsWith(stem, "DefUser")) {
+                    return stem.substr(0, stem.size() - 7) + "User.ini";
                 }
-                std::filesystem::path direct = resolveCase(modSys / "User.ini");
-                std::error_code ec;
-                if (std::filesystem::is_regular_file(direct, ec)) {
-                    return direct;
+                if (endsWith(stem, "Default")) {
+                    return stem.substr(0, stem.size() - 7) + ".ini";
                 }
-                std::vector<std::filesystem::path> candidates;
-                for (const auto& entry : std::filesystem::directory_iterator(modSys, ec)) {
-                    if (ec || !entry.is_regular_file()) {
-                        continue;
-                    }
-                    std::string stem = lower(entry.path().stem().string());
-                    if (iequals(entry.path().extension().string(), ".ini") &&
-                        stem.find("user") != std::string::npos) {
-                        candidates.push_back(entry.path());
-                    }
-                }
-                std::sort(candidates.begin(), candidates.end());
-                return candidates.empty() ? std::filesystem::path{} : candidates.front();
-            }
-
-            std::string userCopyName(const std::filesystem::path& path, const char* fallback)
-            {
-                return path.empty() ? std::string(fallback) : path.filename().string();
+                return file.filename().string();
             }
         }
 
-        void initialize(const std::filesystem::path& systemDirectory,
-                        const std::filesystem::path& systemIniPath,
-                        const std::filesystem::path& userIniPath)
+        void initialize(const std::filesystem::path& systemDirectory, const std::filesystem::path& systemIni, const std::filesystem::path& userIni)
         {
             ConfigState& s = state();
             s.others.clear();
@@ -994,28 +994,22 @@ namespace dx {
             s.englishLocalizations.clear();
             s.systemDirectory = systemDirectory;
             std::filesystem::path userDir = userDirectory();
-            std::filesystem::path modSys = s.modDirectory.empty() ? std::filesystem::path{} : resolveSubdir(s.modDirectory, "System");
-
-            std::filesystem::path gameSystemIni = !systemIniPath.empty() ? systemIniPath : findModIni(modSys, "DeusEx");
-            if (gameSystemIni.empty()) {
-                gameSystemIni = resolveCase(systemDirectory / "DeusEx.ini");
+            std::filesystem::path systemFile = systemIni;
+            std::filesystem::path userFile = userIni;
+            if (systemFile.empty()) {
+                systemFile = s.mods.ini;
             }
-            std::filesystem::path gameUserIni = !userIniPath.empty() ? userIniPath : findModUserIni(modSys);
-            if (gameUserIni.empty()) {
-                gameUserIni = resolveCase(systemDirectory / "User.ini");
+            if (!modDirectories().empty() && userFile.empty() && !systemFile.empty()) {
+                userFile = findModUserIni(systemFile);
             }
-
-            std::filesystem::path userSysDir = s.modDirectory.empty() ? userDir : (userDir / "System");
-            std::error_code ec;
-            std::filesystem::create_directories(userSysDir, ec);
-            loadPreferred(s.system,
-                          userSysDir / userCopyName(systemIniPath, "DeusEx.ini"),
-                          gameSystemIni,
-                          resolveCase(systemDirectory / "Default.ini"));
-            loadPreferred(s.user,
-                          userSysDir / userCopyName(userIniPath, "User.ini"),
-                          gameUserIni,
-                          resolveCase(systemDirectory / "DefUser.ini"));
+            if (systemFile.empty()) {
+                systemFile = resolveCase(systemDirectory / "DeusEx.ini");
+            }
+            if (userFile.empty()) {
+                userFile = resolveCase(systemDirectory / "User.ini");
+            }
+            loadPreferred(s.system, userDir / userCopyName(systemFile), systemFile, resolveCase(systemDirectory / "Default.ini"));
+            loadPreferred(s.user, userDir / userCopyName(userFile), userFile, resolveCase(systemDirectory / "DefUser.ini"));
             if (auto lang = s.system.get("Engine.Engine", "Language")) {
                 s.activeLanguage = normalizeLanguage(*lang);
             } else {
@@ -1048,12 +1042,18 @@ namespace dx {
                 return it->second.get();
             }
             auto ini = std::make_unique<Ini>();
-            std::filesystem::path userSysDir = state().modDirectory.empty() ? userDirectory() : (userDirectory() / "System");
-            std::filesystem::path modSys = state().modDirectory.empty() ? std::filesystem::path{} : resolveSubdir(state().modDirectory, "System");
-            std::filesystem::path iniFile = std::string(configName.str()) + ".ini";
-            std::filesystem::path modIni = modSys.empty() ? std::filesystem::path{} : resolveCase(modSys / iniFile);
-            std::filesystem::path sysIni = resolveCase(state().systemDirectory / iniFile);
-            loadPreferred(*ini, userSysDir / iniFile, modIni.empty() ? sysIni : modIni, sysIni);
+            const std::string iniFile = std::string(configName.str()) + ".ini";
+            const std::filesystem::path sysIni = resolveCase(state().systemDirectory / iniFile);
+            std::filesystem::path preferred = sysIni;
+            std::error_code ec;
+            for (const std::filesystem::path& mod : modDirectories()) {
+                const std::filesystem::path modIni = resolveCase(mod / "System" / iniFile);
+                if (std::filesystem::is_regular_file(modIni, ec)) {
+                    preferred = modIni;
+                    break;
+                }
+            }
+            loadPreferred(*ini, userDirectory() / iniFile, preferred, sysIni);
             Ini* result = ini.get();
             state().others.emplace(key, std::move(ini));
             return result;
@@ -1091,24 +1091,17 @@ namespace dx {
                     return it->second.get();
                 }
                 auto ini = std::make_unique<Ini>();
-                std::filesystem::path userSysDir = resolveSubdir(userDirectory(), "System");
-                std::filesystem::path modSysDir = s.modDirectory.empty() ? std::filesystem::path{} : resolveSubdir(s.modDirectory, "System");
-                bool loaded = false;
-                if (!iequals(lang, "int")) {
-                    std::string normLang = normalizeLanguage(lang);
-                    loaded = loadCaseInsensitive(*ini, resolveSubdir(userSysDir, normLang), std::string(package) + ".int")
-                        || loadCaseInsensitive(*ini, userSysDir, std::string(package) + "." + normLang)
-                        || (!modSysDir.empty() && loadCaseInsensitive(*ini, resolveSubdir(modSysDir, normLang), std::string(package) + ".int"))
-                        || (!modSysDir.empty() && loadCaseInsensitive(*ini, modSysDir, std::string(package) + "." + normLang))
-                        || (!modSysDir.empty() && loadCaseInsensitive(*ini, modSysDir, std::string(package) + ".int"))
-                        || loadCaseInsensitive(*ini, resolveSubdir(s.systemDirectory, normLang), std::string(package) + ".int")
-                        || loadCaseInsensitive(*ini, s.systemDirectory, std::string(package) + "." + normLang);
-                } else {
-                    loaded = loadCaseInsensitive(*ini, userSysDir, std::string(package) + ".int")
-                        || (!modSysDir.empty() && loadCaseInsensitive(*ini, modSysDir, std::string(package) + ".int"))
-                        || loadCaseInsensitive(*ini, s.systemDirectory, std::string(package) + ".int");
+                const std::string english = std::string(package) + ".int";
+                const std::string normLang = normalizeLanguage(lang);
+                const std::string translated = std::string(package) + "." + normLang;
+                const bool other = !iequals(lang, "int");
+                for (const auto& [directory, fromMod] : scriptDirectories()) {
+                    if (other
+                            ? loadCaseInsensitive(*ini, resolveSubdir(directory, normLang), english) || loadCaseInsensitive(*ini, directory, translated) || (fromMod && loadCaseInsensitive(*ini, directory, english))
+                            : loadCaseInsensitive(*ini, directory, english)) {
+                        break;
+                    }
                 }
-                (void)loaded;
                 Ini* result = ini.get();
                 cache.emplace(key, std::move(ini));
                 return result;
@@ -1230,30 +1223,20 @@ namespace dx {
         {
             ConfigState& s = state();
             std::string filename = std::string(package) + ".u";
-            std::filesystem::path userSysDir = resolveSubdir(userDirectory(), "System");
-            std::filesystem::path modSysDir = s.modDirectory.empty() ? std::filesystem::path{} : resolveSubdir(s.modDirectory, "System");
+            const auto directories = scriptDirectories();
             if (!iequals(s.activeLanguage, "int")) {
-                if (auto p = findFileCaseInsensitive(resolveSubdir(userSysDir, s.activeLanguage), filename); !p.empty()) {
-                    return p;
-                }
-                if (!modSysDir.empty()) {
-                    if (auto p = findFileCaseInsensitive(resolveSubdir(modSysDir, s.activeLanguage), filename); !p.empty()) {
+                for (const auto& [directory, fromMod] : directories) {
+                    if (auto p = findFileCaseInsensitive(resolveSubdir(directory, s.activeLanguage), filename); !p.empty()) {
                         return p;
                     }
                 }
-                if (auto p = findFileCaseInsensitive(resolveSubdir(s.systemDirectory, s.activeLanguage), filename); !p.empty()) {
+            }
+            for (const auto& [directory, fromMod] : directories) {
+                if (auto p = findFileCaseInsensitive(directory, filename); !p.empty()) {
                     return p;
                 }
             }
-            if (auto p = findFileCaseInsensitive(userSysDir, filename); !p.empty()) {
-                return p;
-            }
-            if (!modSysDir.empty()) {
-                if (auto p = findFileCaseInsensitive(modSysDir, filename); !p.empty()) {
-                    return p;
-                }
-            }
-            return findFileCaseInsensitive(s.systemDirectory, filename);
+            return {};
         }
 
         std::string localize(std::string_view section, std::string_view key, std::string_view package)

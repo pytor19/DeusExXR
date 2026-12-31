@@ -80,9 +80,16 @@ namespace game::vrupdate {
             const std::string version = newerVersion(vr::platform::download(Releases), current, file);
             SDL_Log("DeusExXR_VR: this is %s, newer on GitHub: %s", current.c_str(), version.empty() ? "none" : version.c_str());
             const std::lock_guard lock(access);
-            found = version;
+            found = version.empty() ? std::string() : "DeusExXR " + version + " is available on GitHub";
             shownAt = -1;
         }).detach();
+    }
+
+    void say(std::string words)
+    {
+        const std::lock_guard lock(access);
+        found = std::move(words);
+        shownAt = -1;
     }
 
     std::string notice(double now, float& strength)
@@ -102,7 +109,7 @@ namespace game::vrupdate {
             return {};
         }
         strength = static_cast<float>(std::clamp(std::min(age, seconds - age) / fade, 0.0, 1.0));
-        return "DeusExXR " + found + " is available on GitHub";
+        return found;
     }
 }
 #endif

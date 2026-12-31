@@ -3,6 +3,7 @@
 #include "core/vm.h"
 
 #include "core/config.h"
+#include "core/mods.h"
 #include "core/vm.h"
 #include "engine/reader.h"
 
@@ -426,6 +427,22 @@ namespace dx {
         void allocateData(UObject* object);
         void finishBootstrap();
 
+        bool fromMods(std::string_view package)
+        {
+            const auto found = registry().paths.find(lower(package));
+            if (found == registry().paths.end()) {
+                return false;
+            }
+            std::vector<std::filesystem::path> roots = config::modDirectories();
+            if (!roots.empty()) {
+                roots.push_back(config::userDirectory());
+            }
+            return std::any_of(roots.begin(), roots.end(), [&](const std::filesystem::path& root) {
+                const std::filesystem::path inside = found->second.lexically_normal().lexically_relative(root.lexically_normal());
+                return !inside.empty() && *inside.begin() != "..";
+            });
+        }
+
         void initialize(const std::filesystem::path& gameRoot)
         {
             Registry& reg = registry();
@@ -435,27 +452,10 @@ namespace dx {
                 gHandleData = reg.table.data();
                 gHandleSize = reg.table.size();
             }
-            const char* folders[] = { "System", "Textures", "Sounds", "Music", "Maps" };
             const char* extensions[] = { ".u", ".utx", ".uax", ".umx", ".dx", ".unr" };
-            std::vector<std::filesystem::path> roots;
-            if (!config::modDirectory().empty()) {
-                roots.push_back(config::modDirectory());
-            }
-            roots.push_back(gameRoot);
             std::vector<std::pair<std::filesystem::path, std::string>> directories;
-            for (std::string entry : config::system().getAll("Core.System", "Paths")) {
-                std::replace(entry.begin(), entry.end(), '\\', '/');
-                std::filesystem::path pattern(entry);
-                for (const std::filesystem::path& root : roots) {
-                    directories.emplace_back(config::resolveCase((root / "System" / pattern.parent_path()).lexically_normal()), lower(pattern.extension().string()));
-                }
-            }
-            if (directories.empty()) {
-                for (const char* folder : folders) {
-                    for (const std::filesystem::path& root : roots) {
-                        directories.emplace_back(config::resolveSubdir(root, folder), "");
-                    }
-                }
+            for (const mods::SearchDirectory& search : mods::searchDirectories(gameRoot, config::modLayout(), config::system().getAll("Core.System", "Paths"))) {
+                directories.emplace_back(search.directory, search.extension);
             }
             std::filesystem::path user = config::userDirectory();
             for (const char* folder : { "System", "Textures", "Sounds", "Music" }) {
@@ -482,6 +482,14 @@ namespace dx {
                     } else if (known) {
                         reg.paths.emplace(lower(item.path().stem().string()), item.path());
                     }
+                }
+            }
+            // The scripts that come with DeusExXR replace the game's, but not a mod's.
+            const std::vector<std::filesystem::path> modRoots = config::modDirectories();
+            for (const auto& item : modRoots.empty() ? std::filesystem::directory_iterator() : std::filesystem::directory_iterator(config::resolveSubdir(config::baseUserDirectory(), "System"), ec)) {
+                const std::string stem = lower(item.path().stem().string());
+                if (lower(item.path().extension().string()) == ".u" && !fromMods(stem)) {
+                    reg.paths[stem] = item.path();
                 }
             }
             objectClass();

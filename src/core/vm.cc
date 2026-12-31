@@ -1466,6 +1466,15 @@ namespace dx {
             return entry.fn;
         }
 
+        bool hasNative(int32_t index, std::string_view className, std::string_view functionName)
+        {
+            auto& registry = nativeMaps();
+            if (index > 0 && index < 4096 && gNativeByIndex[static_cast<size_t>(index)]) {
+                return true;
+            }
+            return registry.byName.count(lowerKey(className) + "." + lowerKey(functionName)) > 0;
+        }
+
         NativeFunction bindNative(UFunction* function)
         {
             if (function->nativeIndex > 0 && function->nativeIndex < 4096) {

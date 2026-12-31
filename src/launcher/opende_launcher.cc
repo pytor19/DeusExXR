@@ -714,13 +714,13 @@ namespace game {
                     modDir = (st.gameRoot / "mods" / modId).lexically_normal();
                 }
                 if (std::filesystem::is_directory(modDir, ec)) {
-                    dx::config::useMod(modDir);
+                    dx::config::useMods({ modDir });
                 } else {
-                    dx::config::useMod({});
+                    dx::config::useMods({});
                     st.activeModId.clear();
                 }
             } else {
-                dx::config::useMod({});
+                dx::config::useMods({});
             }
             dx::config::initialize(st.systemDir, "", "");
             st.appliedThemeName.clear();
@@ -739,7 +739,7 @@ namespace game {
             vanilla.version = "1112fm";
             vanilla.directory = st.gameRoot;
             {
-                dx::config::useMod({});
+                dx::config::useMods({});
                 dx::config::initialize(st.systemDir, "", "");
                 vanilla.saveCount = dxl_saves_count(currentSaveDir().c_str());
             }

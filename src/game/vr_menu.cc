@@ -48,6 +48,7 @@ namespace game {
         };
 
         constexpr size_t ShownText = std::size(Texts) - 1;
+        constexpr const char* ModsChoice = "MenuChoice_VRMods";
 
         // Made for a phone or a monitor.
         constexpr const char* Hidden[] = {
@@ -217,11 +218,35 @@ namespace game {
         vrlayout::prepare(vrControlsScreen);
         vrwheel::prepare();
         // OpenDE-Android has a row that opens its editor for touch buttons. That one is hidden here, so this row can work the same way.
-        dx::deusex::configureTouchEditorChoice(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), [this]() {
+        dx::deusex::configureTouchEditorChoice(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), [this](dx::UObject* choice) {
+            if (choice->cls->name == dx::Name(ModsChoice)) {
+                vrlayout::openPage(vrModsScreen);
+                return;
+            }
             vrlayout::open(vrControlsScreen, vrPadUsed ? vrlayout::Gamepad : vrlayout::Motion);
         });
         vrcompletion::watchAwards();
         return vrOptionsScreen;
+    }
+
+    // The settings menu is full, so the mods are the last row of the VR options.
+    void VrPlay::addModsPage(dx::UClass* page)
+    {
+        vrModsScreen = page;
+        int row = 0;
+        while (choiceAt(vrOptionsScreen, row)) {
+            row++;
+        }
+        dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(ModsChoice));
+        setText(choice->defaultObject, "actionText", "|&Mods");
+        choiceAt(vrOptionsScreen, row) = choice;
+        restorePage(vrOptionsScreen);
+        shortenPage(vrOptionsScreen, OriginalRows, row + 1);
+    }
+
+    void VrPlay::say(const std::string& words)
+    {
+        vrupdate::say(words);
     }
 
     void VrPlay::localizeMenus(bool portuguese)
@@ -259,6 +284,13 @@ namespace game {
 #endif
         setValue(ShownText, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
         setValue(ShownText, 1, portuguese ? "Controle de Jogo" : "Game Controller");
+        if (vrModsScreen) {
+            dx::UObject* mods = dx::objects::findClass(std::string("DeusEx.") + ModsChoice)->defaultObject;
+            for (int i = 0; i < 2; i++) {
+                setText(mods, "enumText", portuguese ? "Mostrar" : "Show", i);
+            }
+            setText(mods, "helpText", portuguese ? "Liga e desliga os mods da pasta mods do jogo." : "Turns the mods in the game's mods folder on and off.");
+        }
         for (const Text& text : Texts) {
             dx::UClass* choice = dx::objects::findClass(std::string("DeusEx.") + text.choice);
             if (!choice) {

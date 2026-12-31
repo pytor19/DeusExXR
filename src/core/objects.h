@@ -45,6 +45,8 @@ namespace dx {
     namespace objects {
         void initialize(const std::filesystem::path& gameRoot);
         const std::filesystem::path& gameRoot();
+        // Whether a mod brings this package, so not the game or DeusExXR.
+        bool fromMods(std::string_view package);
         std::vector<std::filesystem::path> packageFiles(std::string_view extension);
         Linker* loadPackage(Name packageName);
         Linker* loadPackageFile(Name packageName, const std::filesystem::path& path, bool savedGame);

@@ -47,7 +47,8 @@ namespace dx {
 
             std::filesystem::path defaultRoot()
             {
-                return config::saveDirectory(config::modDirectory().filename().string());
+                const bool modded = !config::modDirectories().empty();
+                return config::saveDirectory(modded ? config::userDirectory().filename().string() : std::string());
             }
 
             bool classNamed(const UClass* cls, std::initializer_list<const char*> names)

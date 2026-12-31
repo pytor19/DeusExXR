@@ -489,3 +489,17 @@ TEST_CASE("loading a game during a conversation gives the conversation its own t
     unload();
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("the save directory follows the SavePath of the system ini under the user directory", "[data]")
+{
+    dx::engine::initialize(DEUSEX_GAME_DATA);
+    std::optional<std::string> previous = dx::config::system().get("Core.System", "SavePath");
+    REQUIRE(previous.has_value());
+    dx::config::system().set("Core.System", "SavePath", "..\\ModSaves\\Save");
+    dx::savegame::setSaveRoot({});
+    std::filesystem::path root = dx::savegame::saveRoot();
+    dx::config::system().set("Core.System", "SavePath", *previous);
+    dx::savegame::setSaveRoot({});
+    std::filesystem::remove_all(dx::config::userDirectory() / "ModSaves");
+    CHECK(root == dx::config::userDirectory() / "ModSaves" / "Save");
+}

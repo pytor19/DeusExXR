@@ -18,6 +18,15 @@
 #include <filesystem>
 
 namespace dx::engine {
+    void registerNatives()
+    {
+        registerObjectNatives();
+        registerEngineNatives();
+        extension::registerNatives();
+        registerDeusExNatives();
+        registerTnmNatives();
+    }
+
     void initializeCore(const std::string& gameRoot, const std::filesystem::path& systemIni, const std::filesystem::path& userIni)
     {
         static bool initialized = false;
@@ -29,11 +38,7 @@ namespace dx::engine {
         config::initialize(config::resolveSubdir(root, "System"), systemIni, userIni);
         registerEngineResources();
         registerMeshResources();
-        registerObjectNatives();
-        registerEngineNatives();
-        extension::registerNatives();
-        registerDeusExNatives();
-        registerTnmNatives();
+        registerNatives();
         objects::initialize(root);
     }
 
@@ -58,12 +63,8 @@ namespace dx::engine {
             objects::loadPackage(Name(package));
         }
         bool modOverridesUiOrScripts = false;
-        if (!config::modDirectory().empty()) {
-            std::filesystem::path modSys = config::resolveSubdir(config::modDirectory(), "System");
-            std::error_code ec;
-            if (!modSys.empty() && std::filesystem::is_regular_file(config::resolveCase(modSys / "DeusEx.u"), ec)) {
-                modOverridesUiOrScripts = true;
-            }
+        if (!config::modDirectories().empty()) {
+            modOverridesUiOrScripts = objects::fromMods("DeusEx");
             if (auto rootVal = config::system().get("Engine.Engine", "Root")) {
                 if (!iequals(*rootVal, "DeusEx.DeusExRootWindow") && !iequals(*rootVal, "DXController.ControllerRootWindow")) {
                     modOverridesUiOrScripts = true;

@@ -13,6 +13,8 @@ namespace game::vrupdate {
 
     // Looks in the background. Tests pass another version and file.
     void start(std::string current = {}, std::string file = {});
+    // Shows something else in the same place.
+    void say(std::string words);
     // What to show for this long, or empty. The time starts when there is something to show.
     std::string notice(double now, float& strength);
 }
