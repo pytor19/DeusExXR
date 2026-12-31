@@ -260,7 +260,7 @@ namespace game {
             vrRaiseOpened = false;
             vrRaiseReady = false;
         }
-        SDL_Log("DeusExXR_VR: left trigger switched %s of %s, scope view %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0);
+        SDL_Log("DeusExXR_VR: stick switched %s of %s, scope view %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0);
     }
 
     // Keeps track of how far leaning has moved the character. The game undoes a lean along the way the
@@ -373,13 +373,20 @@ namespace game {
         }
         const VrPress pull = vrTapOrHold(vrAugHold, 0, vr::BUTTON_Trigger, delta, 0.35f);
         if (pull == VrPress::Hold) {
-            vrSwitchScope(player);
+            vrSwitchLaser(player);
         } else if (pull == VrPress::Tap) {
             vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
         }
         if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0 && !vrSteadies) {
             vrOpenWheel(0);
         }
+    }
+
+    void VrPlay::vrSwitchLaser(dx::UObject* player)
+    {
+        vrCommand("ToggleLaser");
+        const uint32_t* lasing = vrField<uint32_t>(dx::deusexplayer::inHand(player), "bLasing");
+        SDL_Log("DeusExXR_VR: laser %s now", lasing && *lasing ? "on" : "off");
     }
 
     void VrPlay::vrOpenWheel(int hand)
@@ -824,15 +831,16 @@ namespace game {
         }
         vrStickPush(player, push, delta);
         vrRaiseScope(player, delta);
-        // Stick click: a tap switches the laser sight, holding it switches between walking and running.
+        // Stick click: a tap switches between walking and running, holding it switches the scope. A game controller has a trigger for that,
+        // so there it switches the laser sight.
         const VrPress click = vrTapOrHold(vrClickHold, 1, vr::BUTTON_Stick, delta, 0.35f);
         if (click == VrPress::Tap) {
-            vrCommand("ToggleLaser");
-            const uint32_t* lasing = vrField<uint32_t>(dx::deusexplayer::inHand(player), "bLasing");
-            SDL_Log("DeusExXR_VR: laser %s now", lasing && *lasing ? "on" : "off");
-        } else if (click == VrPress::Hold) {
             vrWalk = !vrWalk;
             SDL_Log("DeusExXR_VR: %s now", vrWalk ? "walking" : "running");
+        } else if (click == VrPress::Hold && vrPadUsed) {
+            vrSwitchLaser(player);
+        } else if (click == VrPress::Hold) {
+            vrSwitchScope(player);
         }
         if (vrPressed(0, vr::BUTTON_Stick)) {
             vrCrouch = !vrCrouch;
@@ -840,15 +848,15 @@ namespace game {
             dx::deusexplayer::bWasCrouchOn(player) = vrCrouch ? 1u : 0u;
         }
         // A double tap on a thumb rest steps through the belt: the left controller goes back, the right one on.
-        for (const bool right : { false, true }) {
-            double& last = vrRestTimes[right ? 1 : 0];
-            if (!vrPressed(vrSide(right), vr::BUTTON_ThumbRest)) {
+        for (const bool next : { false, true }) {
+            double& last = vrRestTimes[next ? 1 : 0];
+            if (!vrPressed(vrSide(next), vr::BUTTON_ThumbRest)) {
                 continue;
             }
             if (last >= 0 && viewportTime - last < 0.4) {
                 last = -1;
-                vrCommand(right ? "NextBeltItem" : "PrevBeltItem");
-                SDL_Log("DeusExXR_VR: %s belt item", right ? "next" : "previous");
+                vrCommand(next ? "NextBeltItem" : "PrevBeltItem");
+                SDL_Log("DeusExXR_VR: %s belt item", next ? "next" : "previous");
             } else {
                 last = viewportTime;
             }

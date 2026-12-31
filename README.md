@@ -83,7 +83,7 @@ While the tracker is on, the label of a body also says whether it has credits or
 | Left stick | Walk |
 | Left stick, click | Crouch |
 | Left trigger | Turn the selected augmentation on or off |
-| Left trigger, hold | Scope or binoculars on or off |
+| Left trigger, hold | Laser on or off |
 | Left grip, hold | Augmentation wheel |
 | X | Inventory |
 | X, hold | Quick load. The game asks first |
@@ -94,8 +94,8 @@ While the tracker is on, the label of a body also says whether it has credits or
 | Right stick, left or right | Turn |
 | Right stick, push fully up | Change ammunition |
 | Right stick, hold fully down | Drop the held item |
-| Right stick, click | Laser on or off |
-| Right stick, hold click | Switch between walking and running |
+| Right stick, click | Switch between walking and running |
+| Right stick, hold click | Scope or binoculars on or off |
 | Right trigger | Fire, or use the held item. With empty hands, the same as tapping A. Throws a box or other object that you carry |
 | Right grip, tap | Reload |
 | Right grip, hold | Item wheel |

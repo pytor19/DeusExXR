@@ -77,7 +77,7 @@ namespace game::vrlayout {
 
         // Places on the left controller, seen from above: x to the right and y towards the player. The right one is its mirror image.
         constexpr Label LeftHand[] = {
-            { "Augmentation on or off", "Ligar ou desligar implante", "Hold: scope", "Segurar: mira", 13, 0, { 7, 13 } },
+            { "Augmentation on or off", "Ligar ou desligar implante", "Hold: laser sight", "Segurar: mira laser", 13, 0, { 7, 13 } },
             { "Goals", "Objetivos", "Hold: quick save", "Segurar: salvar", 27, 3, { 16, 45 }, 5.5f },
             { "Walk", "Andar", "Click: crouch", "Clique: agachar", 41, -12, { -5, 41 } },
             Menu,
@@ -90,7 +90,7 @@ namespace game::vrlayout {
             { "Fire or use item", "Atirar ou usar item", "Throws a carried object", "Arremessa o que carrega", 13, 0, { 7, 13 } },
             { "Jump", "Pular", "", "", 27, 3, { 16, 45 }, 5.5f },
             { "Turn", "Virar", "Up: ammo. Down: drop", "Cima: balas. Baixo: largar", 38, -12, { -5, 38 } },
-            { "Laser sight", "Mira laser", "Click. Hold: walk or run", "Clique. Segurar: correr", 51, -9, { -5, 46 } },
+            { "Walk or run", "Andar ou correr", "Click. Hold: scope", "Clique. Segurar: mira", 51, -9, { -5, 46 } },
             { "Use or pick up", "Usar ou pegar", "Hold: put item away", "Segurar: guardar item", 66, -4, { 6, 55 }, 5.5f },
             RestRight,
             { "Reload", "Recarregar", "Hold: item wheel", "Segurar: roda de itens", 88, 6, { 10, 88 } },
@@ -123,7 +123,7 @@ namespace game::vrlayout {
             { "Reload", "Recarregar", "", "", -13, 58, { 53.5f, -13 }, 5.5f },
             { "Jump", "Pular", "", "", -1.5f, 48, { 42, -1.5f }, 5.5f },
             { "Use or pick up", "Usar ou pegar", "", "", 7, 35, { 30.5f, -13 }, 5.5f },
-            { "Turn", "Virar", "Click: laser. Hold: run", "Clique: laser. Segurar: correr", 19, 32, { 24, 12 } },
+            { "Turn", "Virar", "Click: run. Hold: laser", "Clique: correr. Segurar: laser", 19, 32, { 24, 12 } },
         };
 
         // The picture lies on the page's background, in the units of the game's screens.

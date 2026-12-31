@@ -135,6 +135,7 @@ namespace game {
         dx::UObject* vrScopeView(dx::UObject* player) const;
         void vrStickPush(dx::UObject* player, int push, float delta);
         void vrSwitchScope(dx::UObject* player);
+        void vrSwitchLaser(dx::UObject* player);
         void vrTrackLean(dx::UObject* player);
         void vrLean(dx::UObject* player, float delta, bool playing);
         void vrReload(dx::UObject* player);
