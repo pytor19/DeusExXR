@@ -14,4 +14,6 @@ namespace game::vrlayout {
     // Takes a page like the game's own with one row in it, and gives it room for the picture.
     void prepare(dx::UClass* page);
     void open(dx::UClass* page, Device shown);
+    // Once a frame. While the page is open, it changes to the controller that the player picks up.
+    void follow(Device used, bool pressed);
 }

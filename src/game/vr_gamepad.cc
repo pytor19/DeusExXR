@@ -1,3 +1,4 @@
+#include "game/vr_layout.h"
 #include "game/vr_play.h"
 
 namespace game {
@@ -26,6 +27,7 @@ namespace game {
             }
         }
         vrPadUsed = gamepad && !hands && (pad || vrPadUsed);
+        vrlayout::follow(vrPadUsed ? vrlayout::Gamepad : vrlayout::Motion, hands || pad);
         if (vrPadUsed != before) {
             SDL_Log("DeusExXR_VR: played with %s", vrPadUsed ? "a game controller" : "the headset's controllers");
         }

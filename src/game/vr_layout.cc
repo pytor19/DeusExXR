@@ -595,4 +595,36 @@ namespace game::vrlayout {
             invoke.obj(page).run();
         }
     }
+
+    void follow(Device used, bool pressed)
+    {
+        static Device before = Motion;
+        static int hold = 0;
+        if (used != before) {
+            before = used;
+            hold = 10;
+        }
+        if (hold <= 0) {
+            return;
+        }
+        // The press that woke the controller may also be a click on the page's own switch. It should not count as one.
+        hold = pressed ? 10 : hold - 1;
+        dx::vm::Call top(dx::extension::rootWindow(), dx::Name("GetTopWindow"));
+        if (!pageClass || !top.valid()) {
+            return;
+        }
+        top.run();
+        auto* page = dx::cast<dx::extension::UWindow>(*reinterpret_cast<dx::UObject**>(top.returnValue()));
+        if (!page || page->destroyed || !page->isA(pageClass)) {
+            return;
+        }
+        dx::UClass* row = dx::objects::findClass("DeusEx.MenuUIChoiceEnum");
+        for (dx::extension::UWindow* client = page->firstChild(); client; client = client->nextSibling()) {
+            for (dx::extension::UWindow* child = client->firstChild(); child; child = child->nextSibling()) {
+                if (!child->destroyed && child->isA(row) && *reinterpret_cast<const int32_t*>(child->propertyAddress(dx::Name("currentValue"))) != used) {
+                    dx::vm::Call(child, dx::Name("SetValue")).i(used).run();
+                }
+            }
+        }
+    }
 }
