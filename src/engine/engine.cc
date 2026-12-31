@@ -2,6 +2,7 @@
 #include "core/config.h"
 #include "core/natives.h"
 #include "core/objects.h"
+#include "deusex/script_additions.h"
 #include "engine/props_consys.h"
 #include "engine/props_deusex.h"
 #include "engine/props_engine.h"
@@ -25,6 +26,7 @@ namespace dx::engine {
         extension::registerNatives();
         registerDeusExNatives();
         registerTnmNatives();
+        additions::registerNatives();
     }
 
     void initializeCore(const std::string& gameRoot, const std::filesystem::path& systemIni, const std::filesystem::path& userIni)
@@ -64,7 +66,6 @@ namespace dx::engine {
         }
         bool modOverridesUiOrScripts = false;
         if (!config::modDirectories().empty()) {
-            modOverridesUiOrScripts = objects::fromMods("DeusEx");
             if (auto rootVal = config::system().get("Engine.Engine", "Root")) {
                 if (!iequals(*rootVal, "DeusEx.DeusExRootWindow") && !iequals(*rootVal, "DXController.ControllerRootWindow")) {
                     modOverridesUiOrScripts = true;

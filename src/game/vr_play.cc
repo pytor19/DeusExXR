@@ -44,6 +44,11 @@ namespace game {
 
     void VrPlay::prepareSettings()
     {
+        for (const std::filesystem::path& file : dx::objects::packageFiles(".u")) {
+            if (dx::iequals(file.stem().string(), "DeusEx") || dx::iequals(file.stem().string(), "DXController")) {
+                SDL_Log("DeusExXR_VR: scripts from %s", file.string().c_str());
+            }
+        }
         vrgraphics::selectOnFirstRun();
         vrAutosaveOnFirstRun();
         vrupdate::start();

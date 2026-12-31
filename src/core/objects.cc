@@ -5,6 +5,7 @@
 #include "core/config.h"
 #include "core/mods.h"
 #include "core/vm.h"
+#include "deusex/script_additions.h"
 #include "engine/reader.h"
 
 #include <algorithm>
@@ -395,6 +396,12 @@ namespace dx {
             found = other->findExport(objectName, className, "*");
         }
         if (found == 0) {
+            const int32_t owner = other->findExport(Name(group), Name("Class"), "*");
+            for (UField* field : additions::of(owner ? cast<UClass>(other->object(owner)) : nullptr)) {
+                if (field->name == objectName) {
+                    return field;
+                }
+            }
             std::fprintf(stderr, "warning: cannot resolve %s %s.%s.%s\n", className.c_str(), rootName.c_str(), group.c_str(), objectName.c_str());
             return nullptr;
         }

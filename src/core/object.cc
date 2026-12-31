@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "core/objects.h"
 #include "core/vm.h"
+#include "deusex/script_additions.h"
 #include "engine/reader.h"
 
 #include <algorithm>
@@ -535,6 +536,16 @@ namespace dx {
             properties = parent->properties;
             size = parent->size;
             alignment = parent->alignment;
+        }
+        if (UClass* cls = cast<UClass>(this)) {
+            UField** end = &children;
+            while (*end) {
+                end = &(*end)->next;
+            }
+            for (UField* field : additions::of(cls)) {
+                *end = field;
+                end = &field->next;
+            }
         }
 
         for (UField* child = children; child; child = child->next) {
