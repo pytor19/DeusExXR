@@ -533,12 +533,28 @@ namespace game::vrlayout {
                     }
                 }
             }
-            if (device == Motion && vrgraphics::eyeScope()) {
-                // A movement instead of a button, so it stands below both controllers.
-                const float top = PanelHeight - 2 * smallHeight - 2;
-                text(small, c.text, dx::extension::HALIGN_Center, HandWidth, top, PanelWidth - 2 * HandWidth, portuguese ? "Mira" : "Scope");
-                text(small, c.detail, dx::extension::HALIGN_Center, HandWidth, top + smallHeight, PanelWidth - 2 * HandWidth,
-                    portuguese ? "Leve a arma ou o binóculo ao olho" : "Raise the weapon or binoculars to your eye");
+            // Movements instead of buttons stand in the middle, between the two controllers or below the one.
+            struct Motions {
+                bool shown;
+                const char* text;
+                const char* textPt;
+                const char* detail;
+                const char* detailPt;
+            };
+            const Motions motions[] = {
+                { true, "Lean", "Inclinar-se", "Tilt or move your head", "Incline ou mova a cabeça" },
+                { device == Motion && vrgraphics::eyeScope(), "Scope", "Mira", "Raise it to your eye", "Leve ao olho" },
+                { device == Motion && vrgraphics::twoHanded(), "Steady aim", "Firmar a mira", "Free hand on the barrel", "Mão livre no cano" },
+            };
+            const float block = 2 * smallHeight + 9;
+            const auto count = static_cast<float>(std::count_if(std::begin(motions), std::end(motions), [](const Motions& motion) { return motion.shown; }));
+            float top = (device == Motion ? 245.0f : 262.0f) - (count * block - 9) / 2;
+            for (const Motions& motion : motions) {
+                if (motion.shown) {
+                    text(small, c.text, dx::extension::HALIGN_Center, HandWidth, top, PanelWidth - 2 * HandWidth, portuguese ? motion.textPt : motion.text);
+                    text(small, c.detail, dx::extension::HALIGN_Center, HandWidth, top + smallHeight, PanelWidth - 2 * HandWidth, portuguese ? motion.detailPt : motion.detail);
+                    top += block;
+                }
             }
             auto letter = [&](const Placed& on, Point button, const char* which) {
                 const Point place = on.at(button);
