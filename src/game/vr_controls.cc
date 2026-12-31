@@ -185,8 +185,8 @@ namespace game {
     }
 
     // Looks through a scope while the weapon is at eye level in the middle of the view, close to the face or at arm's length,
-    // and points where the head looks. Firing from the hip or from below the eyes does not count. It opens only for something
-    // far away and not while shooting, to stay out of the way in a close fight.
+    // and points where the head looks. Firing from the hip or from below the eyes does not count. It does not
+    // open while shooting.
     void VrPlay::vrRaiseScope(dx::UObject* player, float delta)
     {
         if (!vrEyeScope && !vrRaiseOpened) {
@@ -197,18 +197,21 @@ namespace game {
         bool raised = false;
         float ahead = 0;
         float beside = 1;
+        float above = 0;
         if (vrEyeScope && !vrPadUsed && hand.tracked && vrWheelHand < 0 && vrZooms(player)) {
             const dx::Vector along = -hand.aim.back;
             // A sight is about this far above the hand, in metres.
             const dx::Vector sight = hand.aim.position + hand.aim.up * 0.06f;
             const dx::Vector way = sight - vrHead.position;
             ahead = -way.dot(vrHead.back);
-            // From the closer eye, sideways and up or down.
-            beside = std::hypot(std::max(std::fabs(way.dot(vrHead.right)) - 0.032f, 0.0f), way.dot(vrHead.up));
+            // From the closer eye, and from the height of the eyes. Both the sight and the hand may be 10 cm above or below that.
+            beside = std::max(std::fabs(way.dot(vrHead.right)) - 0.032f, 0.0f);
+            above = way.dot(vrHead.up);
             const float facing = along.dot(-vrHead.back);
             // Once raised, it takes more to count as lowered. A stretched arm also moves more while it follows a target.
-            raised = vrRaised ? beside < 0.17f + 0.15f * std::max(ahead, 0.0f) && ahead > -0.12f && facing > 0.82f
-                              : beside < 0.09f && ahead > -0.05f && facing > 0.94f;
+            const float slack = vrRaised ? 0.08f + 0.15f * std::max(ahead, 0.0f) : 0;
+            raised = beside < 0.09f + slack && above > -0.10f - slack && above < 0.16f + slack
+                && ahead > (vrRaised ? -0.12f : -0.05f) && facing > (vrRaised ? 0.82f : 0.94f);
         }
         vrRaiseTime = raised != vrRaised ? vrRaiseTime + delta : 0;
         if (vrRaiseTime > 0.15f) {
@@ -222,10 +225,10 @@ namespace game {
             if (open) {
                 // Opened with the button before.
                 vrRaiseReady = false;
-            } else if (!firing && (vrTarget - vrHeadCamera.location).size() > VrScopeNearest * VrMetre) {
+            } else if (!firing) {
                 vrRaiseReady = false;
                 vrRaiseOpened = vrZoom(player);
-                SDL_Log("DeusExXR_VR: scope at the eye, the hand %.0f cm ahead and %.0f cm off", static_cast<double>(ahead) * 100, static_cast<double>(beside) * 100);
+                SDL_Log("DeusExXR_VR: scope at the eye, the hand %.0f cm ahead, the sight %.0f cm beside and %.0f cm above", static_cast<double>(ahead) * 100, static_cast<double>(beside) * 100, static_cast<double>(above) * 100);
             }
         } else if (!vrRaised && vrRaiseOpened) {
             // Reloading puts the scope away by itself and brings it back afterwards.
@@ -488,9 +491,9 @@ namespace game {
         }
     }
 
-    // Squeezing the free hand's grip beside the barrel takes hold of the gun. It then points along the line between the
-    // hands, and small shakes are smoothed out. The hands are too close together for that on a pistol, which mostly
-    // follows the wrist and is only smoothed.
+    // Squeezing the free hand's grip along the barrel, beside the other hand or behind it takes hold of the gun. It then
+    // points along the line between the hands, and small shakes are smoothed out. With the hands side by side there is no
+    // such line, so the gun follows the wrist and is only smoothed.
     void VrPlay::vrSteadyGun(dx::UObject* player, float delta)
     {
         const bool before = vrSteadies;
@@ -499,13 +502,16 @@ namespace game {
         const bool gun = held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held);
         vr::EyePose& aim = vrHands[1].aim;
         const dx::Vector between = vrHands[0].aim.position - aim.position;
+        // How far the free hand is in front of the other one, or behind it.
+        const float along = -between.dot(aim.back);
         if (!vrTwoHanded || vrPadUsed || !gun || !vrHands[0].tracked || !vrHands[1].tracked || !(vrHeld[0] & vr::BUTTON_Grip)) {
             vrSteadies = false;
         } else if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0) {
-            const float along = -between.dot(aim.back);
             vrSteadyRight = between.dot(aim.right);
             vrSteadyUp = between.dot(aim.up);
-            vrSteadies = along > -0.05f && along < 0.65f && std::hypot(vrSteadyRight, vrSteadyUp) < 0.20f;
+            // Closer to the line behind the gun, where the free hand also rests while it opens a wheel.
+            const float reach = 0.20f - 0.08f * std::clamp(-along / 0.15f, 0.0f, 1.0f);
+            vrSteadies = along > -0.45f && along < 0.65f && std::hypot(vrSteadyRight, vrSteadyUp) < reach;
             vrSteadyWay = -aim.back;
         }
         if (vrSteadies != before) {
@@ -520,11 +526,11 @@ namespace game {
             return;
         }
         // The barrel passes the free hand at the same distance as when it took hold.
-        const float share = std::clamp((between.size() - 0.12f) / 0.10f, 0.0f, 1.0f);
+        const float share = std::clamp((std::fabs(along) - 0.12f) / 0.10f, 0.0f, 1.0f);
         dx::Vector way = -aim.back;
         for (int i = 0; i < 3 && share > 0; i++) {
             const dx::Vector right = way.cross(aim.up).normal();
-            way = (between - right * vrSteadyRight - right.cross(way) * vrSteadyUp).normal();
+            way = ((between - right * vrSteadyRight - right.cross(way) * vrSteadyUp) * (along < 0 ? -1.0f : 1.0f)).normal();
         }
         way = (way * share - aim.back * (1.0f - share)).normal();
         // Shakes are small and slow down, real movements are not held back.

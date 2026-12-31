@@ -306,8 +306,6 @@ namespace game {
         bool vrRaiseOpened = false;
         bool vrRaiseReady = false;
         float vrRaiseTime = 0;
-        // Things closer than this, in metres, do not call for a scope.
-        static constexpr float VrScopeNearest = 5.0f;
         std::array<uint32_t, 2> vrHeld {};
         std::array<uint32_t, 2> vrWasHeld {};
         std::array<uint32_t, 2> vrIgnored {};

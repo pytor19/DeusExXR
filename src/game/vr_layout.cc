@@ -544,7 +544,7 @@ namespace game::vrlayout {
             const Motions motions[] = {
                 { true, "Lean", "Inclinar-se", "Tilt or move your head", "Incline ou mova a cabeça" },
                 { device == Motion && vrgraphics::eyeScope(), "Scope", "Mira", "Raise it to eye level", "Leve à altura dos olhos" },
-                { device == Motion && vrgraphics::twoHanded(), "Steady aim", "Firmar a mira", "Free hand on the barrel", "Mão livre no cano" },
+                { device == Motion && vrgraphics::twoHanded(), "Steady aim", "Firmar a mira", "Free hand in line with gun", "Mão livre alinhada à arma" },
             };
             const float block = 2 * smallHeight + 9;
             const auto count = static_cast<float>(std::count_if(std::begin(motions), std::end(motions), [](const Motions& motion) { return motion.shown; }));
