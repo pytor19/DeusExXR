@@ -2,6 +2,7 @@
 #include "core/objects.h"
 #include "core/vm.h"
 #include "deusex/deusex.h"
+#include "deusex/script_additions.h"
 #include "engine/input.h"
 #include "engine/props_extension.h"
 #include "engine/resources.h"
@@ -250,6 +251,10 @@ namespace dx::deusex {
             // The settings menu of a mod has its own buttons.
             if (object->cls != state.settingsClass) {
                 UFunction* own = state.settingsClass->findFunction(Name("InitWindow"));
+                if (additions::made(state.settingsClass, "InitWindow")) {
+                    vm::Call(object, state.superInitWindow).run();
+                    return;
+                }
                 NativeFlagGuard guard(own);
                 vm::Call(object, own).run();
                 return;

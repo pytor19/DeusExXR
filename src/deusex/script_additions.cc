@@ -49,7 +49,7 @@ namespace dx::additions {
 
         bool extended(Name name)
         {
-            return name == Name("DeusExPlayer") || name == Name("DeusExRootWindow") || name == Name("ComputerScreenSecurity") || name == Name("ConEventAnimation");
+            return name == Name("DeusExPlayer") || name == Name("DeusExRootWindow") || name == Name("ComputerScreenSecurity") || name == Name("MenuSettings") || name == Name("ConEventAnimation");
         }
 
         bool has(const UClass* cls, Name name)

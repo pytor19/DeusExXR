@@ -253,6 +253,16 @@ namespace dx::additions {
             }
         }
 
+        // The settings menu gets its last button when this function runs, see menus.cc. Without that, it opens like any menu.
+        void openSettings(UObject* self, Frame& stack, void*)
+        {
+            vm::finish(stack);
+            const UClass* menu = objects::findClass("DeusEx.MenuUIMenuWindow");
+            if (UFunction* open = menu ? menu->findFunction(Name("InitWindow")) : nullptr) {
+                vm::Call(self, open).run();
+            }
+        }
+
         // DXController's own root window replaces the ones of DeusExRootWindow. They only matter without it.
         constexpr Function NewFunctions[] = {
             { "DeusExRootWindow", "PreTravelNotify", "", nothing },
@@ -270,6 +280,7 @@ namespace dx::additions {
             { "DeusExPlayer", "TogglePlayerMenuWindow", "", toggleScreens, true },
             { "ComputerScreenSecurity", "GamepadPan", "ff", turnCamera },
             { "ComputerScreenSecurity", "GamepadZoom", "f", zoomCamera },
+            { "MenuSettings", "InitWindow", "", openSettings },
         };
 
         // --- What the game itself does differently ---
