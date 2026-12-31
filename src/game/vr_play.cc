@@ -69,6 +69,9 @@ namespace game {
             if (!vrSession->focused()) {
                 return;
             }
+            if (vrPadVibrates(left, right, seconds)) {
+                return;
+            }
             constexpr float least = 0.01f;
             if (left > least) {
                 vrSession->vibrate(0, left, seconds);
@@ -162,7 +165,7 @@ namespace game {
 
     bool VrPlay::frozen() const
     {
-        return vrAway || vrWheelHand >= 0;
+        return vrAway || vrWheelHand >= 0 || vrPadWheel();
     }
 
     bool VrPlay::mirrorsWindow() const
@@ -395,6 +398,13 @@ namespace game {
         } else if (vrWalkSet) {
             dx::pawn::bRun(player) = 0;
             vrWalkSet = false;
+        }
+        if (playing && vrPadUsed) {
+            // The game has read the sticks itself, but it knows nothing of the head. Both are done here instead.
+            dx::playerpawn::aBaseY(player) = 0;
+            dx::playerpawn::aStrafe(player) = 0;
+            dx::playerpawn::aTurn(player) = 0;
+            dx::playerpawn::aLookUp(player) = 0;
         }
         if (!playing || (vrMove.x == 0.0f && vrMove.y == 0.0f)) {
             return;

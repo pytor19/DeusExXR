@@ -1014,7 +1014,7 @@ namespace {
         game::VrHost vrHost()
         {
             return {
-                renderer, world, rumble, pendingShot, viewLocation, viewRotation, viewFov, frameWidth, frameHeight,
+                renderer, world, rumble, controller, pendingShot, viewLocation, viewRotation, viewFov, frameWidth, frameHeight,
                 viewportTime, lastInputWasGamepad, inBackground, profHudMs,
                 [this](int width, int height) { return canvas(width, height); },
                 [this]() { return scriptConsole(); },

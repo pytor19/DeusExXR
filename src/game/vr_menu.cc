@@ -1,3 +1,4 @@
+#include "game/vr_layout.h"
 #include "game/vr_play.h"
 
 namespace game {
@@ -11,6 +12,9 @@ namespace game {
         };
 
         constexpr Text Texts[] = {
+            { "MenuChoice_VRControls", "|&Controls", "|&Controles",
+                "Shows what every button does, on the headset's controllers and on a game controller.",
+                "Mostra o que cada botão faz, nos controles do visor e em um controle de jogo." },
             { "MenuChoice_VREnhancements", "VR Visual |&Enhancements", "|&Melhorias Visuais em VR",
                 "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.",
                 "Adiciona o que o jogo original não mostrava, como o feixe do laser, acessórios nas armas e a camuflagem." },
@@ -20,6 +24,9 @@ namespace game {
             { "MenuChoice_VRResolution", "Headset |&Resolution", "|&Resolução do Visor",
                 "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.",
                 "Tamanho da imagem de cada olho em relação ao recomendado pelo visor. Valores maiores são mais nítidos e reduzem o desempenho." },
+            { "MenuChoice_VRControlsShown", "Show |&Buttons of", "Mostrar |&Botões de",
+                "You can play with either one. The game follows the one that you used last.",
+                "Você pode jogar com qualquer um. O jogo segue o que você usou por último." },
         };
 
         // Made for a phone or a monitor.
@@ -128,10 +135,21 @@ namespace game {
         setDefault("MenuChoice_DetailDistance", 1);
 
         vrOptionsScreen = createScreen("MenuScreenVROptions", "VR Options");
-        addSwitchChoice(vrOptionsScreen, 0, Texts[0].choice, Texts[0].action, Texts[0].help, vrgraphics::EnhancementsKey, true);
-        addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::TrackerKey, false);
-        addEnumChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
-        shortenPage(vrOptionsScreen, OriginalRows, 3);
+        // Two equal values, since a press goes to the next one. The setting only keeps the row happy.
+        addEnumChoice(vrOptionsScreen, 0, Texts[0].choice, Texts[0].action, Texts[0].help, "VRControls", { "Show", "Show" }, 0);
+        addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::EnhancementsKey, true);
+        addSwitchChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::TrackerKey, false);
+        addEnumChoice(vrOptionsScreen, 3, Texts[3].choice, Texts[3].action, Texts[3].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
+        shortenPage(vrOptionsScreen, OriginalRows, 4);
+
+        vrControlsScreen = createScreen("MenuScreenVRControls", "Controls");
+        addEnumChoice(vrControlsScreen, 0, Texts[4].choice, Texts[4].action, Texts[4].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
+        number(dx::objects::findClass(std::string("DeusEx.") + Texts[4].choice)->defaultObject, "defaultInfoWidth") = 170;
+        vrlayout::prepare(vrControlsScreen);
+        // OpenDE-Android has a row that opens its editor for touch buttons. That one is hidden here, so this row can work the same way.
+        dx::deusex::configureTouchEditorChoice(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), [this]() {
+            vrlayout::open(vrControlsScreen, vrPadUsed ? vrlayout::Gamepad : vrlayout::Motion);
+        });
         vrcompletion::watchAwards();
         return vrOptionsScreen;
     }
@@ -141,17 +159,26 @@ namespace game {
         if (!vrOptionsScreen) {
             return;
         }
-        dx::UObject* page = vrOptionsScreen->defaultObject;
-        setText(page, "Title", portuguese ? "Opções de VR" : "VR Options");
+        setText(vrOptionsScreen->defaultObject, "Title", portuguese ? "Opções de VR" : "VR Options");
+        setText(vrControlsScreen->defaultObject, "Title", portuguese ? "Controles" : "Controls");
         if (dx::UClass* window = dx::objects::findClass("DeusEx.MenuUIWindow")) {
             for (const char* name : { "btnLabelOK", "btnLabelCancel", "btnLabelPrevious", "btnLabelResetToDefaults" }) {
                 const uint8_t* from = window->defaultObject->propertyAddress(dx::Name(name));
-                uint8_t* to = page->propertyAddress(dx::Name(name));
-                if (from && to) {
-                    *reinterpret_cast<std::string*>(to) = *reinterpret_cast<const std::string*>(from);
+                for (dx::UClass* page : { vrOptionsScreen, vrControlsScreen }) {
+                    uint8_t* to = page->defaultObject->propertyAddress(dx::Name(name));
+                    if (from && to) {
+                        *reinterpret_cast<std::string*>(to) = *reinterpret_cast<const std::string*>(from);
+                    }
                 }
             }
         }
+        auto setValue = [&](size_t text, int index, const char* words) {
+            setText(dx::objects::findClass(std::string("DeusEx.") + Texts[text].choice)->defaultObject, "enumText", words, index);
+        };
+        setValue(0, 0, portuguese ? "Mostrar" : "Show");
+        setValue(0, 1, portuguese ? "Mostrar" : "Show");
+        setValue(4, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
+        setValue(4, 1, portuguese ? "Controle de Jogo" : "Game Controller");
         for (const Text& text : Texts) {
             dx::UClass* choice = dx::objects::findClass(std::string("DeusEx.") + text.choice);
             if (!choice) {

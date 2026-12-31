@@ -1,0 +1,77 @@
+#include "game/vr_play.h"
+
+namespace game {
+    // Buttons and triggers reach the game the way they do without a headset. The sticks and the aim need the head.
+    void VrPlay::vrReadGamepad(float delta)
+    {
+        vrPadMove = {};
+        vrPadTurn = 0;
+        vrPadAim = vrHead;
+        const bool before = vrPadUsed;
+        // A resting thumb and a stick that is slightly off its middle do not count.
+        constexpr float moved = 0.3f;
+        const bool hands = std::any_of(vrHands.begin(), vrHands.end(), [](const vr::HandState& hand) {
+            return (hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || std::hypot(hand.stickX, hand.stickY) > moved;
+        });
+        std::array<int, SDL_GAMEPAD_AXIS_COUNT> axes {};
+        bool pad = false;
+        if (gamepad) {
+            for (int i = 0; i < SDL_GAMEPAD_AXIS_COUNT; i++) {
+                axes[static_cast<size_t>(i)] = SDL_GetGamepadAxis(gamepad, static_cast<SDL_GamepadAxis>(i));
+                pad = pad || std::abs(axes[static_cast<size_t>(i)]) > static_cast<int>(moved * 32767);
+            }
+            for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++) {
+                pad = pad || SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(i));
+            }
+        }
+        vrPadUsed = gamepad && !hands && (pad || vrPadUsed);
+        if (vrPadUsed != before) {
+            SDL_Log("DeusExXR_VR: played with %s", vrPadUsed ? "a game controller" : "the headset's controllers");
+        }
+        if (!vrPadUsed) {
+            return;
+        }
+        vrHands = {};
+        if (dx::extension::isPointerNeeded()) {
+            return;
+        }
+        const dx::console::GamepadSettings& settings = dx::console::gamepadSettings();
+        float x = 0;
+        float y = 0;
+        dx::console::shapeStick(axes[SDL_GAMEPAD_AXIS_LEFTX], -axes[SDL_GAMEPAD_AXIS_LEFTY], settings.leftDeadzone, settings.leftCurve, 1.0f, x, y);
+        vrPadMove = { x / 1000.0f, y / 1000.0f };
+        // The stick chooses from a wheel while one is open.
+        if (!vrPadWheel()) {
+            // The player's own setting for the speed counts here too. Its usual value turns as fast as the headset's controllers do.
+            const float usual = dx::console::GamepadSettings {}.rightScale;
+            dx::console::shapeStick(axes[SDL_GAMEPAD_AXIS_RIGHTX], 0, settings.rightDeadzone, settings.rightCurve, settings.rightScale / usual, x, y);
+            vrPadTurn = x / 1000.0f * std::fmin(delta, 0.05f) * VrTurnSpeed * 65536.0f / 360.0f;
+        }
+        // Beside the chin and turned in a little, so that the item points at what the head aims at.
+        vr::HandState& hand = vrHands[1];
+        hand.tracked = true;
+        hand.aim = vrHead;
+        hand.aim.position = vrHead.position + vrHead.right * 0.16f - vrHead.up * 0.2f - vrHead.back * 0.34f;
+        const dx::Vector target = vrHead.position - vrHead.back * 6.0f;
+        hand.aim.back = (hand.aim.position - target).normal();
+        hand.aim.right = vrHead.up.cross(hand.aim.back).normal();
+        hand.aim.up = hand.aim.back.cross(hand.aim.right);
+    }
+
+    // The game's own gamepad support opens the wheels then.
+    bool VrPlay::vrPadWheel() const
+    {
+        const uint32_t* open = vrPadUsed ? vrField<uint32_t>(vrRadial(), "bOpen") : nullptr;
+        return open && *open;
+    }
+
+    bool VrPlay::vrPadVibrates(float left, float right, float seconds)
+    {
+        if (!vrPadUsed || !gamepad) {
+            return false;
+        }
+        auto strength = [](float part) { return static_cast<Uint16>(std::clamp(part, 0.0f, 1.0f) * 65535.0f); };
+        SDL_RumbleGamepad(gamepad, strength(left), strength(right), static_cast<Uint32>(seconds * 1000.0f));
+        return true;
+    }
+}

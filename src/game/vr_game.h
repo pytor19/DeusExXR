@@ -41,6 +41,7 @@ namespace game {
         std::unique_ptr<dx::SceneRenderer>& renderer;
         std::unique_ptr<dx::World>& world;
         RumbleEngine& rumble;
+        SDL_Gamepad*& gamepad;
         std::string& pendingShot;
         dx::Vector& viewLocation;
         dx::Rotator& viewRotation;

@@ -68,6 +68,8 @@ namespace game {
         if (options.on) {
             // The headset session must keep answering while Android has the app paused.
             SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
+            // On a PC, the game's window need not be in front while somebody plays in the headset.
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         }
     }
 

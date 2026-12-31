@@ -1,6 +1,6 @@
 #pragma once
 
-// The inside of the headset version, shared by vr_play.cc, vr_controls.cc, vr_keyboard.cc, vr_view.cc, vr_items.cc,
+// The inside of the headset version, shared by vr_play.cc, vr_controls.cc, vr_gamepad.cc, vr_keyboard.cc, vr_view.cc, vr_items.cc,
 // vr_looks.cc, vr_hud.cc, vr_menu.cc and vr_test.cc. Other code uses vr_game.h.
 
 #include "core/config.h"
@@ -150,6 +150,11 @@ namespace game {
         static bool vrHandsEmpty(dx::UObject* player);
         void vrPlayInput(dx::UObject* player, float delta);
 
+        // A game controller instead of the headset's own
+        void vrReadGamepad(float delta);
+        bool vrPadWheel() const;
+        bool vrPadVibrates(float left, float right, float seconds);
+
         // Typing
         static dx::UObject* vrKeyboard();
         static bool vrTyping();
@@ -218,6 +223,7 @@ namespace game {
 
         vr::Session* vrSession;
         dx::UClass* vrOptionsScreen = nullptr;
+        dx::UClass* vrControlsScreen = nullptr;
         vr::Anchor vrAnchor;
         // Two metres away. Menus are 62 degrees wide, like the PC mod.
         static constexpr float VrPanelDistance = 2.0f;
@@ -336,6 +342,12 @@ namespace game {
         static constexpr dx::Vector VrBareItem { 22, 0, -11.7f };
         static constexpr float VrBareScale = 0.6f;
         vr::Stick vrMove;
+        // The game controller was used last. The head aims then, and the item floats where the right hand would be.
+        bool vrPadUsed = false;
+        vr::Stick vrPadMove;
+        float vrPadTurn = 0;
+        vr::EyePose vrPadAim;
+        SDL_Joystick* vrTestPad = nullptr;
         dx::Vector vrMenuPosition;
         bool vrMenuIsAnswers = false;
         float vrMenuYaw = 0;

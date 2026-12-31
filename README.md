@@ -103,6 +103,8 @@ While the tracker is on, the label of a body also says whether it has credits or
 | B | Jump |
 | Right thumb rest, double tap | Scope or binoculars |
 
+You can also play with a game controller; you aim with your head. **Settings > VR Options > Controls** shows the buttons of both.
+
 To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.
 
 **Saving:** there is one quick save, and each new one replaces it. The game cannot save during a radio message, and tells you so. It also saves by itself every five minutes and keeps the last three of these saves. You can change or turn off the autosave in the game's settings. Use the game menu for saves that you want to keep.

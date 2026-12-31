@@ -67,6 +67,50 @@ namespace game {
             std::sscanf(rest.c_str(), "%f %f %f", &vrGrip.x, &vrGrip.y, &vrGrip.z);
             return true;
         }
+        // "vrpad 0x8 0 -1 0.5 0 0 1" plugs in a game controller with those buttons held (one bit for each SDL button), left stick,
+        // right stick and triggers. "vrpad off" pulls it out. "vrpadlog" writes to the log what it does.
+        if (verb == "vrpad") {
+            unsigned int buttons = 0;
+            std::array<float, 6> axes {};
+            if (rest == "off") {
+                if (vrTestPad) {
+                    const SDL_JoystickID id = SDL_GetJoystickID(vrTestPad);
+                    SDL_CloseJoystick(vrTestPad);
+                    SDL_DetachVirtualJoystick(id);
+                    vrTestPad = nullptr;
+                }
+                return true;
+            }
+            std::sscanf(rest.c_str(), "%x %f %f %f %f %f %f", &buttons, &axes[0], &axes[1], &axes[2], &axes[3], &axes[4], &axes[5]);
+            if (!vrTestPad) {
+                SDL_VirtualJoystickDesc desc;
+                SDL_INIT_INTERFACE(&desc);
+                desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+                desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+                desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+                desc.name = "DeusExXR test";
+                vrTestPad = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&desc));
+            }
+            for (int i = 0; vrTestPad && i < SDL_GAMEPAD_BUTTON_COUNT; i++) {
+                SDL_SetJoystickVirtualButton(vrTestPad, i, (buttons >> i) & 1u);
+            }
+            for (int i = 0; vrTestPad && i < SDL_GAMEPAD_AXIS_COUNT; i++) {
+                // Triggers rest at the lowest value.
+                const float value = axes[static_cast<size_t>(i)];
+                SDL_SetJoystickVirtualAxis(vrTestPad, i, static_cast<Sint16>((i >= SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? value * 2 - 1 : value) * 32767));
+            }
+            return vrTestPad != nullptr;
+        }
+        if (verb == "vrpadlog") {
+            if (dx::UObject* hero = vrPlayer()) {
+                dx::UObject* held = dx::deusexplayer::inHand(hero);
+                const dx::Vector place = dx::actor::Location(hero);
+                SDL_Log("DeusExXR_VR: pad %d, body %.0f degrees, at %.0f %.0f %.0f, crouched %d, wheel %d, window %d, holding %s", vrPadUsed ? 1 : 0,
+                    static_cast<double>(std::fmod(vrBodyYaw, 65536.0f) * 360.0f / 65536.0f), static_cast<double>(place.x), static_cast<double>(place.y), static_cast<double>(place.z),
+                    dx::pawn::bDuck(hero) ? 1 : 0, vrPadWheel() ? 1 : 0, vrGui ? 1 : 0, held ? held->cls->name.str().c_str() : "nothing");
+            }
+            return true;
+        }
         // "vrpage MenuScreenVROptions" opens that settings page, and "vrpages" writes the rows of all of them to the log.
         if (verb == "vrpage") {
             dx::UClass* page = dx::objects::findClass("DeusEx." + rest);
@@ -77,7 +121,7 @@ namespace game {
             return page != nullptr;
         }
         if (verb == "vrpages") {
-            for (const char* name : { "MenuScreenControls", "MenuScreenOptions", "MenuScreenExtraGameplayOptions", "MenuScreenDisplay", "MenuScreenExtraGraphicsOptions", "MenuScreenSound", "MenuScreenVROptions" }) {
+            for (const char* name : { "MenuScreenControls", "MenuScreenOptions", "MenuScreenExtraGameplayOptions", "MenuScreenDisplay", "MenuScreenExtraGraphicsOptions", "MenuScreenSound", "MenuScreenVROptions", "MenuScreenVRControls" }) {
                 dx::UClass* page = dx::objects::findClass(std::string("DeusEx.") + name);
                 dx::UProperty* choices = page ? page->findProperty(dx::Name("choices")) : nullptr;
                 for (int i = 0; choices && i < choices->arrayDim; i++) {

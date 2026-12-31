@@ -41,7 +41,7 @@ namespace game {
     // aims from its own eyes at that target, so shots land where the hand points.
     void VrPlay::vrAim(dx::UObject* player)
     {
-        const vr::EyePose& pointer = vrHands[1].tracked ? vrHands[1].aim : vrHead;
+        const vr::EyePose& pointer = vrPadUsed ? vrPadAim : vrHands[1].tracked ? vrHands[1].aim : vrHead;
         const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
         const vr::EyeCamera ray = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, pointer);
         if (vrScopeView(player)) {
@@ -373,12 +373,13 @@ namespace game {
         const float reach = vrSwayPart * dx::Pi / 32.0f * (vrScopeView(player) ? 0.35f : 1.0f);
         const float yaw = -std::cos(vrSwayTurn) * reach;
         const float pitch = std::sin(vrSwayTurn) * reach;
-        vr::EyePose& aim = vrHands[1].aim;
-        const dx::Vector right = aim.right * std::cos(yaw) + aim.back * std::sin(yaw);
-        const dx::Vector back = aim.back * std::cos(yaw) - aim.right * std::sin(yaw);
-        aim.right = right;
-        aim.back = back * std::cos(pitch) - aim.up * std::sin(pitch);
-        aim.up = aim.up * std::cos(pitch) + back * std::sin(pitch);
+        for (vr::EyePose* aim : { &vrHands[1].aim, &vrPadAim }) {
+            const dx::Vector right = aim->right * std::cos(yaw) + aim->back * std::sin(yaw);
+            const dx::Vector back = aim->back * std::cos(yaw) - aim->right * std::sin(yaw);
+            aim->right = right;
+            aim->back = back * std::cos(pitch) - aim->up * std::sin(pitch);
+            aim->up = aim->up * std::cos(pitch) + back * std::sin(pitch);
+        }
     }
 
     void VrPlay::pollVrInput(float delta)
@@ -400,6 +401,7 @@ namespace game {
         }
         vrSession->readHands(vrHands);
         applyVrTestInput();
+        vrReadGamepad(delta);
         if (vrAway) {
             vrLetGo();
             if (!pcVr) {
@@ -453,7 +455,10 @@ namespace game {
         vrMove = {};
         const bool playing = !gui && vrPlaying(player);
         if (gui) {
-            vrFollowTextField();
+            // With a game controller, OpenDE's own gamepad support opens the keyboard.
+            if (!vrPadUsed) {
+                vrFollowTextField();
+            }
             vrMenuInput(delta);
         } else if (playing) {
             vrSwayHand(player, delta);
@@ -486,8 +491,8 @@ namespace game {
         }
         const vr::HandState& hand = vrHands[vrPointerHand];
         const bool onTracker = vrPointAtTracker(vrPlayer(), hand);
-        // The tracker shows a cursor of its own.
-        dx::extension::setCursorHidden(onTracker);
+        // The tracker shows a cursor of its own, and a game controller moves from button to button.
+        dx::extension::setCursorHidden(onTracker || vrPadUsed);
         if (hand.tracked && !onTracker) {
             const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
                 vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
@@ -495,7 +500,7 @@ namespace game {
                 dx::extension::mouseMove(hit.u * static_cast<float>(vr::Session::SheetWidth), hit.v * static_cast<float>(vr::Session::SheetHeight));
             }
         }
-        if (vrTyping()) {
+        if (vrTyping() && !vrPadUsed) {
             vrType(delta);
             return;
         }
@@ -571,7 +576,8 @@ namespace game {
         vrMenuPlaced = false;
         const vr::HandState& left = vrHands[0];
         const vr::HandState& right = vrHands[1];
-        vrMove = vr::shapeMoveStick(left.stickX, left.stickY);
+        vrMove = vrPadUsed ? vrPadMove : vr::shapeMoveStick(left.stickX, left.stickY);
+        vrBodyYaw += vrPadTurn;
         // The view and the hands turn together with the body.
         const int push = vr::verticalPush(right.stickX, right.stickY);
         if (vrWheelHand < 0 && push == 0) {
