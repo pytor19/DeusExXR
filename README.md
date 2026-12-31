@@ -281,10 +281,10 @@ Gradle downloads OpenXR. The C and C++ libraries are in `vendor/`.
 
 ### Get the source
 
-VR development happens on the `vr` branch:
+VR development happens on the `master` branch:
 
 ```bash
-git clone -b vr https://github.com/pytor19/DeusExXR.git
+git clone https://github.com/pytor19/DeusExXR.git
 cd DeusExXR
 ```
 

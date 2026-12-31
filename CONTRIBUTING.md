@@ -1,6 +1,6 @@
 # How to contribute
 
-Send a pull request to the `vr` branch, and test it with real game data first. Say what you tested it on: Quest, PC VR or both.
+Send a pull request to the `master` branch, and test it with real game data first. Say what you tested it on: Quest, PC VR or both.
 
 Not sure whether something fits? Ask in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 

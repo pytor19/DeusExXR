@@ -8,8 +8,8 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 
 | Headset | Download | How to install |
 | :--- | :--- | :--- |
-| Meta Quest 3, without a PC | `DeusExXR-0.2.1-alpha-arm64-v8a.apk` | [Quest instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#installation) |
-| PC VR, on Windows 10 or 11 | `DeusExXR-0.2.1-alpha-PCVR-Setup.exe` | [PC instructions](https://github.com/pytor19/DeusExXR/blob/vr/README.md#pc-vr) |
+| Meta Quest 3, without a PC | `DeusExXR-0.2.1-alpha-arm64-v8a.apk` | [Quest instructions](https://github.com/pytor19/DeusExXR/blob/master/README.md#installation) |
+| PC VR, on Windows 10 or 11 | `DeusExXR-0.2.1-alpha-PCVR-Setup.exe` | [PC instructions](https://github.com/pytor19/DeusExXR/blob/master/README.md#pc-vr) |
 
 `DeusExXR-0.2.1-alpha-PCVR.zip` is the PC version without an installer. Windows may warn that it does not know the PC version, because it is not signed.
 
@@ -23,7 +23,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 ## New in both versions
 
 - **Settings → VR:** all VR options are now on one page in the game's own menu.
-- **Completion Tracker:** a page beside the Goals screen counts the experience awards, upgrades, data cubes and nanokeys of the current mission, and the types of weapon you are not carrying. Faint rays, in a colour for each type, can point the way to them, and to supplies nearby. The label of a body says whether it has anything on it. The tracker is off at first; turn it on in Settings → VR. [How it works](https://github.com/pytor19/DeusExXR/blob/vr/README.md#completion-tracker)
+- **Completion Tracker:** a page beside the Goals screen counts the experience awards, upgrades, data cubes and nanokeys of the current mission, and the types of weapon you are not carrying. Faint rays, in a colour for each type, can point the way to them, and to supplies nearby. The label of a body says whether it has anything on it. The tracker is off at first; turn it on in Settings → VR. [How it works](https://github.com/pytor19/DeusExXR/blob/master/README.md#completion-tracker)
 - **New look:** DeusExXR has its own icon and pictures instead of the original game's. They were made with AI.
 - **New versions:** a short message in the game tells you when there is one.
 - **Vibration:** weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both.
@@ -36,7 +36,7 @@ You need your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG.
 
 ## New on the Quest
 
-- The app goes straight into the game. The launcher is gone, and with it the downloads from Steam and GOG. New players [copy the game files](https://github.com/pytor19/DeusExXR/blob/vr/README.md#3-copy-your-game) to the headset themselves.
+- The app goes straight into the game. The launcher is gone, and with it the downloads from Steam and GOG. New players [copy the game files](https://github.com/pytor19/DeusExXR/blob/master/README.md#3-copy-your-game) to the headset themselves.
 - The download is a third smaller.
 - Electric arcs and laser beams no longer vanish after you look away from them.
 
