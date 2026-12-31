@@ -275,6 +275,17 @@ namespace game {
         restorePage(vrOptionsScreen);
         shortenPage(vrOptionsScreen, OriginalRows, row + 1);
         extendModMenus(vrOptionsScreen);
+        // Machine God would enlarge its pages to the height of the picture, and they would not fit on the panel. Its own setting still can.
+        dx::UClass* root = dx::objects::findClass("DXGCore.ModernRootWindow");
+        if (root && root->findProperty(dx::Name("Scale"))) {
+            for (dx::UObject* object : dx::objects::all()) {
+                dx::UClass* cls = dx::cast<dx::UClass>(object);
+                if (cls && cls->defaultObject && cls->isChildOf(root)) {
+                    float& scale = *reinterpret_cast<float*>(cls->defaultObject->propertyAddress(dx::Name("Scale")));
+                    scale = std::fmax(scale, 1.0f);
+                }
+            }
+        }
     }
 
     void VrPlay::say(const std::string& words)
