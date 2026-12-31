@@ -698,6 +698,7 @@ namespace game {
         for (size_t i = 0; i < 2; i++) {
             if (vrPressed(i, vr::BUTTON_Trigger)) {
                 vrPointerHand = i;
+                SDL_Log("DeusExXR_VR: menu trigger of the %s hand, buttons %x, tracked %d", i == vrSide(true) ? "right" : "left", static_cast<unsigned>(vrHeld[i]), vrHands[i].tracked ? 1 : 0);
             }
         }
         const vr::HandState& hand = vrHands[vrPointerHand];
@@ -726,9 +727,11 @@ namespace game {
                 vrOpenKeyboard(vrTextField);
             }
         }
+        // Not the grip: fingers close around it while the trigger is pulled, and closing the window would cancel the pick.
         const bool closing = vrPressed(0, vr::BUTTON_Menu) || vrPressed(vrSide(false), vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper)
-            || vrPressed(0, vr::BUTTON_Grip) || vrPressed(1, vr::BUTTON_Upper);
+            || vrPressed(1, vr::BUTTON_Upper);
         if (closing) {
+            SDL_Log("DeusExXR_VR: menu closed, buttons %x and %x", static_cast<unsigned>(vrHeld[0]), static_cast<unsigned>(vrHeld[1]));
             vrTapKey(dx::IK_Escape);
         }
         // The right stick scrolls lists. A game controller cannot point, so there it is the tracker's, and the game sees to its own.

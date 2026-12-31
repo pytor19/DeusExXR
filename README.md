@@ -126,7 +126,7 @@ In menus and conversations:
 | A or B | Next line of a conversation, or skip a cutscene |
 | Right stick, up or down | Scroll a list |
 | Right grip | Right-click |
-| X, Y, B, left grip or left menu button | Close the menu |
+| X, Y, B or left menu button | Close the menu |
 | X or left menu button | Leave a conversation or cutscene, where the game allows it |
 
 A keyboard opens when you select a text field, such as your character's name, a saved game or a computer login. Point at a key and pull a trigger. X erases, B or a pull beside the keyboard closes it, and `^` switches between capitals and small letters. Select the field again to bring the keyboard back.

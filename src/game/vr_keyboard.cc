@@ -143,7 +143,7 @@ namespace game {
         const bool pick = pull || vrPressed(buttonsAB, vr::BUTTON_Lower);
         const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) || (vrHeld[buttonsAB] & vr::BUTTON_Lower);
         const bool close = vrPressed(1, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Menu)
-            || vrPressed(0, vr::BUTTON_Grip) || (pull && !onPanel);
+            || (pull && !onPanel);
         if (close) {
             vrCloseKeyboard();
             return;
