@@ -103,12 +103,12 @@ namespace game::vrgraphics {
 
     bool eyeScope()
     {
-        return read(EyeScopeKey, 0) != 0;
+        return read(EyeScopeKey, 1) != 0;
     }
 
     bool twoHanded()
     {
-        return read(TwoHandedKey, 0) != 0;
+        return read(TwoHandedKey, 1) != 0;
     }
 
     bool selected()

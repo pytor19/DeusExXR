@@ -157,8 +157,8 @@ namespace game {
         // Two equal values, since a press goes to the next one. The setting only keeps the row happy.
         addEnumChoice(vrOptionsScreen, 0, Texts[0].choice, Texts[0].action, Texts[0].help, "VRControls", { "Show", "Show" }, 0);
         addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::LeftHandedKey, false);
-        addSwitchChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, false);
-        addSwitchChoice(vrOptionsScreen, 3, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, false);
+        addSwitchChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, true);
+        addSwitchChoice(vrOptionsScreen, 3, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, true);
         addSwitchChoice(vrOptionsScreen, 4, Texts[4].choice, Texts[4].action, Texts[4].help, vrgraphics::EnhancementsKey, true);
         addSwitchChoice(vrOptionsScreen, 5, Texts[5].choice, Texts[5].action, Texts[5].help, vrgraphics::TrackerKey, false);
         addEnumChoice(vrOptionsScreen, 6, Texts[6].choice, Texts[6].action, Texts[6].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
