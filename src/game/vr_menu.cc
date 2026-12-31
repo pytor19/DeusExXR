@@ -229,7 +229,7 @@ namespace game {
         return vrOptionsScreen;
     }
 
-    // A mod such as Revision brings a settings menu of its own. It gets the VR page in place of the keyboard's, as in the game's own, and one for gamepads.
+    // Some mods bring a settings menu of their own. It gets the VR page in place of the keyboard's, as in the game's own, and one for gamepads.
     static void extendModMenus(dx::UClass* vrPage)
     {
         const dx::UClass* own = dx::objects::findClass("DeusEx.MenuSettings");

@@ -62,7 +62,7 @@ git diff f73c8ab mods -- src/engine/world.cc
 
 ### With mods (`mod-supportv1`)
 
-Seen on Windows with the mods named here.
+Seen on Windows. A mod is named only to say where a problem showed up. That does not mean that DeusExXR supports it, or that its developers have anything to do with this project.
 
 - **Revision stops at the start.** `props_consys.cc` reads the offset of `bLoopAnim` in `ConEventAnimation` without checking that it exists, and Revision's `ConSys.u` does not have it. Here the member is added when it is missing: `src/deusex/script_additions.cc`, commit `8e1b423`.
 - **Revision has no music.** Its native functions in the class `DXOgg` are missing, and it keeps its music manager in the level Entry, which is not loaded. Here: `src/deusex/natives_revision.cc`, commit `d0ed298`.
@@ -102,7 +102,7 @@ The entries under OpenDE are in OpenDE-Android too, except the first one, which 
 
 ### A mod's own settings menu loses its buttons
 
-- **What happens:** in Revision, the settings menu shows the buttons of the normal game instead of its own. Seen here.
+- **What happens:** the mod's settings menu shows the buttons of the normal game instead of its own. Seen here.
 - **Why:** `src/deusex/menus.cc` replaces `InitWindow` of `MenuSettings` for every class built on it.
 - **Here:** a mod's class runs its own. Commit `d0ed298`.
 
@@ -116,9 +116,9 @@ Its script source and `DXController.u` are used as they are. What differs is how
 
 With mods, these were problems of DXController itself. They are solved from outside here:
 
-- **A mod's main window or console is replaced**, so the mod's own menus are gone, as in Revision and Machine God. Here DXController's classes are built on the mod's: `src/deusex/mod_windows.cc`, commit `d0ed298`.
+- **A mod's main window or console is replaced**, so the mod's own menus are gone. Here DXController's classes are built on the mod's: `src/deusex/mod_windows.cc`, commit `d0ed298`.
 - **Pages and tabs that a mod builds on the game's are not recognised** by `FindNavIndex` and `FindPersonaScreenIndex`. Here the class they are built on is tried too: `script_changes.cc`, commit `d0ed298`.
-- **Answers cannot be chosen in conversations** when a mod's window handles the keys itself, as in Revision and The Nameless Mod. Here: `script_changes.cc`, commit `c396da6`.
+- **Answers cannot be chosen in conversations** when a mod's window handles the keys itself. Here: `script_changes.cc`, commit `c396da6`.
 
 ---
 

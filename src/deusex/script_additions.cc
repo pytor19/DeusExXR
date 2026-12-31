@@ -77,7 +77,7 @@ namespace dx::additions {
                 screen->objectClass = objects::classClass();
                 fields.push_back(screen);
             }
-            // The engine expects this one, and the mod Revision has a ConSys.u without it.
+            // The engine expects this one, and some mods have a ConSys.u without it.
             if (cls->name == Name("ConEventAnimation")) {
                 fields.push_back(create(new UProperty(PropType::Bool), cls, "bLoopAnim", "BoolProperty"));
             }
