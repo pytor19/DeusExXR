@@ -351,7 +351,11 @@ Ask questions in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 - **It happens in OpenDE too:** report it to [OpenDE](https://github.com/jarmitage99/OpenDE/issues), in your own words.
 - **It does not happen there, or you cannot check:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 
+<<<<<<< HEAD
 **With this prototype or with a mod:** there is no support. Please do not report such problems to OpenDE or to the developers of the mod either. If the same thing happens in the [official release](https://github.com/pytor19/DeusExXR/releases) without mods, report it as described above.
+=======
+**With a mod:** post it in Discussions, and name the mod and its version. If you can, try the same thing without the mod first.
+>>>>>>> d6eb7fc (List what the mods showed about OpenDE, OpenDE-Android and DXController)
 
 Always say which version, headset and level it was, what you did, and what you saw in OpenDE. Add the save if you can. On PC, add the log `DeusExXR.log` too, after checking it for anything private, such as folder names.
 
