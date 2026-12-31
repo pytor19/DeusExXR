@@ -24,10 +24,20 @@ namespace game {
             { "MenuChoice_VRResolution", "Headset |&Resolution", "|&Resolução do Visor",
                 "Size of each eye's picture compared with what the headset recommends. Higher is sharper and costs more performance.",
                 "Tamanho da imagem de cada olho em relação ao recomendado pelo visor. Valores maiores são mais nítidos e reduzem o desempenho." },
+#ifdef __ANDROID__
+            { "MenuChoice_VRFoveation", "|&Foveated Rendering", "Renderização |&Foveada",
+                "Draws the edges of the view with less detail, where the lenses are blurry anyway. Higher settings gain more performance.",
+                "Desenha as bordas da visão com menos detalhe, onde as lentes já são desfocadas. Valores maiores melhoram mais o desempenho." },
+            { "MenuChoice_VRRefreshRate", "Refresh R|&ate", "|&Taxa de Atualização",
+                "How often the headset shows a new picture. If the game cannot keep up with a higher rate, 72 Hz is smoother.",
+                "Quantas vezes por segundo o visor mostra uma nova imagem. Se o jogo não acompanhar uma taxa maior, 72 Hz é mais suave." },
+#endif
             { "MenuChoice_VRControlsShown", "Show |&Buttons of", "Mostrar |&Botões de",
                 "You can play with either one. The game follows the one that you used last.",
                 "Você pode jogar com qualquer um. O jogo segue o que você usou por último." },
         };
+
+        constexpr size_t ShownText = std::size(Texts) - 1;
 
         // Made for a phone or a monitor.
         constexpr const char* Hidden[] = {
@@ -140,11 +150,16 @@ namespace game {
         addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::EnhancementsKey, true);
         addSwitchChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::TrackerKey, false);
         addEnumChoice(vrOptionsScreen, 3, Texts[3].choice, Texts[3].action, Texts[3].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
-        shortenPage(vrOptionsScreen, OriginalRows, 4);
+#ifdef __ANDROID__
+        // Players choose these in the PC headset software.
+        addEnumChoice(vrOptionsScreen, 4, Texts[4].choice, Texts[4].action, Texts[4].help, "VRFoveation", { "Off", "Low", "Medium", "High" }, vrgraphics::StandardFoveation);
+        addEnumChoice(vrOptionsScreen, 5, Texts[5].choice, Texts[5].action, Texts[5].help, "VRRefreshRate", { "72 Hz", "80 Hz", "90 Hz", "120 Hz" }, 0);
+#endif
+        shortenPage(vrOptionsScreen, OriginalRows, static_cast<int>(ShownText));
 
         vrControlsScreen = createScreen("MenuScreenVRControls", "Controls");
-        addEnumChoice(vrControlsScreen, 0, Texts[4].choice, Texts[4].action, Texts[4].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
-        number(dx::objects::findClass(std::string("DeusEx.") + Texts[4].choice)->defaultObject, "defaultInfoWidth") = 170;
+        addEnumChoice(vrControlsScreen, 0, Texts[ShownText].choice, Texts[ShownText].action, Texts[ShownText].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
+        number(dx::objects::findClass(std::string("DeusEx.") + Texts[ShownText].choice)->defaultObject, "defaultInfoWidth") = 170;
         vrlayout::prepare(vrControlsScreen);
         // OpenDE-Android has a row that opens its editor for touch buttons. That one is hidden here, so this row can work the same way.
         dx::deusex::configureTouchEditorChoice(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), [this]() {
@@ -177,8 +192,14 @@ namespace game {
         };
         setValue(0, 0, portuguese ? "Mostrar" : "Show");
         setValue(0, 1, portuguese ? "Mostrar" : "Show");
-        setValue(4, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
-        setValue(4, 1, portuguese ? "Controle de Jogo" : "Game Controller");
+#ifdef __ANDROID__
+        setValue(4, 0, portuguese ? "Desl." : "Off");
+        setValue(4, 1, portuguese ? "Baixa" : "Low");
+        setValue(4, 2, portuguese ? "Média" : "Medium");
+        setValue(4, 3, portuguese ? "Alta" : "High");
+#endif
+        setValue(ShownText, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
+        setValue(ShownText, 1, portuguese ? "Controle de Jogo" : "Game Controller");
         for (const Text& text : Texts) {
             dx::UClass* choice = dx::objects::findClass(std::string("DeusEx.") + text.choice);
             if (!choice) {

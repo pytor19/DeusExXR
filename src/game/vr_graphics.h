@@ -19,7 +19,14 @@ namespace game::vrgraphics {
     constexpr const char* EnhancementsKey = "VRVisualEnhancements";
     constexpr const char* TrackerKey = "VRCompletionTracker";
 
+    // Choices of the VRFoveation setting are off, low, medium and high.
+    constexpr int StandardFoveation = 1;
+    // Hertz, for the VRRefreshRate setting.
+    constexpr std::array<int, 4> RefreshRates = { 72, 80, 90, 120 };
+
     int resolution();
+    int foveation();
+    int refreshRate();
     void setResolution(int choice);
     // Looks for VR that the original game does not have, such as the laser's beam.
     bool enhancements();

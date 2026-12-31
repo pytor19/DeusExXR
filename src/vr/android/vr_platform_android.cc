@@ -126,7 +126,8 @@ namespace vr::platform {
 
     std::vector<const char*> optionalExtensions()
     {
-        return {};
+        return { XR_FB_FOVEATION_EXTENSION_NAME, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME,
+            XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME };
     }
 
     bool bridged()

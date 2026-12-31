@@ -72,6 +72,10 @@ namespace vr {
         // Edge smoothing samples (1, 2 or 4) and picture size relative to the headset's recommendation.
         // Call between frames. The old settings stay if the headset refuses the new ones.
         void setEyeQuality(int samples, float scale);
+        // Less detail towards the edges of the picture: off (0), low, medium or high (3). Only where the headset offers it.
+        void setFoveation(int level);
+        // Asks for the nearest refresh rate that the headset offers. Without that choice, the headset decides.
+        void setRefreshRate(float wanted);
 
         // Handles headset events. Returns false once the app should close.
         bool poll();

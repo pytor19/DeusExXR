@@ -111,6 +111,10 @@ namespace vr {
         GLsizei largestHeight = 0;
         int samples = MaxEyeSamples;
         float scale = 1;
+        int foveation = 0;
+        float wantedRate = 0;
+        bool canFoveate = false;
+        bool canChooseRate = false;
         platform::DirectSmoothing direct;
         bool active = false;
         bool srgbControl = false;
@@ -130,6 +134,15 @@ namespace vr {
         bool createEyes();
         bool createEyeImages();
         bool createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, int smoothing);
+        void applyFoveation() const;
+        void applyRefreshRate() const;
+        template <typename F>
+        F find(const char* name) const
+        {
+            F found = nullptr;
+            check(xrGetInstanceProcAddr(instance, name, reinterpret_cast<PFN_xrVoidFunction*>(&found)), name);
+            return found;
+        }
         void depthStorage(int smoothing, GLsizei imageWidth, GLsizei imageHeight) const;
         void copySmooth(const Eye& target) const;
         bool suggest(const char* profile, const std::vector<std::pair<XrAction, const char*>>& bindings);
@@ -165,6 +178,11 @@ namespace vr {
                 extensions.push_back(name);
             }
         }
+        const auto enabled = [&extensions](const char* name) {
+            return std::any_of(extensions.begin(), extensions.end(), [name](const char* e) { return std::strcmp(e, name) == 0; });
+        };
+        canFoveate = enabled(XR_FB_FOVEATION_EXTENSION_NAME) && enabled(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) && enabled(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
+        canChooseRate = enabled(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         performanceSettings = offered(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         if (performanceSettings) {
             extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
@@ -417,9 +435,76 @@ namespace vr {
                 return false;
             }
         }
+        applyFoveation();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         SDL_Log("DeusExXR_VR: %dx%d per eye, smoothing=%d", width, height, smoothing);
         return true;
+    }
+
+    void Session::Impl::applyFoveation() const
+    {
+        if (!canFoveate) {
+            return;
+        }
+        const auto create = find<PFN_xrCreateFoveationProfileFB>("xrCreateFoveationProfileFB");
+        const auto remove = find<PFN_xrDestroyFoveationProfileFB>("xrDestroyFoveationProfileFB");
+        const auto update = find<PFN_xrUpdateSwapchainFB>("xrUpdateSwapchainFB");
+        if (!create || !remove || !update) {
+            return;
+        }
+        auto level = make<XrFoveationLevelProfileCreateInfoFB>(XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB);
+        level.level = static_cast<XrFoveationLevelFB>(foveation);
+        level.dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
+        auto info = make<XrFoveationProfileCreateInfoFB>(XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB);
+        info.next = &level;
+        XrFoveationProfileFB profile = XR_NULL_HANDLE;
+        if (!check(create(session, &info, &profile), "xrCreateFoveationProfileFB")) {
+            return;
+        }
+        auto change = make<XrSwapchainStateFoveationFB>(XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB);
+        change.profile = profile;
+        for (const Eye& eye : eyes) {
+            if (eye.swapchain != XR_NULL_HANDLE) {
+                check(update(eye.swapchain, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&change)), "xrUpdateSwapchainFB");
+            }
+        }
+        remove(profile);
+        SDL_Log("DeusExXR_VR: foveation %d", foveation);
+    }
+
+    void Session::setFoveation(int level)
+    {
+        level = std::clamp(level, 0, 3);
+        if (std::exchange(impl->foveation, level) != level) {
+            impl->applyFoveation();
+        }
+    }
+
+    void Session::Impl::applyRefreshRate() const
+    {
+        if (!canChooseRate || !active || wantedRate <= 0) {
+            return;
+        }
+        const auto list = find<PFN_xrEnumerateDisplayRefreshRatesFB>("xrEnumerateDisplayRefreshRatesFB");
+        const auto request = find<PFN_xrRequestDisplayRefreshRateFB>("xrRequestDisplayRefreshRateFB");
+        uint32_t count = 0;
+        if (!list || !request || !check(list(session, 0, &count, nullptr), "listing refresh rates") || count == 0) {
+            return;
+        }
+        std::vector<float> rates(count);
+        if (!check(list(session, count, &count, rates.data()), "listing refresh rates")) {
+            return;
+        }
+        const float nearest = *std::min_element(rates.begin(), rates.end(), [this](float a, float b) { return std::fabs(a - wantedRate) < std::fabs(b - wantedRate); });
+        check(request(session, nearest), "xrRequestDisplayRefreshRateFB");
+        SDL_Log("DeusExXR_VR: asked for %.0f Hz", static_cast<double>(nearest));
+    }
+
+    void Session::setRefreshRate(float wanted)
+    {
+        if (std::exchange(impl->wantedRate, wanted) != wanted) {
+            impl->applyRefreshRate();
+        }
     }
 
     void Session::setEyeQuality(int samples, float scale)
@@ -457,6 +542,11 @@ namespace vr {
         info.faceCount = 1;
         info.arraySize = 1;
         info.mipCount = 1;
+        auto foveated = make<XrSwapchainCreateInfoFoveationFB>(XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB);
+        foveated.flags = XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB;
+        if (canFoveate && (&target == &eyes[0] || &target == &eyes[1])) {
+            info.next = &foveated;
+        }
         uint32_t count = 0;
         if (!check(xrCreateSwapchain(session, &info, &target.swapchain), "xrCreateSwapchain")) {
             return false;
@@ -768,6 +858,7 @@ void main()
                     begin.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                     s.active = check(xrBeginSession(s.session, &begin), "xrBeginSession");
                     s.previousDisplayTime = 0;
+                    s.applyRefreshRate();
                     if (s.active && s.performanceSettings) {
                         PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel = nullptr;
                         if (XR_SUCCEEDED(xrGetInstanceProcAddr(s.instance, "xrPerfSettingsSetPerformanceLevelEXT", reinterpret_cast<PFN_xrVoidFunction*>(&setLevel)))) {
