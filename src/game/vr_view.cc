@@ -8,8 +8,8 @@ namespace game {
         if (place.x <= 1.0f) {
             return false;
         }
-        pixelX = (0.5f + place.y / place.x * VrPanelDistance / VrHudWidth) * static_cast<float>(vr::Session::SheetWidth);
-        pixelY = (0.5f - (place.z / place.x * VrPanelDistance + VrHudDrop) / VrHudHeight) * static_cast<float>(vr::Session::SheetHeight);
+        pixelX = (0.5f + place.y / place.x * vrHudAway / VrHudWidth) * static_cast<float>(vr::Session::SheetWidth);
+        pixelY = (0.5f - (place.z / place.x * vrHudAway + VrHudDrop) / VrHudHeight) * static_cast<float>(vr::Session::SheetHeight);
         return true;
     }
 

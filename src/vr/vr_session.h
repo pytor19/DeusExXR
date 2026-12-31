@@ -40,6 +40,8 @@ namespace vr {
         float stickX = 0;
         float stickY = 0;
         uint32_t buttons = 0;
+        // Tracked fingers instead of a controller.
+        bool bare = false;
     };
 
     // A flat picture floating in front of the player: one part of the panel sheet.

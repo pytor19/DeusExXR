@@ -284,10 +284,17 @@ namespace game {
         }
     }
 
-    bool VrPlay::vrLocateEyes(std::array<vr::EyePose, 2>& eyes) const
+    bool VrPlay::vrLocateEyes(std::array<vr::EyePose, 2>& eyes)
     {
         if (!vrSession->locateEyes(eyes)) {
             return false;
+        }
+        const float hud = vr::panelDistance(eyes[0], VrPanelDistance, VrHudHeight / 2 - VrHudDrop, VrHudHeight / 2 + VrHudDrop, VrHudWidth / 2);
+        const float menu = vr::panelDistance(eyes[0], VrPanelDistance, VrPanelHeight / 2, VrPanelHeight / 2, VrPanelWidth / 2);
+        if (hud != vrHudAway || menu != vrMenuAway) {
+            vrHudAway = hud;
+            vrMenuAway = menu;
+            SDL_Log("DeusExXR_VR: menus %.2f m away, HUD %.2f m", static_cast<double>(menu), static_cast<double>(hud));
         }
         if (vrTestLevel) {
             // As if worn by someone who looks straight ahead.

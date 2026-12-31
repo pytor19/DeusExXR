@@ -115,7 +115,7 @@ namespace game {
         static bool vrHasQuickSave();
         void vrQuickSave(dx::UObject* player);
         void vrQuickLoad(dx::UObject* player);
-        bool vrLocateEyes(std::array<vr::EyePose, 2>& eyes) const;
+        bool vrLocateEyes(std::array<vr::EyePose, 2>& eyes);
         void vrCheckFocus();
         void vrLetGo();
         void vrLookToReturn(float delta);
@@ -249,6 +249,9 @@ namespace game {
         static constexpr float VrHudDrop = VrHudHeight / 2 - 0.61f;
         // Puts cutscene text 9 degrees above eye level instead.
         static constexpr float VrCutsceneDrop = 0.21f;
+        // Further away in glasses with a narrow view, where these two would not fit.
+        float vrHudAway = VrPanelDistance;
+        float vrMenuAway = VrPanelDistance;
         static constexpr float VrTurnSpeed = 180.0f;
         // Anybody closer than three feet makes a cutscene camera step back by three feet.
         static constexpr float VrMetre = vr::UnitsPerMetre;

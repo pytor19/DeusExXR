@@ -39,6 +39,10 @@ public class VrActivity extends SDLActivity {
         File game = GameFolder.find(this);
         final boolean ready = game != null && GameFolder.prepareScripts(this, game) == ScriptPatcher.Result.READY;
         super.onCreate(savedInstanceState);
+        if (!mBrokenLibraries) {
+            // The Xreal Aura reports itself as a game controller, which would take the place of a real one.
+            nativeSetenv("SDL_GAMECONTROLLER_IGNORE_DEVICES", "0x3318/0x043a");
+        }
         if (!ready) {
             startActivity(new Intent(this, StartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();

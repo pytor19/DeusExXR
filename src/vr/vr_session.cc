@@ -133,6 +133,8 @@ namespace vr {
         bool active = false;
         bool srgbControl = false;
         bool performanceSettings = false;
+        // Android XR, where many headsets have no controllers. A pinch then works as the trigger.
+        bool bareHands = false;
         bool framePending = false;
         bool layerReady = false;
         bool recenter = true;
@@ -202,6 +204,10 @@ namespace vr {
         performanceSettings = offered(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
         if (performanceSettings) {
             extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+        }
+        bareHands = offered(XR_EXT_HAND_INTERACTION_EXTENSION_NAME) && offered("XR_ANDROID_trackables");
+        if (bareHands) {
+            extensions.push_back(XR_EXT_HAND_INTERACTION_EXTENSION_NAME);
         }
 
         auto info = make<XrInstanceCreateInfo>(XR_TYPE_INSTANCE_CREATE_INFO);
@@ -339,6 +345,13 @@ namespace vr {
             })) {
             return false;
         }
+        // Without this, Android XR covers the game with a warning that it needs controllers.
+        bareHands = bareHands && suggest("/interaction_profiles/ext/hand_interaction_ext", {
+                { aimAction, "/user/hand/left/input/aim/pose" },
+                { aimAction, "/user/hand/right/input/aim/pose" },
+                { triggerAction, "/user/hand/left/input/aim_activate_ext/value" },
+                { triggerAction, "/user/hand/right/input/aim_activate_ext/value" },
+            });
 #ifdef _WIN32
         // Runtimes translate the Touch layout for most other controllers. Index controllers get their own.
         suggest("/interaction_profiles/valve/index_controller", {
@@ -1140,6 +1153,12 @@ void main()
         }
         for (size_t i = 0; i < 2; i++) {
             HandState& hand = hands[i];
+            if (s.bareHands) {
+                auto profile = make<XrInteractionProfileState>(XR_TYPE_INTERACTION_PROFILE_STATE);
+                XrPath bare = XR_NULL_PATH;
+                hand.bare = XR_SUCCEEDED(xrStringToPath(s.instance, "/interaction_profiles/ext/hand_interaction_ext", &bare))
+                    && XR_SUCCEEDED(xrGetCurrentInteractionProfile(s.session, s.handPaths[i], &profile)) && profile.interactionProfile == bare;
+            }
             auto get = make<XrActionStateGetInfo>(XR_TYPE_ACTION_STATE_GET_INFO);
             get.subactionPath = s.handPaths[i];
 

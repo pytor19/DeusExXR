@@ -161,6 +161,15 @@ namespace vr {
         return down > 25.0f * Degree ? -std::fmin(down, (down - 25.0f * Degree) * 3.0f) : 0.0f;
     }
 
+    // How far away a panel must hang to be seen whole, at least as far as wanted. The sizes are from its middle, in metres.
+    inline float panelDistance(const EyePose& eye, float wanted, float top, float bottom, float side)
+    {
+        constexpr float margin = 1.04f;
+        const auto away = [](float size, float tangent) { return size * margin / std::fmax(std::fabs(tangent), 0.1f); };
+        const float across = std::fmin(std::fabs(eye.tanLeft), std::fabs(eye.tanRight));
+        return std::fmax(wanted, std::fmax(away(side, across), std::fmax(away(top, eye.tanUp), away(bottom, eye.tanDown))));
+    }
+
     // How far the head is tilted to the right, in degrees, wherever it is looking.
     inline float headTilt(const EyePose& head)
     {

@@ -73,7 +73,11 @@ namespace game {
         const bool before = vrPadUsed;
         // A stick that is slightly off its middle does not count.
         constexpr float moved = 0.3f;
-        const bool hands = std::any_of(vrHands.begin(), vrHands.end(), [](const vr::HandState& hand) {
+        const bool hands = std::any_of(vrHands.begin(), vrHands.end(), [this](const vr::HandState& hand) {
+            // Fingers around a game controller can look like a pinch.
+            if (hand.bare && gamepad && vrPadUsed) {
+                return false;
+            }
             // A thumb may lie on its rest without playing.
             return (hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || std::hypot(hand.stickX, hand.stickY) > moved;
         });

@@ -378,7 +378,7 @@ namespace game {
             panel.position = vrMenuPosition;
             panel.yaw = vrMenuYaw;
         } else {
-            panel.position = { 0, -VrHudDrop, -VrPanelDistance };
+            panel.position = { 0, -VrHudDrop, -vrHudAway };
         }
         if (panel.followsHead != vrPanelFollows) {
             vrPanelFollows = panel.followsHead;

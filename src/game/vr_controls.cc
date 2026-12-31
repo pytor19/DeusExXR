@@ -31,8 +31,8 @@ namespace game {
     void VrPlay::vrPlaceMenu()
     {
         vrMenuYaw = std::atan2(vrHead.back.x, vrHead.back.z);
-        vrMenuPosition = vrHead.position + dx::Vector { -std::sin(vrMenuYaw), 0, -std::cos(vrMenuYaw) } * VrPanelDistance;
         vrMenuIsAnswers = dx::extension::isChoosingAnswer();
+        vrMenuPosition = vrHead.position + dx::Vector { -std::sin(vrMenuYaw), 0, -std::cos(vrMenuYaw) } * (vrMenuIsAnswers ? vrHudAway : vrMenuAway);
         if (vrMenuIsAnswers) {
             // Answers appear where the spoken lines were.
             vrMenuPosition.y -= VrHudDrop;
