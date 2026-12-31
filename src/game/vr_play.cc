@@ -258,24 +258,40 @@ namespace game {
         }
     }
 
+    // The time of the newest save. Mods such as GMDX keep several quick saves, each in a place of its own.
+    std::filesystem::file_time_type VrPlay::vrNewestSave()
+    {
+        std::filesystem::file_time_type newest = std::filesystem::file_time_type::min();
+        std::error_code ignored;
+        for (const auto& entry : std::filesystem::directory_iterator(dx::savegame::saveRoot(), ignored)) {
+            const auto time = std::filesystem::last_write_time(entry.path() / "SaveInfo.dxs", ignored);
+            if (!ignored && time > newest) {
+                newest = time;
+            }
+        }
+        return newest;
+    }
+
+    // With a mod, any save will do: the mod knows which of them are quick saves.
     bool VrPlay::vrHasQuickSave()
     {
         std::error_code ignored;
-        return std::filesystem::is_regular_file(dx::savegame::slotDirectory(dx::savegame::QuickSaveIndex) / "SaveInfo.dxs", ignored);
+        return std::filesystem::is_regular_file(dx::savegame::slotDirectory(dx::savegame::QuickSaveIndex) / "SaveInfo.dxs", ignored)
+            || (!dx::config::modDirectories().empty() && vrNewestSave() != std::filesystem::file_time_type::min());
     }
 
     // The game refuses to save during a radio message and does not say so.
     void VrPlay::vrQuickSave(dx::UObject* player)
     {
         const int32_t before = dx::deusexplayer::saveCount(player);
+        const auto newest = vrNewestSave();
         const uint64_t start = SDL_GetTicks();
         vrCommand("QuickSave");
         if (dx::deusexplayer::saveCount(player) == before) {
             vrTell(player, "Cannot save right now. Try again in a moment.");
             return;
         }
-        // A save replaces the old files, so none are left when it fails.
-        vrTell(player, vrHasQuickSave() ? "Quick save done." : "The game could not be saved. Is the headset full?");
+        vrTell(player, vrNewestSave() > newest ? "Quick save done." : "The game could not be saved. Is the headset full?");
         SDL_Log("DeusExXR_VR: quick save took %d ms", static_cast<int>(SDL_GetTicks() - start));
     }
 

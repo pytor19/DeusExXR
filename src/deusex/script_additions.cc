@@ -47,7 +47,7 @@ namespace dx::additions {
 
         bool extended(Name name)
         {
-            return name == Name("DeusExPlayer") || name == Name("DeusExRootWindow") || name == Name("ComputerScreenSecurity");
+            return name == Name("DeusExPlayer") || name == Name("DeusExRootWindow") || name == Name("ComputerScreenSecurity") || name == Name("ConEventAnimation");
         }
 
         bool has(const UClass* cls, Name name)
@@ -74,6 +74,10 @@ namespace dx::additions {
                 UProperty* screen = create(new UProperty(PropType::Class), cls, "LastPersonaScreen", "ClassProperty");
                 screen->objectClass = objects::classClass();
                 fields.push_back(screen);
+            }
+            // The engine expects this one, and the mod Revision has a ConSys.u without it.
+            if (cls->name == Name("ConEventAnimation")) {
+                fields.push_back(create(new UProperty(PropType::Bool), cls, "bLoopAnim", "BoolProperty"));
             }
             for (const Function& wanted : newFunctions()) {
                 if (cls->name == Name(wanted.owner)) {
@@ -108,11 +112,14 @@ namespace dx::additions {
     {
         static const std::vector<UField*> none;
         static std::unordered_map<UClass*, std::vector<UField*>> members;
-        if (!cls || !cls->linker || objects::editorMode() || cls->linker->packageName != Name("DeusEx") || !extended(cls->name)) {
+        if (!cls || !cls->linker || objects::editorMode() || !extended(cls->name)) {
             return none;
         }
         if (const auto known = members.find(cls); known != members.end()) {
             return known->second;
+        }
+        if (cls->linker->packageName != Name(cls->name == Name("ConEventAnimation") ? "ConSys" : "DeusEx")) {
+            return none;
         }
         // Reading the class can lead back here, and so can the screen's class below. Both have to find the finished list.
         objects::ensureLoaded(cls);

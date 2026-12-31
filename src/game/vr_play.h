@@ -114,6 +114,7 @@ namespace game {
         void vrCommand(const char* command);
         static void vrAutosaveOnFirstRun();
         void vrTell(dx::UObject* player, const char* text);
+        static std::filesystem::file_time_type vrNewestSave();
         static bool vrHasQuickSave();
         void vrQuickSave(dx::UObject* player);
         void vrQuickLoad(dx::UObject* player);
