@@ -206,6 +206,7 @@ namespace game {
         vr::Panel vrSidePanel() const;
         bool vrPointAtTracker(dx::UObject* player, const vr::HandState& hand);
         void vrPressTracker(dx::UObject* player, float x, float y);
+        void vrScrollTracker(dx::UObject* player, int rows);
         void drawVrTracker(dx::UObject* player);
         float vrSpread(dx::UObject* player) const;
         void drawVrCrosshair(dx::UObject* player, const dx::EyeView& eye);
@@ -354,6 +355,8 @@ namespace game {
         bool vrMenuIsAnswers = false;
         float vrMenuYaw = 0;
         float vrScrollWait = 0;
+        bool vrDragsList = false;
+        float vrPadScroll = 0;
         float vrAmmoTime = 0;
         double vrRestTime = -1;
         double vrScopeTime = -1;

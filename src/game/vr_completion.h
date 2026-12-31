@@ -3,6 +3,7 @@
 #include "engine/world.h"
 #include "game/vr_tracker.h"
 
+#include <algorithm>
 #include <array>
 #include <set>
 #include <string>
@@ -25,6 +26,8 @@ namespace game::vrcompletion {
         std::vector<vrtracker::Ray> rays(const dx::Vector& body, float metre) const;
         // Returns whether there was something to press.
         bool press(const vrtracker::Spot& spot, const dx::Vector& body);
+        // Moves the list so that this entry is the first in view, as far as the list goes.
+        void scrollTo(int entry) { firstShown = std::max(entry, 0); }
 
     private:
         // The numbers are kept in saved games, so new ones go last.
@@ -48,6 +51,7 @@ namespace game::vrcompletion {
         int choice = 0;
         int types = 1;
         Type shown = Experience;
+        int firstShown = 0;
         std::set<std::string> tracked;
 
         bool known = false;

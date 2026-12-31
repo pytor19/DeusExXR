@@ -6,6 +6,7 @@ namespace game {
     {
         vrPadMove = {};
         vrPadTurn = 0;
+        vrPadScroll = 0;
         vrPadAim = vrHead;
         const bool before = vrPadUsed;
         // A resting thumb and a stick that is slightly off its middle do not count.
@@ -33,6 +34,7 @@ namespace game {
         }
         vrHands = {};
         if (dx::extension::isPointerNeeded()) {
+            vrPadScroll = static_cast<float>(-axes[SDL_GAMEPAD_AXIS_RIGHTY]) / 32767.0f;
             return;
         }
         const dx::console::GamepadSettings& settings = dx::console::gamepadSettings();

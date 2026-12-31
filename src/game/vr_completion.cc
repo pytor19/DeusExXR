@@ -450,11 +450,10 @@ namespace game::vrcompletion {
         }
         const int elsewhere = total[shown] - found[shown] - static_cast<int>(list.size());
         page.elsewhere = elsewhere > 0 ? std::to_string(elsewhere) + " elsewhere" : std::string();
-        for (const Left* one : list) {
-            if (page.entries.size() == vrtracker::PageEntries) {
-                page.more = "and " + std::to_string(list.size() - vrtracker::PageEntries) + " more";
-                break;
-            }
+        page.count = static_cast<int>(list.size());
+        page.first = std::clamp(firstShown, 0, std::max(page.count - vrtracker::PageEntries, 0));
+        for (int i = page.first; i < std::min(page.count, page.first + vrtracker::PageEntries); i++) {
+            const Left* one = list[static_cast<size_t>(i)];
             const std::string distance = one->actor ? std::to_string(static_cast<int>(std::lround((one->place - body).size() / metre))) + " m" : std::string();
             page.entries.push_back({ one->name, one->points > 0 ? std::to_string(one->points) + " points" : std::string(), distance, tracked.contains(one->key) });
         }
@@ -520,6 +519,7 @@ namespace game::vrcompletion {
             break;
         case vrtracker::Spot::Group:
             shown = static_cast<Type>(spot.index);
+            firstShown = 0;
             break;
         case vrtracker::Spot::Entry: {
             const std::vector<const Left*> list = listed(body);
@@ -534,6 +534,7 @@ namespace game::vrcompletion {
             }
             break;
         }
+        case vrtracker::Spot::Bar:
         case vrtracker::Spot::Nothing:
             return false;
         }

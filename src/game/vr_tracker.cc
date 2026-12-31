@@ -280,6 +280,33 @@ namespace game::vrtracker {
         {
             return listTop(page) + 20 + EntryStep * static_cast<float>(index);
         }
+
+        constexpr float BarLeft = PageRight - 4;
+        constexpr float BarWidth = 8;
+        constexpr float BarHeight = EntryStep * PageEntries - 2;
+
+        bool scrolls(const Page& page)
+        {
+            return page.count > PageEntries;
+        }
+
+        // The right edge of the entries, which leave room for the bar.
+        float entryRight(const Page& page)
+        {
+            return scrolls(page) ? BarLeft - 8 : PageRight;
+        }
+
+        float handleHeight(const Page& page)
+        {
+            return std::max(16.0f, std::round(BarHeight * static_cast<float>(PageEntries) / static_cast<float>(page.count)));
+        }
+    }
+
+    int firstAt(const Page& page, float y)
+    {
+        const float handle = handleHeight(page);
+        const float part = (y - (entryTop(page, 0) - 3) - handle / 2) / (BarHeight - handle);
+        return static_cast<int>(std::lround(std::clamp(part, 0.0f, 1.0f) * static_cast<float>(page.count - PageEntries)));
     }
 
     Spot spotAt(const Page& page, float x, float y)
@@ -290,6 +317,10 @@ namespace game::vrtracker {
                 return { Spot::Choice, static_cast<int>(i) };
             }
             left += ChoiceWidths[i] + 3;
+        }
+        // Wider than it looks, as it is hard to hit from a distance.
+        if (scrolls(page) && x >= BarLeft - 5 && x < BarLeft + BarWidth + 8 && y >= entryTop(page, 0) - 3 && y < entryTop(page, 0) - 3 + BarHeight) {
+            return { Spot::Bar, 0 };
         }
         if (x < PageLeft - 4 || x >= PageRight + 4) {
             return {};
@@ -303,7 +334,7 @@ namespace game::vrtracker {
         for (size_t i = 0; i < page.entries.size(); i++) {
             const float top = entryTop(page, i) - 3;
             if (y >= top && y < top + EntryStep) {
-                return { Spot::Entry, static_cast<int>(i) };
+                return { Spot::Entry, page.first + static_cast<int>(i) };
             }
         }
         return {};
@@ -396,21 +427,29 @@ namespace game::vrtracker {
             text(bold, page.listed, PageLeft, top, colours.header);
             textRight(small, page.elsewhere, PageRight, top + 2, colours.text);
         }
+        const float edge = entryRight(page);
         for (size_t i = 0; i < page.entries.size(); i++) {
             const Entry& entry = page.entries[i];
             const float y = entryTop(page, i);
-            const bool lit = entry.tracked || (under == Spot { Spot::Entry, static_cast<int>(i) } && !entry.distance.empty());
+            const bool lit = entry.tracked || (under == Spot { Spot::Entry, page.first + static_cast<int>(i) } && !entry.distance.empty());
             const dx::LinearColor& colour = lit ? colours.focus : colours.text;
             if (entry.tracked) {
-                target.drawRect(PageLeft - 4, y - 3, PageRight - PageLeft + 8, 20, colours.face, dx::BlendStyle::Normal);
-                outline(PageLeft - 4, y - 3, PageRight - PageLeft + 8, 20, colours.focus);
+                target.drawRect(PageLeft - 4, y - 3, edge - PageLeft + 8, 20, colours.face, dx::BlendStyle::Normal);
+                outline(PageLeft - 4, y - 3, edge - PageLeft + 8, 20, colours.focus);
             }
             const float worth = entry.worth.empty() ? 0 : dx::textWidth(small, entry.worth, 0) + 8;
-            textCut(small, entry.name, PageLeft + 2, y, PageRight - PageLeft - 56 - worth, colour);
-            textRight(small, entry.worth, PageRight - 52, y, colour);
-            textRight(small, entry.distance, PageRight - 2, y, colour);
+            textCut(small, entry.name, PageLeft + 2, y, edge - PageLeft - 56 - worth, colour);
+            textRight(small, entry.worth, edge - 52, y, colour);
+            textRight(small, entry.distance, edge - 2, y, colour);
         }
-        text(small, page.more, PageLeft + 2, entryTop(page, page.entries.size()), colours.text);
+        if (scrolls(page)) {
+            const float top = entryTop(page, 0) - 3;
+            const float handle = handleHeight(page);
+            const float down = (BarHeight - handle) * static_cast<float>(page.first) / static_cast<float>(page.count - PageEntries);
+            const bool lit = under.kind == Spot::Bar;
+            outline(BarLeft, top, BarWidth, BarHeight, lit ? colours.focus : colours.border);
+            target.drawRect(BarLeft + 2, std::round(top + down) + 2, BarWidth - 4, handle - 4, lit ? colours.focus : colours.text, dx::BlendStyle::Normal);
+        }
 
         if (pointer.shown) {
             if (dx::UTexture* cursor = art("DeusExCursor1")) {

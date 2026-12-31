@@ -72,6 +72,8 @@ namespace game {
     bool VrPlay::vrPointAtTracker(dx::UObject* player, const vr::HandState& hand)
     {
         vrSidePointer.shown = false;
+        const bool held = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) != 0;
+        vrDragsList = vrDragsList && held;
         if (!player || !hand.tracked || !vrGoalsScreen()) {
             return false;
         }
@@ -84,13 +86,23 @@ namespace game {
         if (vrPressed(vrPointerHand, vr::BUTTON_Trigger)) {
             vrPressTracker(player, vrSidePointer.x, vrSidePointer.y);
         }
+        if (vrDragsList) {
+            vrCompletion.scrollTo(game::vrtracker::firstAt(vrCompletion.page(dx::actor::Location(player), VrMetre), vrSidePointer.y));
+        }
         return true;
+    }
+
+    void VrPlay::vrScrollTracker(dx::UObject* player, int rows)
+    {
+        vrCompletion.scrollTo(vrCompletion.page(dx::actor::Location(player), VrMetre).first + rows);
     }
 
     void VrPlay::vrPressTracker(dx::UObject* player, float x, float y)
     {
         const dx::Vector body = dx::actor::Location(player);
-        if (vrCompletion.press(game::vrtracker::spotAt(vrCompletion.page(body, VrMetre), x, y), body)) {
+        const game::vrtracker::Spot spot = game::vrtracker::spotAt(vrCompletion.page(body, VrMetre), x, y);
+        vrDragsList = spot.kind == game::vrtracker::Spot::Bar;
+        if (vrCompletion.press(spot, body)) {
             static const dx::Name nameSound("PlaySound");
             if (dx::UObject* click = dx::objects::loadObject("DeusExSounds.UserInterface.Menu_Press", dx::objects::findClass("Engine.Sound"))) {
                 dx::vm::Call(player, nameSound).obj(click).run();

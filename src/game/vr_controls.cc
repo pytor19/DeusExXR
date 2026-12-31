@@ -520,13 +520,18 @@ namespace game {
         if (closing) {
             vrTapKey(dx::IK_Escape);
         }
-        // The right stick scrolls lists.
-        const float push = vrHands[1].stickY;
+        // The right stick scrolls lists. A game controller cannot point, so there it is the tracker's, and the game sees to its own.
+        const bool scrollsTracker = onTracker || (vrPadUsed && vrPlayer() && vrGoalsScreen());
+        const float push = !vrPadUsed ? vrHands[1].stickY : scrollsTracker ? vrPadScroll : 0;
         vrScrollWait -= delta;
         if (std::fabs(push) < 0.5f) {
             vrScrollWait = 0;
         } else if (vrScrollWait <= 0) {
             vrScrollWait = 0.12f;
+            if (scrollsTracker) {
+                vrScrollTracker(vrPlayer(), push > 0 ? -1 : 1);
+                return;
+            }
             const uint8_t wheel = push > 0 ? dx::IK_MouseWheelUp : dx::IK_MouseWheelDown;
             dx::extension::mouseButton(wheel, true);
             dx::extension::mouseButton(wheel, false);

@@ -65,23 +65,27 @@ namespace game::vrtracker {
         int shown = 0;
         std::string listed;
         std::string elsewhere;
+        // The part of the list that is in view, where it starts, and how long the list is.
         std::vector<Entry> entries;
-        std::string more;
+        int first = 0;
+        int count = 0;
     };
 
     // In the units of the game's own screens, which are shown at twice their size.
     constexpr int PageWidth = 320;
     constexpr int PageHeight = 400;
-    constexpr size_t PageEntries = 5;
+    constexpr int PageEntries = 6;
 
     // Something on the page that can be pressed.
     struct Spot {
-        enum Kind { Nothing, Choice, Box, Group, Entry };
+        enum Kind { Nothing, Choice, Box, Group, Entry, Bar };
         Kind kind = Nothing;
         int index = 0;
         bool operator==(const Spot&) const = default;
     };
     Spot spotAt(const Page& page, float x, float y);
+    // The first entry in view when the middle of the scroll bar's handle is dragged to this height.
+    int firstAt(const Page& page, float y);
 
     struct Pointer {
         bool shown = false;
