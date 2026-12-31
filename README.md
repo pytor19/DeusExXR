@@ -89,6 +89,7 @@ While the tracker is on, the label of a body also says whether it has credits or
 | X, hold | Quick load. The game asks first |
 | Y | Goals and notes |
 | Y, hold | Quick save |
+| Left thumb rest, double tap | Previous item on the belt |
 | Left menu button | Game menu. On a PC, press X and Y together |
 | Right stick, left or right | Turn |
 | Right stick, push fully up | Change ammunition |
@@ -101,12 +102,12 @@ While the tracker is on, the label of a body also says whether it has credits or
 | A | Use, open, talk. Sets down a box or body that you carry |
 | A, hold | Put the held item away, with nothing highlighted |
 | B | Jump |
+| Right thumb rest, double tap | Next item on the belt |
 
-You can also play with a game controller; you aim with your head.
+You can also play with a game controller; you aim with your head. **Settings > Controls > Controllers** shows the buttons of both kinds.
 
 **Settings > VR Options** has more:
 
-- **Controls** shows the buttons of both kinds of controller.
 - **Left-Handed** puts weapons in the left hand and exchanges what the two controllers do.
 - **Scope at the Eye** lets you raise a weapon with a scope, or the binoculars, to your eye to look through it. On by default.
 - **Two-Handed Aiming** steadies a gun with your free hand: hold that hand along the barrel and squeeze its grip. Away from the gun, the grip still opens the augmentation wheel. On by default.
@@ -245,7 +246,7 @@ Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts s
 
 **In the SteamVR library:** the installer adds DeusExXR for you. With the zip, run `Add to SteamVR.bat` once. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
 
-**Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
+**Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y, and the touchpad is the thumb rest. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
 
 **Saves and settings** are in `%APPDATA%\DeusExXR`, with a log in `DeusExXR.log`. They are separate from the Quest's.
 

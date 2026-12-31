@@ -584,7 +584,7 @@ namespace game {
             VrTestHand& test = vrTest[i];
             vr::HandState& hand = vrHands[i];
             // A real button press, or half a minute without test commands, gives the hand back to the player.
-            if (test.used && (hand.buttons || viewportTime - test.since > 30)) {
+            if (test.used && ((hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || viewportTime - test.since > 30)) {
                 test = {};
                 SDL_Log("DeusExXR_VR: hand %d is real again", static_cast<int>(i));
             }

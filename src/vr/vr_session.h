@@ -29,6 +29,7 @@ namespace vr {
         BUTTON_Stick = 0x04,
         BUTTON_Lower = 0x08, // X on the left, A on the right
         BUTTON_Upper = 0x10, // Y on the left, B on the right
+        BUTTON_ThumbRest = 0x20,
         BUTTON_Menu = 0x40,
     };
 

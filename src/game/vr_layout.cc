@@ -71,6 +71,10 @@ namespace game::vrlayout {
         constexpr Label Menu { "Game menu", "Menu do jogo", "", "", 57, -13, { -10, 57 } };
 #endif
 
+        // The thumb rests keep their sides for a left-handed player.
+        constexpr Label RestLeft { "Previous item", "Item anterior", "Double tap", "Toque duplo", 77, 12, { 28, 59 } };
+        constexpr Label RestRight { "Next item", "Próximo item", "Double tap", "Toque duplo", 77, 12, { 28, 59 } };
+
         // Places on the left controller, seen from above: x to the right and y towards the player. The right one is its mirror image.
         constexpr Label LeftHand[] = {
             { "Augmentation on or off", "Ligar ou desligar implante", "Hold: scope", "Segurar: mira", 13, 0, { 7, 13 } },
@@ -78,6 +82,7 @@ namespace game::vrlayout {
             { "Walk", "Andar", "Click: crouch", "Clique: agachar", 41, -12, { -5, 41 } },
             Menu,
             { "Inventory", "Inventário", "Hold: quick load", "Segurar: carregar", 66, -4, { 6, 55 }, 5.5f },
+            RestLeft,
             { "Augmentation wheel", "Roda de implantes", "Hold", "Segurar", 88, 6, { 10, 88 } },
         };
 
@@ -87,17 +92,18 @@ namespace game::vrlayout {
             { "Turn", "Virar", "Up: ammo. Down: drop", "Cima: balas. Baixo: largar", 38, -12, { -5, 38 } },
             { "Laser sight", "Mira laser", "Click. Hold: walk or run", "Clique. Segurar: correr", 51, -9, { -5, 46 } },
             { "Use or pick up", "Usar ou pegar", "Hold: put item away", "Segurar: guardar item", 66, -4, { 6, 55 }, 5.5f },
+            RestRight,
             { "Reload", "Recarregar", "Hold: item wheel", "Segurar: roda de itens", 88, 6, { 10, 88 } },
         };
 
         // For a left-handed player the controllers exchange their lists, but the menu button is always on the left one.
 #ifdef _WIN32
         constexpr Label MenuAB { Menu.text, Menu.textPt, "A and B together", "A e B juntos", Menu.lane, Menu.turn, Menu.button };
-        constexpr Label OtherLeft[] = { RightHand[0], RightHand[1], RightHand[2], RightHand[3], RightHand[4], RightHand[5] };
-        constexpr Label OtherRight[] = { LeftHand[0], LeftHand[1], LeftHand[2], MenuAB, LeftHand[4], LeftHand[5] };
+        constexpr Label OtherLeft[] = { RightHand[0], RightHand[1], RightHand[2], RightHand[3], RightHand[4], RestLeft, RightHand[6] };
+        constexpr Label OtherRight[] = { LeftHand[0], LeftHand[1], LeftHand[2], MenuAB, LeftHand[4], RestRight, LeftHand[6] };
 #else
-        constexpr Label OtherLeft[] = { RightHand[0], RightHand[1], RightHand[2], RightHand[3], Menu, RightHand[4], RightHand[5] };
-        constexpr Label OtherRight[] = { LeftHand[0], LeftHand[1], LeftHand[2], LeftHand[4], LeftHand[5] };
+        constexpr Label OtherLeft[] = { RightHand[0], RightHand[1], RightHand[2], RightHand[3], Menu, RightHand[4], RestLeft, RightHand[6] };
+        constexpr Label OtherRight[] = { LeftHand[0], LeftHand[1], LeftHand[2], LeftHand[4], RestRight, LeftHand[6] };
 #endif
 
         // Places on a game controller, seen from the front and measured from its middle. The right side has no mirror image here.

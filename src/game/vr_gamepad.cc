@@ -1,5 +1,6 @@
 #include "game/vr_layout.h"
 #include "game/vr_play.h"
+#include "game/vr_wheel.h"
 
 namespace game {
     namespace {
@@ -73,7 +74,8 @@ namespace game {
         // A stick that is slightly off its middle does not count.
         constexpr float moved = 0.3f;
         const bool hands = std::any_of(vrHands.begin(), vrHands.end(), [](const vr::HandState& hand) {
-            return hand.buttons || std::hypot(hand.stickX, hand.stickY) > moved;
+            // A thumb may lie on its rest without playing.
+            return (hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || std::hypot(hand.stickX, hand.stickY) > moved;
         });
         std::array<int, SDL_GAMEPAD_AXIS_COUNT> axes {};
         bool pad = false;
@@ -88,6 +90,8 @@ namespace game {
         }
         vrPadUsed = gamepad && !hands && (pad || vrPadUsed);
         vrlayout::follow(vrPadUsed ? vrlayout::Gamepad : vrlayout::Motion, hands || pad);
+        // A game controller switches an augmentation right on the wheel, so none is selected there.
+        vrwheel::select(vrPadUsed ? -1 : vrAugSlot);
         if (vrPadUsed != before) {
             SDL_Log("DeusExXR_VR: played with %s", vrPadUsed ? "a game controller" : "the headset's controllers");
         }

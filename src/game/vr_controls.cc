@@ -839,6 +839,20 @@ namespace game {
             dx::deusexplayer::bCrouchOn(player) = vrCrouch ? 1u : 0u;
             dx::deusexplayer::bWasCrouchOn(player) = vrCrouch ? 1u : 0u;
         }
+        // A double tap on a thumb rest steps through the belt: the left controller goes back, the right one on.
+        for (const bool right : { false, true }) {
+            double& last = vrRestTimes[right ? 1 : 0];
+            if (!vrPressed(vrSide(right), vr::BUTTON_ThumbRest)) {
+                continue;
+            }
+            if (last >= 0 && viewportTime - last < 0.4) {
+                last = -1;
+                vrCommand(right ? "NextBeltItem" : "PrevBeltItem");
+                SDL_Log("DeusExXR_VR: %s belt item", right ? "next" : "previous");
+            } else {
+                last = viewportTime;
+            }
+        }
         // X and Y: a tap opens a window, holding them loads and saves.
         const bool menu = vrPressed(0, vr::BUTTON_Menu);
         // SteamVR keeps the menu button for itself, so on a PC both buttons together do the same.

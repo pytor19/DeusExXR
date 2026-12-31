@@ -430,6 +430,8 @@ namespace game {
         VrHold vrSaveHold;
         VrHold vrStashHold;
         VrHold vrClickHold;
+        // When the left and the right thumb rest were last touched.
+        std::array<double, 2> vrRestTimes { -1, -1 };
         VrHold vrAugHold;
         bool vrStashes = false;
         bool vrSetsDown = false;

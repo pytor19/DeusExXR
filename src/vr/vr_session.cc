@@ -107,7 +107,7 @@ namespace vr {
         XrAction triggerAction = XR_NULL_HANDLE;
         XrAction gripAction = XR_NULL_HANDLE;
         XrAction vibrateAction = XR_NULL_HANDLE;
-        std::array<std::pair<XrAction, uint32_t>, 4> buttonActions {};
+        std::array<std::pair<XrAction, uint32_t>, 5> buttonActions {};
         std::array<XrPath, 2> handPaths {};
         std::array<XrSpace, 2> aimSpaces {};
         std::array<uint32_t, 2> pulled {};
@@ -285,7 +285,8 @@ namespace vr {
         buttonActions[0].second = BUTTON_Stick;
         buttonActions[1].second = BUTTON_Lower;
         buttonActions[2].second = BUTTON_Upper;
-        buttonActions[3].second = BUTTON_Menu;
+        buttonActions[3].second = BUTTON_ThumbRest;
+        buttonActions[4].second = BUTTON_Menu;
         if (!create(XR_ACTION_TYPE_POSE_INPUT, "aim", "Point", aimAction)
             || !create(XR_ACTION_TYPE_VECTOR2F_INPUT, "stick", "Thumbstick", stickAction)
             || !create(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger", triggerAction)
@@ -294,7 +295,8 @@ namespace vr {
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "stick_click", "Thumbstick click", buttonActions[0].first)
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "lower_button", "Lower button", buttonActions[1].first)
             || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "upper_button", "Upper button", buttonActions[2].first)
-            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "menu_button", "Menu", buttonActions[3].first)) {
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "thumb_rest", "Thumb rest", buttonActions[3].first)
+            || !create(XR_ACTION_TYPE_BOOLEAN_INPUT, "menu_button", "Menu", buttonActions[4].first)) {
             return false;
         }
         if (!suggest("/interaction_profiles/oculus/touch_controller", {
@@ -312,7 +314,9 @@ namespace vr {
                 { buttonActions[1].first, "/user/hand/right/input/a/click" },
                 { buttonActions[2].first, "/user/hand/left/input/y/click" },
                 { buttonActions[2].first, "/user/hand/right/input/b/click" },
-                { buttonActions[3].first, "/user/hand/left/input/menu/click" },
+                { buttonActions[3].first, "/user/hand/left/input/thumbrest/touch" },
+                { buttonActions[3].first, "/user/hand/right/input/thumbrest/touch" },
+                { buttonActions[4].first, "/user/hand/left/input/menu/click" },
                 { vibrateAction, "/user/hand/left/output/haptic" },
                 { vibrateAction, "/user/hand/right/output/haptic" },
             })) {
@@ -335,6 +339,8 @@ namespace vr {
                 { buttonActions[1].first, "/user/hand/right/input/a/click" },
                 { buttonActions[2].first, "/user/hand/left/input/b/click" },
                 { buttonActions[2].first, "/user/hand/right/input/b/click" },
+                { buttonActions[3].first, "/user/hand/left/input/trackpad/touch" },
+                { buttonActions[3].first, "/user/hand/right/input/trackpad/touch" },
                 { vibrateAction, "/user/hand/left/output/haptic" },
                 { vibrateAction, "/user/hand/right/output/haptic" },
             });
