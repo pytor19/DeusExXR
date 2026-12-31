@@ -126,7 +126,7 @@ namespace game::vrlayout {
             { "Reload", "Recarregar", "", "", -13, 58, { 53.5f, -13 }, 5.5f },
             { "Jump", "Pular", "", "", -1.5f, 48, { 42, -1.5f }, 5.5f },
             { "Use or pick up", "Usar ou pegar", "Drops a carried object", "Larga o que carrega", 7, 35, { 30.5f, -13 }, 5.5f },
-            { "Turn", "Virar", "Click: run. Hold: laser", "Clique: correr. Segurar: laser", 19, 32, { 24, 12 } },
+            { "Aim and turn", "Mirar e virar", "Click: run. Hold: laser", "Clique: correr. Segurar: laser", 19, 32, { 24, 12 } },
         };
 
         // The picture lies on the page's background, in the units of the game's screens.

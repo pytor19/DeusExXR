@@ -69,7 +69,6 @@ namespace game {
         vrPadMove = {};
         vrPadTurn = 0;
         vrPadScroll = 0;
-        vrPadAim = vrHead;
         const bool before = vrPadUsed;
         // A stick that is slightly off its middle does not count.
         constexpr float moved = 0.3f;
@@ -99,6 +98,11 @@ namespace game {
         if (vrPadUsed != before) {
             SDL_Log("DeusExXR_VR: played with %s", vrPadUsed ? "a game controller" : "the headset's controllers");
         }
+        dx::UObject* player = vrPlayer();
+        if (!vrPadUsed || !vrPlaying(player)) {
+            vrPadAimed = false;
+        }
+        vrPadPoint(0, 0);
         if (!vrPadUsed) {
             return;
         }
@@ -129,18 +133,49 @@ namespace game {
         if (!vrPadWheel()) {
             // The player's own setting for the speed counts here too. Its usual value turns as fast as the headset's controllers do.
             const float usual = dx::console::GamepadSettings {}.rightScale;
-            dx::console::shapeStick(axes[SDL_GAMEPAD_AXIS_RIGHTX], 0, settings.rightDeadzone, settings.rightCurve, settings.rightScale / usual, x, y);
-            vrPadTurn = x / 1000.0f * std::fmin(delta, 0.05f) * VrTurnSpeed * 65536.0f / 360.0f;
+            dx::console::shapeStick(axes[SDL_GAMEPAD_AXIS_RIGHTX], -axes[SDL_GAMEPAD_AXIS_RIGHTY], settings.rightDeadzone, settings.rightCurve, settings.rightScale / usual, x, y);
+            // A scope magnifies the movement as well.
+            const float zoom = player && vrScopeView(player) ? std::fmax(vr::scopeZoom(dx::pawn::FovAngle(player)), 1.0f) : 1.0f;
+            const float step = std::fmin(delta, 0.05f) * VrTurnSpeed * dx::Pi / 180.0f / 1000.0f / zoom;
+            vrPadPoint(x * step, (settings.invertLookY ? -y : y) * step * 0.5f);
         }
-        // Beside the chin and turned in a little, so that the item points at what the head aims at.
+        // Beside the chin and turned in a little, so that the item points at the crosshair.
         vr::HandState& hand = vrHands[1];
         hand.tracked = true;
-        hand.aim = vrHead;
-        hand.aim.position = vrHead.position + vrHead.right * (vrLeftHanded ? -0.16f : 0.16f) - vrHead.up * 0.2f - vrHead.back * 0.34f;
-        const dx::Vector target = vrHead.position - vrHead.back * 6.0f;
+        hand.aim = vrPadAim;
+        hand.aim.position = vrHead.position + vrPadAim.right * (vrLeftHanded ? -0.16f : 0.16f) - vrPadAim.up * 0.2f - vrPadAim.back * 0.34f;
+        const dx::Vector target = vrHead.position - vrPadAim.back * 6.0f;
         hand.aim.back = (hand.aim.position - target).normal();
-        hand.aim.right = vrHead.up.cross(hand.aim.back).normal();
+        hand.aim.right = vrPadAim.up.cross(hand.aim.back).normal();
         hand.aim.up = hand.aim.back.cross(hand.aim.right);
+    }
+
+    // The right stick aims: sideways it turns the player, which also brings the crosshair back to the middle of the view, and
+    // up and down it moves the crosshair. The head looks around freely, but the crosshair never leaves the view.
+    void VrPlay::vrPadPoint(float right, float up)
+    {
+        const float headYaw = std::atan2(vrHead.back.x, vrHead.back.z);
+        const float headPitch = std::asin(std::clamp(-vrHead.back.y, -1.0f, 1.0f));
+        if (!vrPadAimed) {
+            vrPadYaw = headYaw;
+            vrPadPitch = headPitch;
+            vrPadAimed = true;
+        }
+        const float degree = dx::Pi / 180.0f;
+        const float side = std::fmin(std::atan(std::fmin(std::fabs(vrHead.tanLeft), std::fabs(vrHead.tanRight))) * 0.6f, 20.0f * degree)
+            / std::fmax(std::cos(headPitch), 0.3f);
+        const float rise = std::fmin(std::atan(std::fmin(std::fabs(vrHead.tanUp), std::fabs(vrHead.tanDown))) * 0.75f, 20.0f * degree);
+        const float before = std::clamp(std::remainder(headYaw - vrPadYaw, 2.0f * dx::Pi), -side, side);
+        const float after = before * std::exp(-std::fabs(right) / (15.0f * degree));
+        // The aim turns by just as much as the stick says, and the view turns more or less to catch up.
+        vrPadTurn = (right + before - after) * 32768.0f / dx::Pi;
+        vrPadYaw = headYaw - after;
+        vrPadPitch = std::clamp(std::clamp(vrPadPitch + up, headPitch - rise, headPitch + rise), -88.0f * degree, 88.0f * degree);
+        const float level = std::cos(vrPadPitch);
+        vrPadAim = vrHead;
+        vrPadAim.back = { std::sin(vrPadYaw) * level, -std::sin(vrPadPitch), std::cos(vrPadYaw) * level };
+        vrPadAim.right = { std::cos(vrPadYaw), 0, -std::sin(vrPadYaw) };
+        vrPadAim.up = vrPadAim.back.cross(vrPadAim.right);
     }
 
     // The game's own gamepad support opens the wheels then.

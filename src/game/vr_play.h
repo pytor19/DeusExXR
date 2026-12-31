@@ -163,6 +163,7 @@ namespace game {
 
         // A game controller instead of the headset's own
         void vrReadGamepad(float delta);
+        void vrPadPoint(float right, float up);
         void vrPadInput(dx::UObject* player, float delta);
         bool vrPadWheel() const;
         bool vrPadVibrates(float left, float right, float seconds);
@@ -382,6 +383,10 @@ namespace game {
         vr::Stick vrPadMove;
         float vrPadTurn = 0;
         vr::EyePose vrPadAim;
+        // Where the crosshair is, as seen from the player's own room.
+        float vrPadYaw = 0;
+        float vrPadPitch = 0;
+        bool vrPadAimed = false;
         SDL_Joystick* vrTestPad = nullptr;
         dx::Vector vrMenuPosition;
         bool vrMenuIsAnswers = false;

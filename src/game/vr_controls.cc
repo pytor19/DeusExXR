@@ -604,6 +604,7 @@ namespace game {
                 vrMenuPlaced = false;
                 vrShot = {};
                 vrLeanStart = true;
+                vrPadAimed = false;
                 SDL_Log("DeusExXR_VR: recentred");
             }
         }

@@ -105,9 +105,11 @@ namespace game {
             if (dx::UObject* hero = vrPlayer()) {
                 dx::UObject* held = dx::deusexplayer::inHand(hero);
                 const dx::Vector place = dx::actor::Location(hero);
-                SDL_Log("DeusExXR_VR: pad %d, body %.0f degrees, at %.0f %.0f %.0f, crouched %d, wheel %d, window %d, holding %s", vrPadUsed ? 1 : 0,
+                SDL_Log("DeusExXR_VR: pad %d, body %.0f degrees, at %.0f %.0f %.0f, crouched %d, wheel %d, window %d, holding %s, crosshair %.0f right %.0f up of the head", vrPadUsed ? 1 : 0,
                     static_cast<double>(std::fmod(vrBodyYaw, 65536.0f) * 360.0f / 65536.0f), static_cast<double>(place.x), static_cast<double>(place.y), static_cast<double>(place.z),
-                    dx::pawn::bDuck(hero) ? 1 : 0, vrPadWheel() ? 1 : 0, vrGui ? 1 : 0, held ? held->cls->name.str().c_str() : "nothing");
+                    dx::pawn::bDuck(hero) ? 1 : 0, vrPadWheel() ? 1 : 0, vrGui ? 1 : 0, held ? held->cls->name.str().c_str() : "nothing",
+                    static_cast<double>(std::remainder(std::atan2(vrHead.back.x, vrHead.back.z) - vrPadYaw, 2.0f * dx::Pi) * 180.0f / dx::Pi),
+                    static_cast<double>((vrPadPitch + std::asin(std::clamp(vrHead.back.y, -1.0f, 1.0f))) * 180.0f / dx::Pi));
             }
             return true;
         }
