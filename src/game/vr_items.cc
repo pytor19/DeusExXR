@@ -17,6 +17,7 @@ namespace game {
         // medkit or the gas mask, stays in the middle and low, in front of the chest.
         dx::UClass* pickup = dx::objects::findClass("DeusEx.DeusExPickup");
         dx::UClass* tool = dx::objects::findClass("DeusEx.SkilledTool");
+        vrMirrorsItem = false;
         if (player && vrOwnsView(player) && pickup && tool && actor->cls->isChildOf(pickup) && !actor->cls->isChildOf(tool)) {
             if (vrScopeView(player)) {
                 return;
@@ -32,15 +33,21 @@ namespace game {
             dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes({ {}, turn(item.xAxis), turn(item.yAxis), turn(item.zAxis) });
             dx::actor::DrawScale(actor) = size * VrBareScale;
         } else if (player && vrHands[1].tracked && vrOwnsView(player)) {
+            // The game shows a right hand. A left-handed player gets its mirror image.
+            vrMirrorsItem = vrLeftHanded;
+            const float side = vrMirrorsItem ? -1.0f : 1.0f;
             const vr::EyeCamera hand = vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[1].aim);
             const dx::Vector eyes = dx::actor::Location(player) + dx::Vector { 0, 0, dx::pawn::EyeHeight(player) };
             const dx::Coords aim = dx::rotationAxes(dx::pawn::ViewRotation(player));
             const dx::Coords item = dx::rotationAxes(rotation);
             auto turn = [&](const dx::Vector& v) {
-                return dx::untransformVector(hand.axes, dx::transformVector(aim, v));
+                const dx::Vector seen = dx::transformVector(aim, v);
+                return dx::untransformVector(hand.axes, { seen.x, seen.y * side, seen.z });
             };
-            const dx::Coords turned { {}, turn(item.xAxis), turn(item.yAxis), turn(item.zAxis) };
-            const dx::Vector offset = dx::transformVector(aim, location - eyes) - vrGrip;
+            // The mesh itself is mirrored when it is drawn.
+            const dx::Coords turned { {}, turn(item.xAxis), turn(item.yAxis) * side, turn(item.zAxis) };
+            dx::Vector offset = dx::transformVector(aim, location - eyes) - vrGrip;
+            offset.y *= side;
             dx::actor::Location(actor) = hand.location + dx::untransformVector(hand.axes, offset);
             dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
             vrFindLaserMount(actor);
@@ -58,7 +65,7 @@ namespace game {
         if (player && vrEnhanced && vrCloaked(player)) {
             drawVrCloaked(actor, eye);
         } else {
-            renderer->drawEyeActor(actor, eye);
+            renderer->drawEyeActor(actor, eye, vrMirrorsItem);
         }
         if (flash) {
             dx::actor::MultiSkins(actor, 2) = flash;
@@ -81,7 +88,7 @@ namespace game {
         const dx::Coords axes = dx::rotationAxes(dx::actor::Rotation(item));
         const dx::Vector origin = dx::actor::Location(item) + dx::actor::PrePivot(item);
         const float size = dx::actor::DrawScale(item);
-        auto turn = [&](const dx::Vector& v) { return dx::untransformVector(axes, v); };
+        auto turn = [&](const dx::Vector& v) { return dx::untransformVector(axes, { v.x, vrMirrorsItem ? -v.y : v.y, v.z }); };
         vrItem.actor = item;
         vrItem.time = world->timeSeconds;
         vrItem.muzzle = origin + turn(places.muzzle) * size;
@@ -127,7 +134,10 @@ namespace game {
         dx::actor::Style(vrGunPart) = solid;
         dx::actor::Mesh(vrGunPart) = mesh;
         dx::actor::Location(vrGunPart) = place;
-        dx::actor::Rotation(vrGunPart) = dx::actorselect::rotatorFromAxes(vrItem.axes);
+        // Both sides of a part are the same, so it needs no mirror image, only axes that belong together.
+        dx::Coords axes = vrItem.axes;
+        axes.yAxis = axes.yAxis * (vrMirrorsItem ? -1.0f : 1.0f);
+        dx::actor::Rotation(vrGunPart) = dx::actorselect::rotatorFromAxes(axes);
         dx::actor::DrawScale(vrGunPart) = scale;
         dx::actor::ScaleGlow(vrGunPart) = dx::actor::ScaleGlow(gun);
         dx::actor::AmbientGlow(vrGunPart) = dx::actor::AmbientGlow(gun);
@@ -211,7 +221,7 @@ namespace game {
         dx::UObject* shimmer = dx::objects::loadObject(staticName, dx::objects::findClass("Engine.Texture"));
         const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(actor));
         if (!shimmer || !mesh) {
-            renderer->drawEyeActor(actor, eye);
+            renderer->drawEyeActor(actor, eye, vrMirrorsItem);
             return;
         }
         // Parts that glow, such as the muzzle flash, stay as they are.
@@ -237,7 +247,7 @@ namespace game {
         dx::actor::Style(actor) = translucentStyle;
         dx::actor::ScaleGlow(actor) = brightness;
         dx::actor::bUnlit(actor) = 1;
-        renderer->drawEyeActor(actor, eye);
+        renderer->drawEyeActor(actor, eye, vrMirrorsItem);
         for (int i = 0; i < 8; i++) {
             dx::actor::MultiSkins(actor, i) = skins[static_cast<size_t>(i)];
         }
@@ -272,7 +282,8 @@ namespace game {
         }
         std::vector<dx::Vector> pose;
         mesh->framePose(dx::actor::AnimSequence(gun), dx::actor::AnimFrame(gun), pose);
-        const dx::Vector place = (pose[static_cast<size_t>(mount->corners[0])] + pose[static_cast<size_t>(mount->corners[1])]) * 0.5f + mount->offset;
+        dx::Vector place = (pose[static_cast<size_t>(mount->corners[0])] + pose[static_cast<size_t>(mount->corners[1])]) * 0.5f + mount->offset;
+        place.y *= vrMirrorsItem ? -1.0f : 1.0f;
         const dx::Vector turned = dx::untransformVector(dx::rotationAxes(dx::actor::Rotation(gun)), place);
         vrLaserMount = dx::actor::Location(gun) + dx::actor::PrePivot(gun) + turned * dx::actor::DrawScale(gun);
         return true;

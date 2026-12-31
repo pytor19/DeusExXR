@@ -1,4 +1,5 @@
 #include "game/vr_layout.h"
+#include "game/vr_graphics.h"
 
 #include "core/config.h"
 #include "core/objects.h"
@@ -72,43 +73,51 @@ namespace game::vrlayout {
 
         // Places on the left controller, seen from above: x to the right and y towards the player. The right one is its mirror image.
         constexpr Label LeftHand[] = {
-            { "Augmentation on or off", "Ligar ou desligar implante", "", "", 13, 0, { 7, 13 } },
+            { "Augmentation on or off", "Ligar ou desligar implante", "Hold: scope or laser", "Segurar: mira ou laser", 13, 0, { 7, 13 } },
             { "Goals", "Objetivos", "Hold: quick save", "Segurar: salvar", 27, 3, { 16, 45 }, 5.5f },
             { "Walk", "Andar", "Click: crouch", "Clique: agachar", 41, -12, { -5, 41 } },
             Menu,
             { "Inventory", "Inventário", "Hold: quick load", "Segurar: carregar", 66, -4, { 6, 55 }, 5.5f },
-            { "Walk or run", "Andar ou correr", "Double tap", "Dois toques", 74, 15, { 28, 60 } },
             { "Augmentation wheel", "Roda de implantes", "Hold", "Segurar", 88, 6, { 10, 88 } },
         };
 
         constexpr Label RightHand[] = {
             { "Fire or use item", "Atirar ou usar item", "Throws a carried object", "Arremessa o que carrega", 13, 0, { 7, 13 } },
             { "Jump", "Pular", "", "", 27, 3, { 16, 45 }, 5.5f },
-            { "Turn", "Virar", "Up: throw, down: drop", "Cima: lança, baixo: larga", 38, -12, { -5, 38 } },
-            { "Change ammunition", "Trocar munição", "Click. Hold: laser sight", "Clique. Segurar: laser", 51, -9, { -5, 46 } },
+            { "Turn", "Virar", "Up: ammo. Down: drop", "Cima: balas. Baixo: largar", 38, -12, { -5, 38 } },
+            { "Walk or run", "Andar ou correr", "Click. Hold: laser sight", "Clique. Segurar: laser", 51, -9, { -5, 46 } },
             { "Use or pick up", "Usar ou pegar", "Hold: put item away", "Segurar: guardar item", 66, -4, { 6, 55 }, 5.5f },
-            { "Scope or binoculars", "Mira ou binóculos", "Double tap", "Dois toques", 74, 15, { 28, 60 } },
             { "Reload", "Recarregar", "Hold: item wheel", "Segurar: roda de itens", 88, 6, { 10, 88 } },
         };
+
+        // For a left-handed player the controllers exchange their lists, but the menu button is always on the left one.
+#ifdef _WIN32
+        constexpr Label MenuAB { Menu.text, Menu.textPt, "A and B together", "A e B juntos", Menu.lane, Menu.turn, Menu.button };
+        constexpr Label OtherLeft[] = { RightHand[0], RightHand[1], RightHand[2], RightHand[3], RightHand[4], RightHand[5] };
+        constexpr Label OtherRight[] = { LeftHand[0], LeftHand[1], LeftHand[2], MenuAB, LeftHand[4], LeftHand[5] };
+#else
+        constexpr Label OtherLeft[] = { RightHand[0], RightHand[1], RightHand[2], RightHand[3], Menu, RightHand[4], RightHand[5] };
+        constexpr Label OtherRight[] = { LeftHand[0], LeftHand[1], LeftHand[2], LeftHand[4], LeftHand[5] };
+#endif
 
         // Places on a game controller, seen from the front and measured from its middle. The right side has no mirror image here.
         constexpr Label PadLeft[] = {
             { "Scope or laser sight", "Mira ou laser", "Hold for the scope", "Segurar para a mira", -51, -56, { -47, -51 } },
             { "Item wheel", "Roda de itens", "Hold", "Segurar", -38.5f, -58, { -48, -38.5f } },
-            { "Inventory and goals", "Inventário e objetivos", "", "", -28, -24, { -9, -13 } },
+            { "Inventory and goals", "Inventário e objetivos", "Hold: quick save", "Segurar: salvar", -28, -24, { -9, -13 } },
             { "Walk", "Andar", "Click: crouch", "Clique: agachar", -12, -54, { -42, -12 } },
             { "Items 1 to 4", "Itens 1 a 4", "Up, left, right, down", "Cima, esq., dir., baixo", 8, -36, { -30, 8 } },
         };
 
         constexpr Label PadRight[] = {
-            { "Fire or use item", "Atirar ou usar item", "", "", -51, 56, { 47, -51 } },
+            { "Fire or use item", "Atirar ou usar item", "Throws a carried object", "Arremessa o que carrega", -51, 56, { 47, -51 } },
             { "Augmentation wheel", "Roda de implantes", "Hold", "Segurar", -38.5f, 58, { 48, -38.5f } },
-            { "Game menu", "Menu do jogo", "", "", -32.5f, 27, { 9, -13 } },
+            { "Game menu", "Menu do jogo", "Hold: quick load", "Segurar: carregar", -32.5f, 27, { 9, -13 } },
             { "Change ammunition", "Trocar munição", "", "", -24.5f, 48, { 42, -24.5f }, 5.5f },
             { "Reload", "Recarregar", "", "", -13, 58, { 53.5f, -13 }, 5.5f },
             { "Jump", "Pular", "", "", -1.5f, 48, { 42, -1.5f }, 5.5f },
             { "Use or pick up", "Usar ou pegar", "", "", 7, 35, { 30.5f, -13 }, 5.5f },
-            { "Turn", "Virar", "Aim with your head", "Mire com a cabeça", 19, 32, { 24, 12 } },
+            { "Turn", "Virar", "Click: run. Hold: laser", "Clique: correr. Segurar: laser", 19, 32, { 24, 12 } },
         };
 
         // The picture lies on the page's background, in the units of the game's screens.
@@ -168,6 +177,10 @@ namespace game::vrlayout {
             if (device == Gamepad) {
                 return { Column { PadLeft, std::size(PadLeft), PadPlaced, false, PadText, PadText + 26 },
                     Column { PadRight, std::size(PadRight), PadPlaced, true, PanelWidth - PadText, PanelWidth - PadText - 26 } };
+            }
+            if (vrgraphics::leftHanded()) {
+                return { Column { OtherLeft, std::size(OtherLeft), LeftPlaced, false, HandWidth, HandWidth + 19 },
+                    Column { OtherRight, std::size(OtherRight), RightPlaced, true, PanelWidth - HandWidth, PanelWidth - HandWidth - 19 } };
             }
             return { Column { LeftHand, std::size(LeftHand), LeftPlaced, false, HandWidth, HandWidth + 19 },
                 Column { RightHand, std::size(RightHand), RightPlaced, true, PanelWidth - HandWidth, PanelWidth - HandWidth - 19 } };
@@ -386,8 +399,8 @@ namespace game::vrlayout {
                 Colours colours;
                 dx::UTexture* texture = nullptr;
             };
-            static std::array<Kept, 2> kept;
-            Kept& known = kept[static_cast<size_t>(device)];
+            static std::array<Kept, 3> kept;
+            Kept& known = kept[device == Motion && vrgraphics::leftHanded() ? 2 : static_cast<size_t>(device)];
             if (known.texture && known.colours == c) {
                 return known.texture;
             }
@@ -500,10 +513,19 @@ namespace game::vrlayout {
                     const bool detailed = label.detail[0] != '\0';
                     const float top = side.middle(i) - (detailed ? smallHeight : smallHeight / 2);
                     text(small, c.text, align, left, top, width, portuguese ? label.textPt : label.text);
-                    if (detailed) {
+                    if (detailed && vrgraphics::twoHanded() && label.text == LeftHand[std::size(LeftHand) - 1].text && device == Motion) {
+                        text(small, c.detail, align, left, top + smallHeight, width, portuguese ? "Na arma: firmar a mira" : "At the gun: steady aim");
+                    } else if (detailed) {
                         text(small, c.detail, align, left, top + smallHeight, width, portuguese ? label.detailPt : label.detail);
                     }
                 }
+            }
+            if (device == Motion && vrgraphics::eyeScope()) {
+                // A movement instead of a button, so it stands below both controllers.
+                const float top = PanelHeight - 2 * smallHeight - 2;
+                text(small, c.text, dx::extension::HALIGN_Center, HandWidth, top, PanelWidth - 2 * HandWidth, portuguese ? "Mira" : "Scope");
+                text(small, c.detail, dx::extension::HALIGN_Center, HandWidth, top + smallHeight, PanelWidth - 2 * HandWidth,
+                    portuguese ? "Leve a arma ou o binóculo ao olho" : "Raise the weapon or binoculars to your eye");
             }
             auto letter = [&](const Placed& on, Point button, const char* which) {
                 const Point place = on.at(button);

@@ -1503,7 +1503,7 @@ namespace {
         {
             for (size_t i = 0; i < kControllerButtons.size(); i++) {
                 uint32_t bit = 1u << static_cast<uint32_t>(i);
-                if (prevControllerButtons & bit) {
+                if ((prevControllerButtons & bit) && !(vrGame && vrGame->takesPadButton(kControllerButtons[i].second, false))) {
                     handleKey(kControllerButtons[i].second, false);
                 }
             }
@@ -1772,7 +1772,7 @@ namespace {
                 if (nowDown != wasDown) {
                     if (touchOverlay.isEditorOpen()) {
                         touchOverlay.handleEditorControllerButton(kControllerButtons[i].first, nowDown);
-                    } else {
+                    } else if (!(vrGame && vrGame->takesPadButton(kControllerButtons[i].second, nowDown))) {
                         handleKey(kControllerButtons[i].second, nowDown);
                     }
                 }

@@ -2,6 +2,66 @@
 #include "game/vr_play.h"
 
 namespace game {
+    namespace {
+        constexpr uint32_t vrPadBit(uint8_t key)
+        {
+            return 1u << (key - dx::IK_Joy1);
+        }
+    }
+
+    // The buttons that need more than the game's own gamepad support: Back, Start and both sticks, and the use button
+    // while something is carried. A press in a menu or while a wheel is open stays with the game, and so does its release.
+    bool VrPlay::takesPadButton(uint8_t key, bool pressed)
+    {
+        if (key < dx::IK_Joy1 || key > dx::IK_Joy10) {
+            return false;
+        }
+        const uint32_t bit = vrPadBit(key);
+        if (!pressed) {
+            const bool taken = (vrPadTaken & bit) != 0;
+            vrPadTaken &= ~bit;
+            return taken;
+        }
+        dx::UObject* player = vrPlayer();
+        const uint32_t* wheel = vrField<uint32_t>(vrRadial(), "bOpen");
+        if (!vrSession || vrAway || !player || dx::extension::isPointerNeeded() || !vrPlaying(player) || (wheel && *wheel)) {
+            return false;
+        }
+        bool takes = key == dx::IK_Joy7 || key == dx::IK_Joy8 || key == dx::IK_Joy9 || key == dx::IK_Joy10;
+        if (key == dx::IK_Joy3) {
+            dx::UObject* item = dx::deusexplayer::inHand(player);
+            dx::UClass* body = dx::objects::findClass("DeusEx.POVCorpse");
+            takes = dx::pawn::carriedDecoration(player) || (body && item && item->isA(body));
+        }
+        if (takes) {
+            vrPadTaken |= bit;
+        }
+        return takes;
+    }
+
+    // Back and Start keep what a tap does, and holding them saves and loads. The right trigger throws what is carried.
+    void VrPlay::vrPadInput(dx::UObject* player, float delta)
+    {
+        if (vrPadPulled && dx::pawn::carriedDecoration(player) && !dx::deusexplayer::bSpyDroneActive(player)) {
+            dropHeld(false);
+        }
+        const bool back = (vrPadTaken & vrPadBit(dx::IK_Joy7)) != 0;
+        const bool start = (vrPadTaken & vrPadBit(dx::IK_Joy8)) != 0;
+        const VrPress save = vrTapOrHold(vrPadBackHold, back && !vrPadBack, back, delta, VrSaveSeconds);
+        const VrPress load = vrTapOrHold(vrPadStartHold, start && !vrPadStart, start, delta, VrSaveSeconds);
+        vrPadBack = back;
+        vrPadStart = start;
+        if (save == VrPress::Tap) {
+            vrTapKey(dx::IK_Joy7);
+        } else if (load == VrPress::Tap) {
+            vrTapKey(dx::IK_Joy8);
+        } else if (save == VrPress::Hold) {
+            vrQuickSave(player);
+        } else if (load == VrPress::Hold) {
+            vrQuickLoad(player);
+        }
+    }
+
     // Buttons and triggers reach the game the way they do without a headset. The sticks and the aim need the head.
     void VrPlay::vrReadGamepad(float delta)
     {
@@ -10,10 +70,10 @@ namespace game {
         vrPadScroll = 0;
         vrPadAim = vrHead;
         const bool before = vrPadUsed;
-        // A resting thumb and a stick that is slightly off its middle do not count.
+        // A stick that is slightly off its middle does not count.
         constexpr float moved = 0.3f;
         const bool hands = std::any_of(vrHands.begin(), vrHands.end(), [](const vr::HandState& hand) {
-            return (hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || std::hypot(hand.stickX, hand.stickY) > moved;
+            return hand.buttons || std::hypot(hand.stickX, hand.stickY) > moved;
         });
         std::array<int, SDL_GAMEPAD_AXIS_COUNT> axes {};
         bool pad = false;
@@ -35,6 +95,19 @@ namespace game {
             return;
         }
         vrHands = {};
+        // These three do the same as on the headset's controllers: crouch, walk or laser, and setting down what is carried.
+        if (vrPadTaken & vrPadBit(dx::IK_Joy9)) {
+            vrHands[0].buttons |= vr::BUTTON_Stick;
+        }
+        if (vrPadTaken & vrPadBit(dx::IK_Joy10)) {
+            vrHands[1].buttons |= vr::BUTTON_Stick;
+        }
+        if (vrPadTaken & vrPadBit(dx::IK_Joy3)) {
+            vrHands[1].buttons |= vr::BUTTON_Lower;
+        }
+        const bool pulls = axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] > 32767 / 2;
+        vrPadPulled = pulls && !vrPadPulls;
+        vrPadPulls = pulls;
         if (dx::extension::isPointerNeeded()) {
             vrPadScroll = static_cast<float>(-axes[SDL_GAMEPAD_AXIS_RIGHTY]) / 32767.0f;
             return;
@@ -55,7 +128,7 @@ namespace game {
         vr::HandState& hand = vrHands[1];
         hand.tracked = true;
         hand.aim = vrHead;
-        hand.aim.position = vrHead.position + vrHead.right * 0.16f - vrHead.up * 0.2f - vrHead.back * 0.34f;
+        hand.aim.position = vrHead.position + vrHead.right * (vrLeftHanded ? -0.16f : 0.16f) - vrHead.up * 0.2f - vrHead.back * 0.34f;
         const dx::Vector target = vrHead.position - vrHead.back * 6.0f;
         hand.aim.back = (hand.aim.position - target).normal();
         hand.aim.right = vrHead.up.cross(hand.aim.back).normal();

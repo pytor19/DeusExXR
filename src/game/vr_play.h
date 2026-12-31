@@ -68,6 +68,7 @@ namespace game {
         bool away() const override;
         bool frozen() const override;
         bool mirrorsWindow() const override;
+        bool takesPadButton(uint8_t key, bool pressed) override;
         bool ignores(const SDL_Event& event) const override;
         void canvasSize(int& width, int& height) const override;
         bool beginPicture(int width, int height) override;
@@ -132,12 +133,19 @@ namespace game {
         static bool vrInReach(const dx::Vector& place, const dx::Vector& eyes, const dx::Vector& head, const dx::Vector& hand);
         dx::UObject* vrItemAt(dx::UObject* player, const dx::Vector& shown, const dx::Vector& head, const dx::Vector& hand, bool nothingElse) const;
         dx::UObject* vrScopeView(dx::UObject* player) const;
-        void vrDropOrThrow(dx::UObject* player, int push, float delta);
-        void vrToggleScope(dx::UObject* player);
+        void vrStickPush(dx::UObject* player, int push, float delta);
+        void vrScopeOrLaser(dx::UObject* player);
         void vrTrackLean(dx::UObject* player);
         void vrLean(dx::UObject* player, float delta, bool playing);
         void vrReload(dx::UObject* player);
+        static VrPress vrTapOrHold(VrHold& hold, bool pressed, bool down, float delta, float seconds);
         VrPress vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta, float seconds = 0.25f);
+        void vrOrderHands();
+        size_t vrSide(bool right) const;
+        bool vrZoom(dx::UObject* player);
+        bool vrZooms(dx::UObject* player) const;
+        void vrRaiseScope(dx::UObject* player, float delta);
+        void vrSteadyGun(dx::UObject* player, float delta);
         dx::UObject* vrRadial() const;
         void vrWheels(dx::UObject* player, float delta);
         void vrOpenWheel(int hand);
@@ -152,6 +160,7 @@ namespace game {
 
         // A game controller instead of the headset's own
         void vrReadGamepad(float delta);
+        void vrPadInput(dx::UObject* player, float delta);
         bool vrPadWheel() const;
         bool vrPadVibrates(float left, float right, float seconds);
 
@@ -279,7 +288,24 @@ namespace game {
         bool vrAway = false;
         float vrTestSide = 0;
         float vrTestTilt = 0;
+        // The free hand, then the one that holds things: left and right, or the other way round for a left-handed player.
         std::array<vr::HandState, 2> vrHands {};
+        bool vrLeftHanded = false;
+        bool vrMirrorsItem = false;
+        bool vrEyeScope = false;
+        bool vrTwoHanded = false;
+        // The free hand is on the gun. Where it took hold, to the right of the barrel and above it, and where the gun points.
+        bool vrSteadies = false;
+        float vrSteadyRight = 0;
+        float vrSteadyUp = 0;
+        dx::Vector vrSteadyWay;
+        // Whether the weapon is at the eye, whether that opened the scope, and for how long it has been about to change.
+        bool vrRaised = false;
+        bool vrRaiseOpened = false;
+        bool vrRaiseReady = false;
+        float vrRaiseTime = 0;
+        // Things closer than this, in metres, do not call for a scope.
+        static constexpr float VrScopeNearest = 5.0f;
         std::array<uint32_t, 2> vrHeld {};
         std::array<uint32_t, 2> vrWasHeld {};
         std::array<uint32_t, 2> vrIgnored {};
@@ -357,9 +383,14 @@ namespace game {
         float vrScrollWait = 0;
         bool vrDragsList = false;
         float vrPadScroll = 0;
-        float vrAmmoTime = 0;
-        double vrRestTime = -1;
-        double vrScopeTime = -1;
+        // The game controller's buttons that are held and that the game does not get, one bit for each from IK_Joy1 on.
+        uint32_t vrPadTaken = 0;
+        bool vrPadBack = false;
+        bool vrPadStart = false;
+        bool vrPadPulled = false;
+        bool vrPadPulls = false;
+        VrHold vrPadBackHold;
+        VrHold vrPadStartHold;
         int vrPushWay = 0;
         float vrPushTime = 0;
         bool vrPushDone = true;
@@ -376,7 +407,6 @@ namespace game {
         float vrLeanEyes = 0;
         float vrLeanRise = 0;
         bool vrLeanStart = true;
-        bool vrAmmoPending = false;
         bool vrStartFacing = true;
         bool vrAimed = false;
         bool vrGui = false;
@@ -399,6 +429,8 @@ namespace game {
         VrHold vrLoadHold;
         VrHold vrSaveHold;
         VrHold vrStashHold;
+        VrHold vrClickHold;
+        VrHold vrAugHold;
         bool vrStashes = false;
         bool vrSetsDown = false;
         static constexpr float VrSaveSeconds = 0.6f;

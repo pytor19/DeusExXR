@@ -137,8 +137,11 @@ namespace game {
         *focusCol = column;
 
         const bool pull = vrPressed(vrPointerHand, vr::BUTTON_Trigger);
-        const bool pick = pull || vrPressed(1, vr::BUTTON_Lower);
-        const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) || (vrHeld[1] & vr::BUTTON_Lower);
+        // The letters stay on their own controllers for a left-handed player too.
+        const size_t buttonsAB = vrSide(true);
+        const size_t buttonsXY = vrSide(false);
+        const bool pick = pull || vrPressed(buttonsAB, vr::BUTTON_Lower);
+        const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) || (vrHeld[buttonsAB] & vr::BUTTON_Lower);
         const bool close = vrPressed(1, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Upper) || vrPressed(0, vr::BUTTON_Menu)
             || vrPressed(0, vr::BUTTON_Grip) || (pull && !onPanel);
         if (close) {
@@ -146,13 +149,13 @@ namespace game {
             return;
         }
         const bool onErase = row == lastRow && column == 1;
-        if (vrPressed(0, vr::BUTTON_Lower) || (pick && onErase)) {
+        if (vrPressed(buttonsXY, vr::BUTTON_Lower) || (pick && onErase)) {
             dx::vm::Call(keyboard, dx::Name("DoBackspace")).run();
             vrEraseWait = 0.45f;
             return;
         }
         // Erases on while the button is held.
-        if (vrEraseWait >= 0 && ((vrHeld[0] & vr::BUTTON_Lower) || (pickHeld && onErase))) {
+        if (vrEraseWait >= 0 && ((vrHeld[buttonsXY] & vr::BUTTON_Lower) || (pickHeld && onErase))) {
             vrEraseWait -= delta;
             if (vrEraseWait < 0) {
                 dx::vm::Call(keyboard, dx::Name("DoBackspace")).run();

@@ -83,17 +83,17 @@ While the tracker is on, the label of a body also says whether it has credits or
 | Left stick | Walk |
 | Left stick, click | Crouch |
 | Left trigger | Turn the selected augmentation on or off |
+| Left trigger, hold | Scope or binoculars on or off. For a weapon without a scope, laser on or off |
 | Left grip, hold | Augmentation wheel |
 | X | Inventory |
 | X, hold | Quick load. The game asks first |
 | Y | Goals and notes |
 | Y, hold | Quick save |
 | Left menu button | Game menu. On a PC, press X and Y together |
-| Left thumb rest, double tap | Switch between walking and running |
 | Right stick, left or right | Turn |
-| Right stick, hold fully up | Throw the held item |
+| Right stick, push fully up | Change ammunition |
 | Right stick, hold fully down | Drop the held item |
-| Right stick, click | Change ammunition |
+| Right stick, click | Switch between walking and running |
 | Right stick, hold click | Laser on or off |
 | Right trigger | Fire, or use the held item. With empty hands, the same as tapping A. Throws a box or other object that you carry |
 | Right grip, tap | Reload |
@@ -101,9 +101,15 @@ While the tracker is on, the label of a body also says whether it has credits or
 | A | Use, open, talk. Sets down a box or body that you carry |
 | A, hold | Put the held item away, with nothing highlighted |
 | B | Jump |
-| Right thumb rest, double tap | Scope or binoculars |
 
-You can also play with a game controller; you aim with your head. **Settings > VR Options > Controls** shows the buttons of both.
+You can also play with a game controller; you aim with your head.
+
+**Settings > VR Options** has more:
+
+- **Controls** shows the buttons of both kinds of controller.
+- **Left-Handed** puts weapons in the left hand and exchanges what the two controllers do.
+- **Scope at the Eye** lets you raise a weapon with a scope, or the binoculars, to your eye to look through it.
+- **Two-Handed Aiming** steadies a gun with your free hand: hold that hand along the barrel and squeeze its grip. Away from the gun, the grip still opens the augmentation wheel.
 
 To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.
 
@@ -149,8 +155,11 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 - The Quest version was tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
 - The PC version was tested with a Quest 3 over Steam Link only.
 - Mod support will be added when OpenDE fully supports mods. For now, play the original game without them.
-- Weapons are held in the right hand. There is no left-handed mode yet.
 - The game's hands are the original models. They do not follow your fingers.
+
+### Planned
+
+- Showing the second hand on the weapon.
 
 ---
 
@@ -232,7 +241,7 @@ Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts s
 
 **In the SteamVR library:** the installer adds DeusExXR for you. With the zip, run `Add to SteamVR.bat` once. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
 
-**Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y, and the touchpad is the thumb rest. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
+**Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
 
 **Saves and settings** are in `%APPDATA%\DeusExXR`, with a log in `DeusExXR.log`. They are separate from the Quest's.
 

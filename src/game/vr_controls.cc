@@ -119,10 +119,10 @@ namespace game {
         return open && *open && vrPlaying(player) ? *view : nullptr;
     }
 
-    // Right stick up throws what is held, down lets it fall. Losing a weapon in a fight is costly, so it takes
-    // a full, straight push of half a second. Turning, firing or using a wheel calls it off until the stick
-    // has been back in the middle.
-    void VrPlay::vrDropOrThrow(dx::UObject* player, int push, float delta)
+    // Right stick up changes ammunition, down lets go of what is held. The same stick turns the view, so only a full,
+    // straight push counts, and once per push. Turning, firing or using a wheel calls it off until the stick has been
+    // back in the middle. Losing a weapon in a fight is costly, so dropping takes longer.
+    void VrPlay::vrStickPush(dx::UObject* player, int push, float delta)
     {
         const vr::HandState& right = vrHands[1];
         const bool firing = (vrHeld[1] & vr::BUTTON_Trigger) != 0;
@@ -139,10 +139,15 @@ namespace game {
             return;
         }
         vrPushTime += delta;
-        if (vrPushTime < 0.5f) {
+        if (vrPushTime < (push > 0 ? 0.2f : 0.5f)) {
             return;
         }
         vrPushDone = true;
+        if (push > 0) {
+            SDL_Log("DeusExXR_VR: stick up changes ammunition");
+            vrCommand("SwitchAmmo");
+            return;
+        }
         dx::UObject* object = dx::pawn::carriedDecoration(player);
         if (!object) {
             object = dx::deusexplayer::inHand(player);
@@ -151,21 +156,117 @@ namespace game {
             return;
         }
         const std::string name = object->cls->name.str();
-        dropHeld(push < 0);
+        dropHeld(true);
         const bool gone = dx::pawn::carriedDecoration(player) != object && dx::deusexplayer::inHand(player) != object;
-        SDL_Log("DeusExXR_VR: %s %s, let go %d, speed %.0f", push < 0 ? "drop" : "throw", name.c_str(), gone ? 1 : 0,
-            object->destroyed ? 0.0 : static_cast<double>(std::sqrt(dx::actor::Velocity(object).sizeSquared())));
+        SDL_Log("DeusExXR_VR: drop %s, let go %d", name.c_str(), gone ? 1 : 0);
     }
 
-    void VrPlay::vrToggleScope(dx::UObject* player)
+    // Whether the item in the hand can magnify: binoculars, or a weapon with a scope.
+    bool VrPlay::vrZooms(dx::UObject* player) const
     {
         dx::UObject* held = dx::deusexplayer::inHand(player);
         dx::UClass* binoculars = dx::objects::findClass("DeusEx.Binoculars");
-        if (held && !held->destroyed && held->cls && binoculars && held->cls->isChildOf(binoculars)) {
-            dx::vm::Call(held, dx::Name("Activate")).run();
-        } else {
-            vrCommand("ToggleScope");
+        const uint32_t* scope = vrField<uint32_t>(held, "bHasScope");
+        return (scope && *scope) || (held && !held->destroyed && held->cls && binoculars && held->cls->isChildOf(binoculars));
+    }
+
+    bool VrPlay::vrZoom(dx::UObject* player)
+    {
+        if (!vrZooms(player)) {
+            return false;
         }
+        dx::UObject* held = dx::deusexplayer::inHand(player);
+        if (const uint32_t* scope = vrField<uint32_t>(held, "bHasScope"); scope && *scope) {
+            vrCommand("ToggleScope");
+        } else {
+            dx::vm::Call(held, dx::Name("Activate")).run();
+        }
+        return true;
+    }
+
+    // Looks through a scope while the weapon is at the eye. That needs a hand close to the face, an eye just above the line
+    // of the barrel and a head that faces the same way, so neither firing from the hip nor a stretched arm counts. It opens
+    // only for something far away and not while shooting, to stay out of the way in a close fight.
+    void VrPlay::vrRaiseScope(dx::UObject* player, float delta)
+    {
+        if (!vrEyeScope && !vrRaiseOpened) {
+            vrRaised = false;
+            return;
+        }
+        const vr::HandState& hand = vrHands[1];
+        bool raised = false;
+        float behind = 0;
+        float beside = 1;
+        if (vrEyeScope && !vrPadUsed && hand.tracked && vrWheelHand < 0 && vrZooms(player)) {
+            const dx::Vector along = -hand.aim.back;
+            // A sight is about this far above the hand, in metres.
+            const dx::Vector sight = hand.aim.position + hand.aim.up * 0.06f;
+            for (const float eye : { -0.032f, 0.032f }) {
+                const dx::Vector way = vrHead.position + vrHead.right * eye - sight;
+                const float back = -way.dot(along);
+                const float off = (way + along * back).size();
+                if (off < beside) {
+                    beside = off;
+                    behind = back;
+                }
+            }
+            const float facing = along.dot(-vrHead.back);
+            // Once raised, it takes more to count as lowered.
+            raised = vrRaised ? beside < 0.17f && behind > -0.12f && behind < 0.50f && facing > 0.82f
+                              : beside < 0.10f && behind > -0.05f && behind < 0.36f && facing > 0.94f;
+        }
+        vrRaiseTime = raised != vrRaised ? vrRaiseTime + delta : 0;
+        if (vrRaiseTime > 0.15f) {
+            vrRaiseTime = 0;
+            vrRaised = raised;
+            vrRaiseReady = raised;
+        }
+        const bool open = vrScopeView(player) != nullptr;
+        if (vrRaised && raised && vrRaiseReady) {
+            const bool firing = (vrHeld[1] & vr::BUTTON_Trigger) != 0;
+            if (open) {
+                // Opened with the button before.
+                vrRaiseReady = false;
+            } else if (!firing && (vrTarget - vrHeadCamera.location).size() > VrScopeNearest * VrMetre) {
+                vrRaiseReady = false;
+                vrRaiseOpened = vrZoom(player);
+                SDL_Log("DeusExXR_VR: scope at the eye, %.0f cm behind the hand and %.0f cm off", static_cast<double>(behind) * 100, static_cast<double>(beside) * 100);
+            }
+        } else if (!vrRaised && vrRaiseOpened) {
+            // Reloading puts the scope away by itself and brings it back afterwards.
+            dx::UObject* held = dx::deusexplayer::inHand(player);
+            if (open) {
+                vrZoom(player);
+                SDL_Log("DeusExXR_VR: scope lowered");
+            }
+            if (open || !held || held->destroyed || dx::vm::stateName(held) != dx::Name("Reload")) {
+                vrRaiseOpened = false;
+            }
+        }
+    }
+
+    // Binoculars and scopes come first. A weapon without a scope switches its laser sight.
+    void VrPlay::vrScopeOrLaser(dx::UObject* player)
+    {
+        dx::UObject* held = dx::deusexplayer::inHand(player);
+        if (!held || held->destroyed || !held->cls) {
+            return;
+        }
+        const uint32_t* scope = vrField<uint32_t>(held, "bHasScope");
+        const uint32_t* laser = vrField<uint32_t>(held, "bHasLaser");
+        const char* what = "nothing";
+        if (vrZoom(player)) {
+            what = scope && *scope ? "scope" : "binoculars";
+            // The button has the last word until the weapon is raised again.
+            vrRaiseOpened = false;
+            vrRaiseReady = false;
+        } else if (laser && *laser) {
+            what = "laser";
+            vrCommand("ToggleLaser");
+        }
+        const uint32_t* lasing = vrField<uint32_t>(held, "bLasing");
+        SDL_Log("DeusExXR_VR: left trigger switched %s of %s, scope view %d, laser %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0,
+            lasing && *lasing ? 1 : 0);
     }
 
     // Keeps track of how far leaning has moved the character. The game undoes a lean along the way the
@@ -229,16 +330,16 @@ namespace game {
     }
 
     // A tap is known when the button comes up, a hold once it has lasted.
-    VrPlay::VrPress VrPlay::vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta, float seconds)
+    VrPlay::VrPress VrPlay::vrTapOrHold(VrHold& hold, bool pressed, bool down, float delta, float seconds)
     {
-        if (vrPressed(hand, button)) {
+        if (pressed) {
             hold = { true, 0 };
         }
         if (!hold.pending) {
             return VrPress::None;
         }
         hold.time += delta;
-        if (!(vrHeld[hand] & button)) {
+        if (!down) {
             hold.pending = false;
             return VrPress::Tap;
         }
@@ -247,6 +348,11 @@ namespace game {
             return VrPress::Hold;
         }
         return VrPress::None;
+    }
+
+    VrPlay::VrPress VrPlay::vrTapOrHold(VrHold& hold, size_t hand, uint32_t button, float delta, float seconds)
+    {
+        return vrTapOrHold(hold, vrPressed(hand, button), (vrHeld[hand] & button) != 0, delta, seconds);
     }
 
     // The item and augmentation wheels come with OpenDE's gamepad support.
@@ -258,7 +364,7 @@ namespace game {
 
     // Right grip: a tap reloads, holding it opens the item wheel.
     // Left grip: opens the augmentation wheel for as long as it is held.
-    // Left trigger: switches the selected augmentation.
+    // Left trigger: a tap switches the selected augmentation, holding it the scope or the laser sight.
     void VrPlay::vrWheels(dx::UObject* player, float delta)
     {
         const VrPress items = vrTapOrHold(vrGripHold, 1, vr::BUTTON_Grip, delta);
@@ -271,10 +377,13 @@ namespace game {
         } else if (items == VrPress::Hold) {
             vrOpenWheel(1);
         }
-        if (vrPressed(0, vr::BUTTON_Trigger)) {
+        const VrPress pull = vrTapOrHold(vrAugHold, 0, vr::BUTTON_Trigger, delta, 0.35f);
+        if (pull == VrPress::Hold) {
+            vrScopeOrLaser(player);
+        } else if (pull == VrPress::Tap) {
             vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
         }
-        if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0) {
+        if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0 && !vrSteadies) {
             vrOpenWheel(0);
         }
     }
@@ -346,7 +455,8 @@ namespace game {
     {
         vrGripHold = {};
         vrStashHold = {};
-        vrAmmoPending = false;
+        vrClickHold = {};
+        vrAugHold = {};
         vrPushDone = true;
         if (vrWheelHand >= 0) {
             vrWheelHand = -1;
@@ -382,6 +492,70 @@ namespace game {
         }
     }
 
+    // Squeezing the free hand's grip beside the barrel takes hold of the gun. It then points along the line between the
+    // hands, and small shakes are smoothed out. The hands are too close together for that on a pistol, which mostly
+    // follows the wrist and is only smoothed.
+    void VrPlay::vrSteadyGun(dx::UObject* player, float delta)
+    {
+        const bool before = vrSteadies;
+        dx::UObject* held = dx::deusexplayer::inHand(player);
+        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+        const bool gun = held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held);
+        vr::EyePose& aim = vrHands[1].aim;
+        const dx::Vector between = vrHands[0].aim.position - aim.position;
+        if (!vrTwoHanded || vrPadUsed || !gun || !vrHands[0].tracked || !vrHands[1].tracked || !(vrHeld[0] & vr::BUTTON_Grip)) {
+            vrSteadies = false;
+        } else if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0) {
+            const float along = -between.dot(aim.back);
+            vrSteadyRight = between.dot(aim.right);
+            vrSteadyUp = between.dot(aim.up);
+            vrSteadies = along > -0.05f && along < 0.65f && std::hypot(vrSteadyRight, vrSteadyUp) < 0.20f;
+            vrSteadyWay = -aim.back;
+        }
+        if (vrSteadies != before) {
+            if (vrSteadies) {
+                vrSession->vibrate(vrSide(false) == 0 ? 0 : 1, 0.3f, 0.05f);
+            }
+            SDL_Log("DeusExXR_VR: %s", vrSteadies ? "both hands on the gun" : "one hand on the gun");
+        }
+        if (!vrSteadies) {
+            return;
+        }
+        // The barrel passes the free hand at the same distance as when it took hold.
+        const float share = std::clamp((between.size() - 0.12f) / 0.10f, 0.0f, 1.0f);
+        dx::Vector way = -aim.back;
+        for (int i = 0; i < 3 && share > 0; i++) {
+            const dx::Vector right = way.cross(aim.up).normal();
+            way = (between - right * vrSteadyRight - right.cross(way) * vrSteadyUp).normal();
+        }
+        way = (way * share - aim.back * (1.0f - share)).normal();
+        // Shakes are small and slow down, real movements are not held back.
+        const float turn = (way - vrSteadyWay).size();
+        const float follow = std::min((1.0f - std::exp(-delta / 0.10f)) * (1.0f + turn / 0.015f), 1.0f);
+        vrSteadyWay = (vrSteadyWay + (way - vrSteadyWay) * follow).normal();
+        aim.back = -vrSteadyWay;
+        aim.right = aim.up.cross(aim.back).normal();
+        aim.up = aim.back.cross(aim.right);
+    }
+
+    // Everything after this only knows the hand that holds things and the other one.
+    void VrPlay::vrOrderHands()
+    {
+        if (!vrLeftHanded) {
+            return;
+        }
+        std::swap(vrHands[0], vrHands[1]);
+        // Only the left controller has a menu button for the game.
+        vrHands[0].buttons |= vrHands[1].buttons & vr::BUTTON_Menu;
+        vrHands[1].buttons &= ~vr::BUTTON_Menu;
+    }
+
+    // Where the player's own left or right hand is in vrHands, for buttons that the game names by their letters.
+    size_t VrPlay::vrSide(bool right) const
+    {
+        return right == vrLeftHanded ? 0 : 1;
+    }
+
     void VrPlay::pollVrInput(float delta)
     {
         lastInputWasGamepad = true;
@@ -401,6 +575,7 @@ namespace game {
         }
         vrSession->readHands(vrHands);
         applyVrTestInput();
+        vrOrderHands();
         vrReadGamepad(delta);
         if (vrAway) {
             vrLetGo();
@@ -461,6 +636,7 @@ namespace game {
             }
             vrMenuInput(delta);
         } else if (playing) {
+            vrSteadyGun(player, delta);
             vrSwayHand(player, delta);
             vrPlayInput(player, delta);
         } else {
@@ -470,6 +646,7 @@ namespace game {
             vrTextField = nullptr;
         }
         if (!playing) {
+            vrSteadies = false;
             vrLoadHold = {};
             vrSaveHold = {};
             vrDropWheel();
@@ -515,7 +692,7 @@ namespace game {
                 vrOpenKeyboard(vrTextField);
             }
         }
-        const bool closing = vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper)
+        const bool closing = vrPressed(0, vr::BUTTON_Menu) || vrPressed(vrSide(false), vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Upper)
             || vrPressed(0, vr::BUTTON_Grip) || vrPressed(1, vr::BUTTON_Upper);
         if (closing) {
             vrTapKey(dx::IK_Escape);
@@ -541,13 +718,14 @@ namespace game {
     // Title sequence, cutscenes and conversations without choices.
     void VrPlay::vrSceneInput(dx::UObject* player)
     {
-        if (vrPressed(0, vr::BUTTON_Menu) || vrPressed(0, vr::BUTTON_Lower)) {
+        const size_t buttonsAB = vrSide(true);
+        if (vrPressed(0, vr::BUTTON_Menu) || vrPressed(vrSide(false), vr::BUTTON_Lower)) {
             vrTapKey(dx::IK_Escape);
             return;
         }
         // The game's own prompts name B for cutscenes and A for conversations, so both work in both.
-        const bool next = vrPressed(1, vr::BUTTON_Trigger) || vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Lower)
-            || vrPressed(1, vr::BUTTON_Upper);
+        const bool next = vrPressed(1, vr::BUTTON_Trigger) || vrPressed(0, vr::BUTTON_Trigger) || vrPressed(buttonsAB, vr::BUTTON_Lower)
+            || vrPressed(buttonsAB, vr::BUTTON_Upper);
         if (!next) {
             vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
             return;
@@ -597,12 +775,16 @@ namespace game {
             vrLoadHold = {};
             vrSaveHold = {};
             vrStashHold = {};
-            vrAmmoPending = false;
+            vrClickHold = {};
+            vrAugHold = {};
             vrPushDone = true;
             vrPushTime = 0;
             vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
             vrMouse(dx::IK_RightMouse, vrUseHeld, false, false);
             return;
+        }
+        if (vrPadUsed) {
+            vrPadInput(player, delta);
         }
         // With empty hands the trigger is a second use button. A pull keeps its meaning until it ends, so
         // that picking up a gun does not fire it.
@@ -646,42 +828,21 @@ namespace game {
         if (vrPressed(1, vr::BUTTON_Upper)) {
             vrCommand("Jump");
         }
-        vrDropOrThrow(player, push, delta);
-        // Stick click: a tap changes ammunition, holding it switches the laser sight.
-        if (vrPressed(1, vr::BUTTON_Stick)) {
-            vrAmmoTime = 0;
-            vrAmmoPending = true;
-        }
-        if (vrAmmoPending) {
-            vrAmmoTime += delta;
-            if (!(vrHeld[1] & vr::BUTTON_Stick)) {
-                vrAmmoPending = false;
-                vrCommand("SwitchAmmo");
-            } else if (vrAmmoTime > 0.35f) {
-                vrAmmoPending = false;
-                vrCommand("ToggleLaser");
-            }
+        vrStickPush(player, push, delta);
+        vrRaiseScope(player, delta);
+        // Stick click: a tap switches between walking and running. Holding it switches the laser sight, for a weapon that
+        // has a scope as well.
+        const VrPress click = vrTapOrHold(vrClickHold, 1, vr::BUTTON_Stick, delta, 0.35f);
+        if (click == VrPress::Tap) {
+            vrWalk = !vrWalk;
+            SDL_Log("DeusExXR_VR: %s now", vrWalk ? "walking" : "running");
+        } else if (click == VrPress::Hold) {
+            vrCommand("ToggleLaser");
         }
         if (vrPressed(0, vr::BUTTON_Stick)) {
             vrCrouch = !vrCrouch;
             dx::deusexplayer::bCrouchOn(player) = vrCrouch ? 1u : 0u;
             dx::deusexplayer::bWasCrouchOn(player) = vrCrouch ? 1u : 0u;
-        }
-        if (vrPressed(0, vr::BUTTON_ThumbRest)) {
-            if (viewportTime - vrRestTime < 0.4) {
-                vrWalk = !vrWalk;
-                vrRestTime = -1;
-            } else {
-                vrRestTime = viewportTime;
-            }
-        }
-        if (vrPressed(1, vr::BUTTON_ThumbRest)) {
-            if (viewportTime - vrScopeTime < 0.4) {
-                vrToggleScope(player);
-                vrScopeTime = -1;
-            } else {
-                vrScopeTime = viewportTime;
-            }
         }
         // X and Y: a tap opens a window, holding them loads and saves.
         const bool menu = vrPressed(0, vr::BUTTON_Menu);

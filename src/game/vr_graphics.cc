@@ -96,6 +96,21 @@ namespace game::vrgraphics {
         dx::config::system().set(videoSection(), TrackerKey, on ? "True" : "False");
     }
 
+    bool leftHanded()
+    {
+        return read(LeftHandedKey, 0) != 0;
+    }
+
+    bool eyeScope()
+    {
+        return read(EyeScopeKey, 0) != 0;
+    }
+
+    bool twoHanded()
+    {
+        return read(TwoHandedKey, 0) != 0;
+    }
+
     bool selected()
     {
         return resolution() == VrResolution

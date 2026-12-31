@@ -414,6 +414,8 @@ namespace game {
                     static_cast<double>(static_cast<int16_t>(aim.yaw - vrViewYaw(player))) * 360.0 / 65536.0, static_cast<double>(static_cast<int16_t>(aim.pitch)) * 360.0 / 65536.0);
                 SDL_Log("DeusExXR_VR: %d shots gone from the magazine, ready %d, is the weapon %d, firing key %d, playing %d", fired ? *fired : -1, ready && *ready,
                     dx::pawn::Weapon(player) == item ? 1 : 0, vrFireHeld ? 1 : 0, vrPlaying(player) ? 1 : 0);
+                dx::UObject** ammo = vrField<dx::UObject*>(item, "AmmoType");
+                SDL_Log("DeusExXR_VR: loaded with %s", ammo && *ammo ? (*ammo)->cls->name.str().c_str() : "nothing");
                 SDL_Log("DeusExXR_VR: holding %s in state %s, scope %d, zoomed %d, view %.1f", item->cls->name.str().c_str(), dx::vm::stateName(item).c_str(),
                     scope && *scope, zoomed && *zoomed, static_cast<double>(dx::pawn::FovAngle(player)));
             }
@@ -582,7 +584,7 @@ namespace game {
             VrTestHand& test = vrTest[i];
             vr::HandState& hand = vrHands[i];
             // A real button press, or half a minute without test commands, gives the hand back to the player.
-            if (test.used && ((hand.buttons & ~static_cast<uint32_t>(vr::BUTTON_ThumbRest)) || viewportTime - test.since > 30)) {
+            if (test.used && (hand.buttons || viewportTime - test.since > 30)) {
                 test = {};
                 SDL_Log("DeusExXR_VR: hand %d is real again", static_cast<int>(i));
             }

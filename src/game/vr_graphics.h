@@ -18,6 +18,9 @@ namespace game::vrgraphics {
     // Settings that the VR page changes.
     constexpr const char* EnhancementsKey = "VRVisualEnhancements";
     constexpr const char* TrackerKey = "VRCompletionTracker";
+    constexpr const char* LeftHandedKey = "VRLeftHanded";
+    constexpr const char* EyeScopeKey = "VRScopeAtEye";
+    constexpr const char* TwoHandedKey = "VRTwoHanded";
 
     // Choices of the VRFoveation setting are off, low, medium and high.
     constexpr int StandardFoveation = 1;
@@ -35,6 +38,11 @@ namespace game::vrgraphics {
     void setEnhancements(bool on);
     bool tracker();
     void setTracker(bool on);
+    bool leftHanded();
+    // Raising a weapon to the eye looks through its scope.
+    bool eyeScope();
+    // The free hand can steady a gun.
+    bool twoHanded();
     bool selected();
     void select();
     // Selects the VR settings the first time the game runs on a headset, unless the

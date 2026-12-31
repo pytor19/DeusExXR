@@ -4709,19 +4709,19 @@ namespace dx {
         const float drawScale = actor::DrawScale(actor);
         MeshDrawCache& actorCache = meshDrawCaches[{ actor, mesh, actor, view.recursion > 0 }];
         MeshTransform transform;
-        if (actorCache.valid && actorCache.hasRawTransform && sameVector(actorCache.rawLocation, location) && sameVector(actorCache.rawPrePivot, prePivot) && actorCache.rawRotation.pitch == rot.pitch && actorCache.rawRotation.yaw == rot.yaw && actorCache.rawRotation.roll == rot.roll && actorCache.rawDrawScale == drawScale) {
+        if (!mirrorsMesh && actorCache.valid && actorCache.hasRawTransform && sameVector(actorCache.rawLocation, location) && sameVector(actorCache.rawPrePivot, prePivot) && actorCache.rawRotation.pitch == rot.pitch && actorCache.rawRotation.yaw == rot.yaw && actorCache.rawRotation.roll == rot.roll && actorCache.rawDrawScale == drawScale) {
             transform = actorCache.transform;
         } else {
             Coords rotation = rotationAxes(rot);
             transform.origin = location + prePivot;
             transform.x = rotation.xAxis * drawScale;
-            transform.y = rotation.yAxis * drawScale;
+            transform.y = rotation.yAxis * (mirrorsMesh ? -drawScale : drawScale);
             transform.z = rotation.zAxis * drawScale;
             actorCache.rawLocation = location;
             actorCache.rawPrePivot = prePivot;
             actorCache.rawRotation = rot;
             actorCache.rawDrawScale = drawScale;
-            actorCache.hasRawTransform = true;
+            actorCache.hasRawTransform = !mirrorsMesh;
         }
         ULodMesh* lodMesh = cast<ULodMesh>(mesh);
         UObject* weapon = nullptr;
@@ -7539,10 +7539,12 @@ namespace dx {
         viewAspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
     }
 
-    void SceneRenderer::drawEyeActor(UObject* actor, const EyeView& eye)
+    void SceneRenderer::drawEyeActor(UObject* actor, const EyeView& eye, bool mirrored)
     {
         eyeView = &eye;
+        mirrorsMesh = mirrored;
         drawActorOverlay(actor, eye.location, Rotator {}, 90.0f, false);
+        mirrorsMesh = false;
         eyeView = nullptr;
     }
 

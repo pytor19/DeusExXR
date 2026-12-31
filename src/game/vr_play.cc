@@ -72,6 +72,9 @@ namespace game {
             if (vrPadVibrates(left, right, seconds)) {
                 return;
             }
+            if (vrLeftHanded) {
+                std::swap(left, right);
+            }
             constexpr float least = 0.01f;
             if (left > least) {
                 vrSession->vibrate(0, left, seconds);
@@ -108,6 +111,14 @@ namespace game {
         dx::extension::setLargeInterface(true);
         vrEnhanced = vrgraphics::enhancements();
         vrTracker = vrgraphics::tracker();
+        vrEyeScope = vrgraphics::eyeScope();
+        vrTwoHanded = vrgraphics::twoHanded();
+        if (vrLeftHanded != vrgraphics::leftHanded()) {
+            vrLeftHanded = !vrLeftHanded;
+            // What is held now would become a press of the other hand.
+            vrIgnored = { ~0u, ~0u };
+            SDL_Log("DeusExXR_VR: %s-handed", vrLeftHanded ? "left" : "right");
+        }
         // The eye images have their own edge smoothing, and these screen effects cost too much twice.
         const int percent = vrgraphics::ResolutionPercent[static_cast<size_t>(vrgraphics::resolution())];
         vrSession->setEyeQuality(std::max(render.multisample, 1), static_cast<float>(percent) / 100.0f, vrgraphics::bothEyes() && !vrBothFailed);
@@ -402,6 +413,10 @@ namespace game {
             vrWalkSet = false;
         }
         if (playing && vrPadUsed) {
+            // How far the stick is pushed chooses between walking and running there, and would undo the choice made here.
+            if (float* pushed = vrWalk ? vrField<float>(player, "GamepadStickMag") : nullptr) {
+                *pushed = 0;
+            }
             // The game has read the sticks itself, but it knows nothing of the head. Both are done here instead.
             dx::playerpawn::aBaseY(player) = 0;
             dx::playerpawn::aStrafe(player) = 0;
@@ -449,7 +464,8 @@ namespace game {
         dx::UClass* casing = dx::objects::findClass("DeusEx.ShellCasing");
         dx::UClass* bigCasing = dx::objects::findClass("DeusEx.ShellCasing2");
         if ((casing && cls->isChildOf(casing)) || (bigCasing && cls->isChildOf(bigCasing))) {
-            location = vrItem.port + vrItem.axes.yAxis * 1.5f;
+            // The game throws it to the right, whichever hand holds the gun.
+            location = vrItem.port + vrItem.axes.yAxis * (vrMirrorsItem ? -1.5f : 1.5f);
         } else if (cls->name == dx::Name("MuzzleFlash")) {
             const uint32_t* silenced = vrField<uint32_t>(spawner, "bHasSilencer");
             if (vrEnhanced && silenced && *silenced) {

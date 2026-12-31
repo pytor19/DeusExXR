@@ -15,6 +15,15 @@ namespace game {
             { "MenuChoice_VRControls", "|&Controls", "|&Controles",
                 "Shows what every button does, on the headset's controllers and on a game controller.",
                 "Mostra o que cada botão faz, nos controles do visor e em um controle de jogo." },
+            { "MenuChoice_VRLeftHanded", "|&Left-Handed", "Ca|&nhoto",
+                "Holds weapons and items in the left hand, and exchanges what the two controllers do.",
+                "Segura armas e itens na mão esquerda e troca as funções dos dois controles." },
+            { "MenuChoice_VRScopeAtEye", "|&Scope at the Eye", "Mira ao |&Olho",
+                "Raise a weapon with a scope, or the binoculars, to your eye to look through it. It stays off for anything closer than 5 meters. Holding the trigger of the free hand still works.",
+                "Leve ao olho uma arma com mira, ou o binóculo, para olhar por ela. Não vale para o que está a menos de 5 metros. Segurar o gatilho da mão livre continua funcionando." },
+            { "MenuChoice_VRTwoHanded", "T|&wo-Handed Aiming", "Mirar com |&Duas Mãos",
+                "Hold the free hand along the barrel of a gun and squeeze its grip to steady the aim. Away from the gun, the grip still opens the augmentation wheel.",
+                "Leve a mão livre ao cano da arma e aperte o botão lateral para firmar a mira. Longe da arma, ele continua abrindo a roda de implantes." },
             { "MenuChoice_VREnhancements", "VR Visual |&Enhancements", "|&Melhorias Visuais em VR",
                 "Adds things that the original game did not show, such as the laser's beam, gun modifications and the shimmer of a cloak.",
                 "Adiciona o que o jogo original não mostrava, como o feixe do laser, acessórios nas armas e a camuflagem." },
@@ -147,13 +156,16 @@ namespace game {
         vrOptionsScreen = createScreen("MenuScreenVROptions", "VR Options");
         // Two equal values, since a press goes to the next one. The setting only keeps the row happy.
         addEnumChoice(vrOptionsScreen, 0, Texts[0].choice, Texts[0].action, Texts[0].help, "VRControls", { "Show", "Show" }, 0);
-        addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::EnhancementsKey, true);
-        addSwitchChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::TrackerKey, false);
-        addEnumChoice(vrOptionsScreen, 3, Texts[3].choice, Texts[3].action, Texts[3].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
+        addSwitchChoice(vrOptionsScreen, 1, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::LeftHandedKey, false);
+        addSwitchChoice(vrOptionsScreen, 2, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, false);
+        addSwitchChoice(vrOptionsScreen, 3, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, false);
+        addSwitchChoice(vrOptionsScreen, 4, Texts[4].choice, Texts[4].action, Texts[4].help, vrgraphics::EnhancementsKey, true);
+        addSwitchChoice(vrOptionsScreen, 5, Texts[5].choice, Texts[5].action, Texts[5].help, vrgraphics::TrackerKey, false);
+        addEnumChoice(vrOptionsScreen, 6, Texts[6].choice, Texts[6].action, Texts[6].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
 #ifdef __ANDROID__
         // Players choose these in the PC headset software.
-        addEnumChoice(vrOptionsScreen, 4, Texts[4].choice, Texts[4].action, Texts[4].help, "VRFoveation", { "Off", "Low", "Medium", "High" }, vrgraphics::StandardFoveation);
-        addEnumChoice(vrOptionsScreen, 5, Texts[5].choice, Texts[5].action, Texts[5].help, "VRRefreshRate", { "72 Hz", "80 Hz", "90 Hz", "120 Hz" }, 0);
+        addEnumChoice(vrOptionsScreen, 7, Texts[7].choice, Texts[7].action, Texts[7].help, "VRFoveation", { "Off", "Low", "Medium", "High" }, vrgraphics::StandardFoveation);
+        addEnumChoice(vrOptionsScreen, 8, Texts[8].choice, Texts[8].action, Texts[8].help, "VRRefreshRate", { "72 Hz", "80 Hz", "90 Hz", "120 Hz" }, 0);
 #endif
         shortenPage(vrOptionsScreen, OriginalRows, static_cast<int>(ShownText));
 
@@ -193,10 +205,10 @@ namespace game {
         setValue(0, 0, portuguese ? "Mostrar" : "Show");
         setValue(0, 1, portuguese ? "Mostrar" : "Show");
 #ifdef __ANDROID__
-        setValue(4, 0, portuguese ? "Desl." : "Off");
-        setValue(4, 1, portuguese ? "Baixa" : "Low");
-        setValue(4, 2, portuguese ? "Média" : "Medium");
-        setValue(4, 3, portuguese ? "Alta" : "High");
+        setValue(7, 0, portuguese ? "Desl." : "Off");
+        setValue(7, 1, portuguese ? "Baixa" : "Low");
+        setValue(7, 2, portuguese ? "Média" : "Medium");
+        setValue(7, 3, portuguese ? "Alta" : "High");
 #endif
         setValue(ShownText, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
         setValue(ShownText, 1, portuguese ? "Controle de Jogo" : "Game Controller");

@@ -152,7 +152,8 @@ namespace dx {
         static bool pixelPlace(const EyeView& eye, const Vector& place, float width, float height, float& x, float& y);
         void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
         // Draws a held item into the eye, in the same space as the world.
-        void drawEyeActor(UObject* actor, const EyeView& eye);
+        // Mirrored, its mesh is drawn with left and right exchanged.
+        void drawEyeActor(UObject* actor, const EyeView& eye, bool mirrored = false);
         // A thin glowing line in the world, with soft edges. The world and held items can hide it.
         void drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye);
         // Adds light to the picture. The world and held items can hide it.
@@ -403,6 +404,8 @@ namespace dx {
             GroupExtra extra;
             std::vector<GLVertex> vertices;
         };
+
+        bool mirrorsMesh = false;
 
         struct MeshTransform {
             Vector origin;

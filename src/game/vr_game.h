@@ -97,6 +97,8 @@ namespace game {
         virtual bool beginFrame(bool& running) = 0;
         virtual float frameDelta() const = 0;
         virtual void pollInput(float delta) = 0;
+        // True for a game controller's button that does something else in the headset. The game does not get it then.
+        virtual bool takesPadButton(uint8_t key, bool pressed) = 0;
         virtual void render() = 0;
         virtual void logFrame(double tickMs, double drawMs) = 0;
         virtual void placeEars(dx::Vector& location, dx::Rotator& rotation) const = 0;
