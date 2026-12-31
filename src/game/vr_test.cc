@@ -132,6 +132,29 @@ namespace game {
             }
             return true;
         }
+        // "vrreset" presses Restore Defaults on the open settings page and saves it, "vrreset keep" only saves it. Both write the VR switches to the log.
+        if (verb == "vrreset") {
+            dx::vm::Call top(dx::extension::rootWindow(), dx::Name("GetTopWindow"));
+            dx::UObject* page = nullptr;
+            if (top.valid()) {
+                top.run();
+                page = *reinterpret_cast<dx::UObject**>(top.returnValue());
+            }
+            for (const char* name : { "ResetToDefaults", "SaveSettings" }) {
+                if (!page) {
+                    break;
+                }
+                dx::vm::Call step(page, dx::Name(name));
+                if (step.valid() && (rest != "keep" || std::strcmp(name, "SaveSettings") == 0)) {
+                    step.run();
+                }
+            }
+            const std::string section = dx::config::system().get("Engine.Engine", "ViewportManager").value_or("WinDrv.WindowsClient");
+            for (const char* key : { "VRLeftHanded", "VRScopeAtEye", "VRTwoHanded", "VRVisualEnhancements", "VRCompletionTracker", "FXAA", "LimitTextureAnimation" }) {
+                SDL_Log("DeusExXR_VR: saved %s=%s", key, dx::config::system().get(section, key).value_or("").c_str());
+            }
+            return true;
+        }
         if (verb == "vrtracker") {
             game::vrgraphics::setTracker(rest != "0");
             return true;

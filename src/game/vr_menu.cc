@@ -140,11 +140,46 @@ namespace game {
                 number(found->defaultObject, "defaultValue") = value;
             }
         }
+
+        dx::UFunction* loadSwitch = nullptr;
+
+        // Restore Defaults writes 1 for On, but these rows only know True. They would show Off, and save that.
+        void onLoadSwitch(dx::UObject* object, dx::Frame& stack, void*)
+        {
+            dx::vm::finish(stack);
+            const uint32_t flags = loadSwitch->functionFlags;
+            loadSwitch->functionFlags &= ~static_cast<uint32_t>(dx::FUNC_Native);
+            dx::vm::Call(object, loadSwitch).run();
+            loadSwitch->functionFlags = flags;
+
+            constexpr std::string_view prefix = "ini:Engine.Engine.";
+            const std::string setting = *reinterpret_cast<const std::string*>(object->propertyAddress(dx::Name("configSetting")));
+            const size_t gap = setting.find(' ');
+            if (gap == std::string::npos || setting.rfind(prefix, 0) != 0) {
+                return;
+            }
+            const std::string section = dx::config::system().get("Engine.Engine", setting.substr(prefix.size(), gap - prefix.size())).value_or("");
+            if (dx::config::system().get(section, setting.substr(gap + 1)).value_or("") == "1") {
+                dx::vm::Call(object, dx::Name("SetValue")).i(1).run();
+            }
+        }
+
+        void repairSwitches()
+        {
+            dx::UClass* row = dx::objects::findClass("DeusEx.MenuChoice_DetailTextures");
+            dx::UFunction* function = row ? row->findFunction(dx::Name("LoadSetting")) : nullptr;
+            if (function && !loadSwitch) {
+                loadSwitch = function;
+                function->functionFlags |= dx::FUNC_Native;
+                function->native = &onLoadSwitch;
+            }
+        }
     }
 
     // The game's own settings pages without what is no use in a headset, and the VR pages. Returns the one with the VR options.
     dx::UClass* VrPlay::addMenus(dx::UClass* gameplay, dx::UClass* graphics)
     {
+        repairSwitches();
         hideRows(gameplay);
         hideRows(graphics);
         if (dx::UClass* controls = dx::objects::findClass("DeusEx.MenuScreenControls")) {
