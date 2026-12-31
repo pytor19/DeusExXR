@@ -113,7 +113,7 @@ namespace game {
         }
         // "vrpage MenuScreenVROptions" opens that settings page, and "vrpages" writes the rows of all of them to the log.
         if (verb == "vrpage") {
-            dx::UClass* page = dx::objects::findClass("DeusEx." + rest);
+            dx::UClass* page = dx::objects::findClass(rest.find('.') == std::string::npos ? "DeusEx." + rest : rest);
             dx::vm::Call open(dx::extension::rootWindow(), dx::Name("InvokeMenuScreen"));
             if (page && open.valid()) {
                 open.obj(page).run();

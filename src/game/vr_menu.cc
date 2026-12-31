@@ -231,6 +231,10 @@ namespace game {
         }
         setText(vrOptionsScreen->defaultObject, "Title", portuguese ? "Opções de VR" : "VR Options");
         setText(vrControlsScreen->defaultObject, "Title", portuguese ? "Controles" : "Controllers");
+        // Its dead zones, curves and sensitivity do nothing for the headset's controllers.
+        if (dx::UClass* sticks = dx::objects::findClass("DXController.MenuScreenController")) {
+            setText(sticks->defaultObject, "Title", portuguese ? "Controle (só gamepad)" : "Controller (Gamepads Only)");
+        }
         if (dx::UClass* window = dx::objects::findClass("DeusEx.MenuUIWindow")) {
             for (const char* name : { "btnLabelOK", "btnLabelCancel", "btnLabelPrevious", "btnLabelResetToDefaults" }) {
                 const uint8_t* from = window->defaultObject->propertyAddress(dx::Name(name));
