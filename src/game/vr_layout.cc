@@ -62,6 +62,9 @@ namespace game::vrlayout {
             Point button;
             // How far from the button's middle the line ends, so that it leaves the letter free.
             float stop = 0;
+            // A second line of detail.
+            const char* more = "";
+            const char* morePt = "";
         };
 
 #ifdef _WIN32
@@ -91,7 +94,7 @@ namespace game::vrlayout {
             { "Jump", "Pular", "", "", 27, 3, { 16, 45 }, 5.5f },
             { "Turn", "Virar", "Up: ammo. Down: drop", "Cima: balas. Baixo: largar", 38, -12, { -5, 38 } },
             { "Walk or run", "Andar ou correr", "Click. Hold: scope", "Clique. Segurar: mira", 51, -9, { -5, 46 } },
-            { "Use or pick up", "Usar ou pegar", "Hold: put item away", "Segurar: guardar item", 66, -4, { 6, 55 }, 5.5f },
+            { "Use or pick up", "Usar ou pegar", "Hold: put item away", "Segurar: guardar item", 66, -4, { 6, 55 }, 5.5f, "Drops a carried object", "Larga o que carrega" },
             RestRight,
             { "Reload", "Recarregar", "Hold: item wheel", "Segurar: roda de itens", 88, 6, { 10, 88 } },
         };
@@ -122,7 +125,7 @@ namespace game::vrlayout {
             { "Change ammunition", "Trocar munição", "", "", -24.5f, 48, { 42, -24.5f }, 5.5f },
             { "Reload", "Recarregar", "", "", -13, 58, { 53.5f, -13 }, 5.5f },
             { "Jump", "Pular", "", "", -1.5f, 48, { 42, -1.5f }, 5.5f },
-            { "Use or pick up", "Usar ou pegar", "", "", 7, 35, { 30.5f, -13 }, 5.5f },
+            { "Use or pick up", "Usar ou pegar", "Drops a carried object", "Larga o que carrega", 7, 35, { 30.5f, -13 }, 5.5f },
             { "Turn", "Virar", "Click: run. Hold: laser", "Clique: correr. Segurar: laser", 19, 32, { 24, 12 } },
         };
 
@@ -517,12 +520,16 @@ namespace game::vrlayout {
                 for (size_t i = 0; i < side.count; i++) {
                     const Label& label = side.labels[i];
                     const bool detailed = label.detail[0] != '\0';
-                    const float top = side.middle(i) - (detailed ? smallHeight : smallHeight / 2);
+                    const bool longer = label.more[0] != '\0';
+                    const float top = side.middle(i) - smallHeight * (longer ? 1.5f : (detailed ? 1.0f : 0.5f));
                     text(small, c.text, align, left, top, width, portuguese ? label.textPt : label.text);
                     if (detailed && vrgraphics::twoHanded() && label.text == LeftHand[std::size(LeftHand) - 1].text && device == Motion) {
                         text(small, c.detail, align, left, top + smallHeight, width, portuguese ? "Na arma: firmar a mira" : "At the gun: steady aim");
                     } else if (detailed) {
                         text(small, c.detail, align, left, top + smallHeight, width, portuguese ? label.detailPt : label.detail);
+                    }
+                    if (longer) {
+                        text(small, c.detail, align, left, top + 2 * smallHeight, width, portuguese ? label.morePt : label.more);
                     }
                 }
             }
