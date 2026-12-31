@@ -265,6 +265,59 @@ namespace game {
         return vrOptionsScreen;
     }
 
+    // A mod such as Revision brings a settings menu of its own. It gets the VR page in place of the keyboard's, as in the game's own, and one for gamepads.
+    static void extendModMenus(dx::UClass* vrPage)
+    {
+        const dx::UClass* own = dx::objects::findClass("DeusEx.MenuSettings");
+        std::vector<dx::UClass*> menus;
+        for (dx::UObject* object : dx::objects::all()) {
+            dx::UClass* cls = dx::cast<dx::UClass>(object);
+            if (cls && cls != own && cls->defaultObject && cls->isChildOf(own)) {
+                menus.push_back(cls);
+            }
+        }
+        const dx::Name buttons("buttonDefaults");
+        const dx::Name labels(own->findProperty(dx::Name("NewButtonNames")) ? "NewButtonNames" : "ButtonNames");
+        const size_t invoke = own->findProperty(buttons)->structType->findProperty(dx::Name("Invoke"))->offset;
+        constexpr int most = 9;
+        for (dx::UClass* cls : menus) {
+            dx::UObject* menu = cls->defaultObject;
+            const auto label = [&](int i) -> std::string& { return *reinterpret_cast<std::string*>(menu->propertyAddress(labels, i)); };
+            label(0) = "VR";
+            *reinterpret_cast<dx::UObject**>(menu->propertyAddress(buttons, 0) + invoke) = vrPage;
+            int count = 0;
+            while (count < most + 1 && !label(count).empty()) {
+                count++;
+            }
+            dx::UClass* sticks = dx::objects::findClass("DXController.MenuScreenController");
+            if (sticks && count > 1 && count <= most) {
+                dx::deusex::insertMenuButton(menu, count - 1, "Controller", sticks);
+            }
+        }
+    }
+
+    // The settings menu is full, so the mods are the last row of the VR options.
+    void VrPlay::addModsPage(dx::UClass* page)
+    {
+        vrModsScreen = page;
+        int row = 0;
+        while (choiceAt(vrOptionsScreen, row)) {
+            row++;
+        }
+        dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(ModsChoice));
+        setText(choice->defaultObject, "actionText", "|&Mods");
+        setText(choice->defaultObject, "helpText", "Lists the mods that were found, and turns them on and off.");
+        choiceAt(vrOptionsScreen, row) = choice;
+        restorePage(vrOptionsScreen);
+        shortenPage(vrOptionsScreen, OriginalRows, row + 1);
+        extendModMenus(vrOptionsScreen);
+    }
+
+    void VrPlay::say(const std::string& words)
+    {
+        vrupdate::say(words);
+    }
+
     void VrPlay::localizeMenus(bool portuguese)
     {
         if (!vrOptionsScreen) {

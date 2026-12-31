@@ -8,6 +8,7 @@
 #include "engine/gamepad_input.h"
 #include "engine/ipdrv.h"
 #include "engine/mesh.h"
+#include "deusex/mod_windows.h"
 #include "engine/props_consys.h"
 #include "engine/props_deusex.h"
 #include "engine/props_engine.h"
@@ -58,7 +59,10 @@ namespace dx::engine {
         for (const char* package : packages) {
             objects::loadPackage(Name(package));
         }
-        console::startDxController();
+        // A mod that changes the interface or the scripts keeps its own.
+        if (additions::buildOnMod()) {
+            console::startDxController();
+        }
         bindProps_engine();
         bindProps_fire();
         bindProps_extension();

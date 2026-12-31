@@ -652,6 +652,9 @@ namespace dx::additions {
         applied = true;
         for (const Change& change : Changes) {
             UClass* cls = objects::findClass(change.owner);
+            if (!cls && change.onlyInMod) {
+                continue;
+            }
             UState* place = cls && change.state ? cls->findState(Name(change.state)) : cls;
             UFunction* function = !place ? nullptr : change.state ? place->findStateFunction(Name(change.name)) : cls->findFunction(Name(change.name));
             if (!function || function->outer != place) {
