@@ -269,6 +269,8 @@ Download the latest `DeusExXR-*-arm64-v8a.apk` from the [Releases](https://githu
 adb install -r DeusExXR-<version>-arm64-v8a.apk
 ```
 
+If you prefer no commands, use **Sideload APK** in Google's [Android XR Engine Hub](https://developer.android.com/develop/xr/engine-hub/manage-devices) instead.
+
 ### 3. Copy your game
 
 Open **DeusExXR** on the device once and allow access to files. Then, in your *Deus Ex* folder on the computer, run:
