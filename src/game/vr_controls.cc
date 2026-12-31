@@ -245,28 +245,22 @@ namespace game {
         }
     }
 
-    // Binoculars and scopes come first. A weapon without a scope switches its laser sight.
-    void VrPlay::vrScopeOrLaser(dx::UObject* player)
+    // The button for the scope or the binoculars.
+    void VrPlay::vrSwitchScope(dx::UObject* player)
     {
         dx::UObject* held = dx::deusexplayer::inHand(player);
         if (!held || held->destroyed || !held->cls) {
             return;
         }
         const uint32_t* scope = vrField<uint32_t>(held, "bHasScope");
-        const uint32_t* laser = vrField<uint32_t>(held, "bHasLaser");
         const char* what = "nothing";
         if (vrZoom(player)) {
             what = scope && *scope ? "scope" : "binoculars";
             // The button has the last word until the weapon is raised again.
             vrRaiseOpened = false;
             vrRaiseReady = false;
-        } else if (laser && *laser) {
-            what = "laser";
-            vrCommand("ToggleLaser");
         }
-        const uint32_t* lasing = vrField<uint32_t>(held, "bLasing");
-        SDL_Log("DeusExXR_VR: left trigger switched %s of %s, scope view %d, laser %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0,
-            lasing && *lasing ? 1 : 0);
+        SDL_Log("DeusExXR_VR: left trigger switched %s of %s, scope view %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0);
     }
 
     // Keeps track of how far leaning has moved the character. The game undoes a lean along the way the
@@ -364,7 +358,7 @@ namespace game {
 
     // Right grip: a tap reloads, holding it opens the item wheel.
     // Left grip: opens the augmentation wheel for as long as it is held.
-    // Left trigger: a tap switches the selected augmentation, holding it the scope or the laser sight.
+    // Left trigger: a tap switches the selected augmentation, holding it the scope.
     void VrPlay::vrWheels(dx::UObject* player, float delta)
     {
         const VrPress items = vrTapOrHold(vrGripHold, 1, vr::BUTTON_Grip, delta);
@@ -379,7 +373,7 @@ namespace game {
         }
         const VrPress pull = vrTapOrHold(vrAugHold, 0, vr::BUTTON_Trigger, delta, 0.35f);
         if (pull == VrPress::Hold) {
-            vrScopeOrLaser(player);
+            vrSwitchScope(player);
         } else if (pull == VrPress::Tap) {
             vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
         }
@@ -830,14 +824,15 @@ namespace game {
         }
         vrStickPush(player, push, delta);
         vrRaiseScope(player, delta);
-        // Stick click: a tap switches between walking and running. Holding it switches the laser sight, for a weapon that
-        // has a scope as well.
+        // Stick click: a tap switches the laser sight, holding it switches between walking and running.
         const VrPress click = vrTapOrHold(vrClickHold, 1, vr::BUTTON_Stick, delta, 0.35f);
         if (click == VrPress::Tap) {
+            vrCommand("ToggleLaser");
+            const uint32_t* lasing = vrField<uint32_t>(dx::deusexplayer::inHand(player), "bLasing");
+            SDL_Log("DeusExXR_VR: laser %s now", lasing && *lasing ? "on" : "off");
+        } else if (click == VrPress::Hold) {
             vrWalk = !vrWalk;
             SDL_Log("DeusExXR_VR: %s now", vrWalk ? "walking" : "running");
-        } else if (click == VrPress::Hold) {
-            vrCommand("ToggleLaser");
         }
         if (vrPressed(0, vr::BUTTON_Stick)) {
             vrCrouch = !vrCrouch;

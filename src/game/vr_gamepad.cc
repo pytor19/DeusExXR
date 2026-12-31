@@ -95,7 +95,7 @@ namespace game {
             return;
         }
         vrHands = {};
-        // These three do the same as on the headset's controllers: crouch, walk or laser, and setting down what is carried.
+        // These three do the same as on the headset's controllers: crouch, laser or walk, and setting down what is carried.
         if (vrPadTaken & vrPadBit(dx::IK_Joy9)) {
             vrHands[0].buttons |= vr::BUTTON_Stick;
         }
