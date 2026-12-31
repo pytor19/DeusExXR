@@ -1,6 +1,6 @@
 # DeusExXR
 
-*Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3, or on a PC with a PC VR headset.
+*Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3 or Android XR glasses, or on a PC with a PC VR headset.
 
 DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android), which is the Android port of [OpenDE](https://github.com/jarmitage99/OpenDE), an open-source engine for *Deus Ex*.
 
@@ -9,6 +9,7 @@ DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE
 
 - [Overview](#overview)
 - [Installation](#installation)
+- [Android XR](#android-xr)
 - [PC VR](#pc-vr)
 - [Help](#help)
 - [Build](#build)
@@ -36,7 +37,7 @@ This is an early alpha. On the Quest, the first level has been played through in
 
 Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game [pauses while you use another window](#using-a-browser-or-another-window-while-you-play). All of this is always on in VR.
 
-**VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in **Settings → VR** turns it all off:
+**VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in **Settings > VR Options** turns it all off:
 
 - a faint laser beam from the gun to its dot
 - silencers, lasers and scopes that you can see on modded guns
@@ -51,7 +52,7 @@ Tech goggles, Vision Enhancement and the haze from drink fill the whole view ins
 
 For players who want to find everything. It covers the current mission, and is off at first.
 
-1. Turn on **Completion Tracker** in **Settings → VR**.
+1. Turn on **Completion Tracker** in **Settings > VR Options**.
 2. Press **Y** for the Goals screen. The tracker is the page to the right of it.
 3. Select a type, such as **Data cubes**, to list what is left in this level and how far away it is.
 4. To be shown the way, choose which **Rays** you want, and tick the types they should point to.
@@ -106,7 +107,29 @@ While the tracker is on, the label of a body also says whether it has credits or
 
 On a ladder, push the left stick towards it. Look or point up to climb, and look or point down to go down. Up wins. Swimming works the same way: look or point where you want to go, and push the stick.
 
-You can also play with a game controller; the right stick aims and turns, and your head looks around freely. **Settings > Controls > Controllers** shows the buttons of both kinds.
+**Settings > Controls > Controllers** shows all of this on a picture of the controllers.
+
+### Playing with a game controller
+
+The right stick aims, and your head looks around freely.
+
+| Control | Action |
+| :--- | :--- |
+| Left stick | Walk. Click to crouch |
+| Right stick | Turn, and move the crosshair up and down. Click to walk or run, hold the click for the laser |
+| Right trigger | Fire, or use the held item. Throws what you carry |
+| Left trigger, hold | Scope. On weapons without one, the laser |
+| LB, hold | Item wheel |
+| RB, hold | Augmentation wheel |
+| A | Jump |
+| B | Reload |
+| X | Use, pick up, talk. Puts the held item away, or sets down what you carry |
+| Y | Change ammunition |
+| D-pad | Items 1 to 4 |
+| Back | Inventory and goals. Hold for quick save |
+| Start | Game menu. Hold for quick load |
+
+### More VR options
 
 **Settings > VR Options** has more:
 
@@ -156,6 +179,7 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 ### Known limits
 
 - The Quest version was tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
+- On Android XR it was tested on an Xreal Aura only, and only for a short time.
 - The PC version was tested with a Quest 3 over Steam Link only.
 - Mod support will be added when OpenDE fully supports mods. For now, play the original game without them.
 - The game's hands are the original models. They do not follow your fingers.
@@ -218,7 +242,46 @@ Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. The
 - **It keeps asking you to copy the game:** check that `OpenDE` contains all five folders themselves, not another folder around them.
 - **"The game cannot start":** DeusExXR changes a copy of your `System/DeusEx.u`, and that only works with the original file of version 1.112fm. Copy the original game again, without mods.
 - **The game disappears behind "Finding position in room":** the headset cannot see enough. Turn on a light.
-- **You prefer the original look:** turn off **VR Visual Enhancements** in **Settings → VR**.
+- **You prefer the original look:** turn off **VR Visual Enhancements** in **Settings > VR Options**.
+
+---
+
+## Android XR
+
+The same app as on the Quest also runs on Android XR. It was tested on an [Xreal Aura](https://www.xreal.com/) with an Xbox Wireless Controller. Other Android XR devices have not been tried.
+
+### You need
+
+- an Android XR device, and a game controller. Without one you can only point and pinch in menus
+- your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG
+- about 1 GB of free space on the device
+- a computer with [`adb`](https://developer.android.com/tools/releases/platform-tools) and a USB cable
+
+### 1. Allow USB debugging
+
+On the device, open **Settings**, find the **Build number** and select it seven times. Then turn on **USB debugging** in **Developer options**. Connect the device to the computer, on the Aura the puck, and allow the computer when it asks.
+
+### 2. Install the app
+
+Download the latest `DeusExXR-*-arm64-v8a.apk` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page and run:
+
+```bash
+adb install -r DeusExXR-<version>-arm64-v8a.apk
+```
+
+### 3. Copy your game
+
+Open **DeusExXR** on the device once and allow access to files. Then, in your *Deus Ex* folder on the computer, run:
+
+```bash
+adb push System Maps Textures Sounds Music /sdcard/OpenDE/
+```
+
+### 4. Play
+
+Pair the game controller in the device's Bluetooth settings, then open **DeusExXR** again. The buttons are listed under [Playing with a game controller](#playing-with-a-game-controller).
+
+Updates, saves and most of [If something is wrong](#if-something-is-wrong) work as on the Quest.
 
 ---
 
@@ -268,7 +331,7 @@ Ask a question or report a problem in [Discussions](https://github.com/pytor19/D
 
 ## Build
 
-### You need for the Quest version
+### You need for the Quest and Android XR version
 
 | Tool | Version |
 | :--- | :--- |
@@ -288,7 +351,7 @@ git clone https://github.com/pytor19/DeusExXR.git
 cd DeusExXR
 ```
 
-### Build the Quest version
+### Build the Quest and Android XR version
 
 Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the Android SDK, then:
 
@@ -326,8 +389,8 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 | Path | Contents |
 | :--- | :--- |
 | `src/vr/` | The OpenXR session, controllers and VR maths, shared by both versions |
-| `src/vr/android/`, `src/vr/windows/` | What only the Quest or only the PC version needs |
-| `src/game/main.cc` | The VR view, hands, input, wheels and panels |
+| `src/vr/android/`, `src/vr/windows/` | What only the Android or only the PC version needs |
+| `src/game/vr_play.*`, `src/game/vr_view.cc`, `src/game/vr_controls.cc`, `src/game/vr_gamepad.cc`, `src/game/vr_hud.cc` | The VR view, hands, input, wheels and panels |
 | `src/game/vr_effects.*`, `src/game/vr_gun.*` | VR Visual Enhancements and gun parts |
 | `src/game/vr_completion.*`, `src/game/vr_tracker*` | The Completion Tracker |
 | `src/game/vr_update.*` | The message about a newer version |
