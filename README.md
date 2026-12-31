@@ -159,7 +159,11 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 
 ### Planned
 
-- Showing the second hand on the weapon.
+Better hands and weapons, in steps:
+
+1. Separate hands, made from the game's own models, with the second hand shown on the weapon.
+2. Weapons that look complete from every side.
+3. New weapon and hand models made for VR, with moving parts and their own reload animations.
 
 ---
 
