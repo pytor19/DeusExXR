@@ -540,6 +540,8 @@ namespace dx {
         if (UClass* cls = cast<UClass>(this)) {
             UField** end = &children;
             while (*end) {
+                // Only a loaded member knows the next one.
+                objects::ensureLoaded(*end);
                 end = &(*end)->next;
             }
             for (UField* field : additions::of(cls)) {

@@ -73,78 +73,6 @@ namespace vr::windows {
             return result;
         }
 
-        class Reader {
-        public:
-            explicit Reader(std::span<const uint8_t> source)
-                : rest(source)
-            {
-            }
-
-            std::span<const uint8_t> take(size_t count)
-            {
-                if (count > rest.size()) {
-                    throw std::runtime_error("the patch ends early");
-                }
-                const auto result = rest.first(count);
-                rest = rest.subspan(count);
-                return result;
-            }
-
-            int32_t number()
-            {
-                const auto b = take(4);
-                return static_cast<int32_t>(static_cast<uint32_t>(b[0]) << 24 | static_cast<uint32_t>(b[1]) << 16 | static_cast<uint32_t>(b[2]) << 8 | b[3]);
-            }
-
-            Hash hash()
-            {
-                Hash result;
-                std::ranges::copy(take(result.size()), result.begin());
-                return result;
-            }
-
-            std::span<const uint8_t> remaining() const
-            {
-                return rest;
-            }
-
-        private:
-            std::span<const uint8_t> rest;
-        };
-
-        // android/tools/MakePatch.java makes the patch and describes its format.
-        Bytes applyPatch(const Bytes& original, std::span<const uint8_t> packed, size_t size)
-        {
-            int unpackedSize = 0;
-            char* unpacked = stbi_zlib_decode_malloc(reinterpret_cast<const char*>(packed.data()), static_cast<int>(packed.size()), &unpackedSize);
-            if (!unpacked) {
-                throw std::runtime_error("the patch cannot be unpacked");
-            }
-            const Bytes steps(reinterpret_cast<const uint8_t*>(unpacked), reinterpret_cast<const uint8_t*>(unpacked) + unpackedSize);
-            std::free(unpacked);
-
-            Reader reader(steps);
-            Bytes result;
-            result.reserve(size);
-            for (int32_t from = reader.number(); from >= 0; from = reader.number()) {
-                const int32_t length = reader.number();
-                const int32_t fresh = reader.number();
-                if (length < 0 || fresh < 0 || static_cast<size_t>(from) + static_cast<size_t>(length) > original.size()) {
-                    throw std::runtime_error("the patch is damaged");
-                }
-                const auto changes = reader.take(static_cast<size_t>(length));
-                for (size_t k = 0; k < changes.size(); k++) {
-                    result.push_back(static_cast<uint8_t>(changes[k] + original[static_cast<size_t>(from) + k]));
-                }
-                const auto added = reader.take(static_cast<size_t>(fresh));
-                result.insert(result.end(), added.begin(), added.end());
-            }
-            if (result.size() != size) {
-                throw std::runtime_error("the patch ends early");
-            }
-            return result;
-        }
-
         bool isGame(const std::filesystem::path& folder)
         {
             std::error_code error;
@@ -253,54 +181,25 @@ namespace vr::windows {
         }
     }
 
-    std::string prepareScripts(const std::filesystem::path& gameRoot)
+    std::string prepareScripts()
     {
         try {
-            const std::filesystem::path parts = std::filesystem::path(SDL_GetBasePath()) / "dxcontroller";
             const std::filesystem::path system = dx::config::userDirectory() / "System";
             std::filesystem::create_directories(system);
-
-            const auto controller = readFile(parts / "DXController.u");
-            const auto patch = readFile(parts / "DeusEx.u.patch");
-            if (!controller || !patch) {
+            const auto controller = readFile(std::filesystem::path(SDL_GetBasePath()) / "dxcontroller" / "DXController.u");
+            if (!controller) {
                 return "Files are missing from the \"dxcontroller\" folder next to DeusExXR.exe. Please install DeusExXR again.";
             }
             if (readFile(system / "DXController.u") != controller) {
                 writeFile(system / "DXController.u", *controller);
             }
-
-            Reader head(*patch);
-            if (std::memcmp(head.take(4).data(), "DXP1", 4) != 0) {
-                throw std::runtime_error("not a patch");
+            // Other versions of DeusExXR make a changed DeusEx.u here, and make it again when it is gone. This one uses the player's own.
+            constexpr Hash changed = { 0xd6, 0xe8, 0xb4, 0xf4, 0x54, 0x3a, 0x79, 0xa9, 0xa8, 0x1f, 0x77, 0xf4, 0x74, 0xb7, 0xc2, 0xa9,
+                0x37, 0x77, 0x79, 0xb8, 0x0e, 0xae, 0xf8, 0xff, 0xd4, 0x58, 0xf9, 0x09, 0x44, 0x82, 0x33, 0x5a };
+            const std::filesystem::path scripts = system / "DeusEx.u";
+            if (const auto existing = readFile(scripts); existing && hashOf(*existing) == changed) {
+                std::filesystem::remove(scripts);
             }
-            head.number();
-            const Hash originalHash = head.hash();
-            const int32_t resultSize = head.number();
-            const Hash resultHash = head.hash();
-            const std::filesystem::path target = system / "DeusEx.u";
-            if (const auto existing = readFile(target); existing && hashOf(*existing) == resultHash) {
-                return {};
-            }
-
-            const auto original = readFile(gameRoot / "System" / "DeusEx.u");
-            if (!original) {
-                return "System\\DeusEx.u is missing from " + gameRoot.string() + ".";
-            }
-            const Hash found = hashOf(*original);
-            if (found == resultHash) {
-                // The player has already installed DXController.
-                writeFile(target, *original);
-                return {};
-            }
-            if (found != originalHash) {
-                return "DeusExXR needs the original System\\DeusEx.u of version 1.112fm, but yours is different. Please install the game again without mods.";
-            }
-            const Bytes result = applyPatch(*original, head.remaining(), static_cast<size_t>(resultSize));
-            if (hashOf(result) != resultHash) {
-                throw std::runtime_error("the result is wrong");
-            }
-            writeFile(target, result);
-            SDL_Log("DeusExXR_VR: made DeusEx.u from %s", gameRoot.string().c_str());
             return {};
         } catch (const std::exception& error) {
             return std::string("The game's scripts could not be prepared: ") + error.what();

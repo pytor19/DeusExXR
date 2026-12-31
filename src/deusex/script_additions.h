@@ -12,5 +12,7 @@ namespace dx {
         void registerNatives();
         // The members that this class gets. Empty for most classes, and for members that it already has.
         const std::vector<UField*>& of(UClass* cls);
+        // Whether the class got this member here, and did not bring it along.
+        bool made(UClass* cls, const char* name);
     }
 }

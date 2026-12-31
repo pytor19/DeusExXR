@@ -239,6 +239,7 @@ namespace game {
         }
         dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(ModsChoice));
         setText(choice->defaultObject, "actionText", "|&Mods");
+        setText(choice->defaultObject, "helpText", "Lists the mods that were found, and turns them on and off.");
         choiceAt(vrOptionsScreen, row) = choice;
         restorePage(vrOptionsScreen);
         shortenPage(vrOptionsScreen, OriginalRows, row + 1);

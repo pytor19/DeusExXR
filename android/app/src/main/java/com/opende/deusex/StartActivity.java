@@ -46,14 +46,8 @@ public class StartActivity extends Activity {
     }
 
     private void start(File game) {
-        ScriptPatcher.Result scripts = GameFolder.prepareScripts(this, game);
-        if (scripts != ScriptPatcher.Result.READY) {
-            show("The game cannot start", scripts == ScriptPatcher.Result.OTHER_VERSION
-                    ? "Your System/DeusEx.u is a different version, or a mod has changed it. DeusExXR needs the original file "
-                        + "from Deus Ex: Game of the Year Edition, version 1.112fm. Copy the game again without mods."
-                    : "DeusExXR could not prepare System/DeusEx.u. Check that the game files are complete and that the headset "
-                        + "has free space.",
-                "Try again", this::look);
+        if (!GameFolder.prepareScripts(this)) {
+            show("The game cannot start", "DeusExXR could not prepare its scripts. Check that the headset has free space.", "Try again", this::look);
             return;
         }
         Intent intent = new Intent(this, VrActivity.class);

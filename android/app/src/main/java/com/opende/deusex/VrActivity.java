@@ -37,7 +37,7 @@ public class VrActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         File game = GameFolder.find(this);
-        final boolean ready = game != null && GameFolder.prepareScripts(this, game) == ScriptPatcher.Result.READY;
+        final boolean ready = game != null && GameFolder.prepareScripts(this);
         super.onCreate(savedInstanceState);
         if (!mBrokenLibraries) {
             // The Xreal Aura reports itself as a game controller, which would take the place of a real one.

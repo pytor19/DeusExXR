@@ -7,6 +7,7 @@
 #include "core/random.h"
 #include "core/vm.h"
 #include "deusex/deusex.h"
+#include "deusex/script_changes.h"
 #include "engine/ai.h"
 #include "engine/actor.h"
 #include "engine/anim.h"
@@ -599,6 +600,7 @@ namespace dx {
                 }
             }
         }
+        additions::applyChanges();
         deusex::levelLoaded(*this);
         if (restored) {
             savegame::levelRestored(*this);

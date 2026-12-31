@@ -10,12 +10,17 @@ import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /** The folder the player copies the game into, and the files that DeusExXR adds to its own folder. */
 final class GameFolder {
     private static final String TAG = "OpenDE";
+    private static final long CHANGED_SCRIPTS_SIZE = 5420652;
+    private static final String CHANGED_SCRIPTS = "d6e8b4f4543a79a9a81f77f474b7c2a9377779b80eaef8ffd458f9094482335a";
     static final String NAME = "OpenDE";
 
     private GameFolder() {}
@@ -74,20 +79,32 @@ final class GameFolder {
         return null;
     }
 
-    /** Puts DXController, and the DeusEx.u it needs, in the app's own folder. */
-    static ScriptPatcher.Result prepareScripts(Context context, File game) {
+    /** Puts DXController in the app's own folder. */
+    static boolean prepareScripts(Context context) {
         File ext = context.getExternalFilesDir(null);
         File system = new File(ext, "System");
         if (ext == null || (!system.isDirectory() && !system.mkdirs())) {
-            return ScriptPatcher.Result.FAILED;
+            return false;
         }
         try {
             installController(context, new File(system, "DXController.u"));
-        } catch (IOException | PackageManager.NameNotFoundException e) {
-            Log.w(TAG, "Failed to install DXController.u: " + e.getMessage());
-            return ScriptPatcher.Result.FAILED;
+            removeChangedScripts(new File(system, "DeusEx.u"));
+            return true;
+        } catch (IOException | NoSuchAlgorithmException | PackageManager.NameNotFoundException e) {
+            Log.w(TAG, "Failed to prepare the scripts: " + e.getMessage());
+            return false;
         }
-        return ScriptPatcher.install(context.getAssets(), game, new File(system, "DeusEx.u"));
+    }
+
+    /** Other versions of DeusExXR make a changed DeusEx.u, and make it again when it is gone. This one uses the player's own. */
+    private static void removeChangedScripts(File scripts) throws IOException, NoSuchAlgorithmException {
+        if (scripts.length() != CHANGED_SCRIPTS_SIZE) {
+            return;
+        }
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(scripts.toPath()));
+        if (String.format("%064x", new BigInteger(1, hash)).equals(CHANGED_SCRIPTS)) {
+            Files.delete(scripts.toPath());
+        }
     }
 
     private static void installController(Context context, File target) throws IOException, PackageManager.NameNotFoundException {

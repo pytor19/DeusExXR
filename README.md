@@ -240,7 +240,7 @@ Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. The
 ### If something is wrong
 
 - **It keeps asking you to copy the game:** check that `OpenDE` contains all five folders themselves, not another folder around them.
-- **"The game cannot start":** DeusExXR changes a copy of your `System/DeusEx.u`, and that only works with the original file of version 1.112fm. Copy the original game again, without mods.
+- **"The game cannot start":** DeusExXR could not write its own files. Check that the headset has free space.
 - **The game disappears behind "Finding position in room":** the headset cannot see enough. Turn on a light.
 - **You prefer the original look:** turn off **VR Visual Enhancements** in **Settings > VR Options**.
 

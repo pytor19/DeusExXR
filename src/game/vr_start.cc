@@ -84,7 +84,7 @@ namespace game {
         if (gameDir.empty()) {
             return 1;
         }
-        if (const std::string problem = vr::windows::prepareScripts(gameDir); !problem.empty()) {
+        if (const std::string problem = vr::windows::prepareScripts(); !problem.empty()) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", problem.c_str());
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DeusExXR", problem.c_str(), nullptr);
             return 1;

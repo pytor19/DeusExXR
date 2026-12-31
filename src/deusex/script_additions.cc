@@ -1,9 +1,11 @@
 #include "deusex/script_additions.h"
+#include "deusex/script_changes.h"
 
 #include "core/object.h"
 #include "core/objects.h"
 #include "core/vm.h"
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 
@@ -21,49 +23,37 @@ namespace dx::additions {
             return field;
         }
 
-        UProperty* parameter(UFunction* function, PropType type, const char* name, const char* kind, uint32_t flags)
+        // The parameters by their kind, in order: f a number, b a yes or no, s text. A B at the end is the answer.
+        void parameters(UFunction* function, const char* kinds)
         {
-            UProperty* property = create(new UProperty(type), function, name, kind);
-            property->propertyFlags = CPF_Parm | flags;
-            property->next = function->children;
-            function->children = property;
-            return property;
+            UField** last = &function->children;
+            for (const char* kind = kinds; *kind; kind++) {
+                UProperty* property = nullptr;
+                const std::string name = *kind == 'B' ? "ReturnValue" : "value" + std::to_string(kind - kinds);
+                if (*kind == 'f') {
+                    property = create(new UProperty(PropType::Float), function, name.c_str(), "FloatProperty");
+                } else if (*kind == 's') {
+                    property = create(new UProperty(PropType::Str), function, name.c_str(), "StrProperty");
+                    property->propertyFlags = CPF_CoerceParm;
+                } else {
+                    property = create(new UProperty(PropType::Bool), function, name.c_str(), "BoolProperty");
+                    property->propertyFlags = *kind == 'B' ? CPF_OutParm | CPF_ReturnParm : 0;
+                }
+                property->propertyFlags |= CPF_Parm;
+                *last = property;
+                last = &property->next;
+            }
         }
 
-        // DXController's own root window replaces these. They only matter without it.
-        void nothing(UObject*, Frame& stack, void*)
+        bool extended(Name name)
         {
-            vm::finish(stack);
+            return name == Name("DeusExPlayer") || name == Name("DeusExRootWindow") || name == Name("ComputerScreenSecurity");
         }
-
-        void ignoreText(UObject*, Frame& stack, void*)
-        {
-            vm::get<std::string>(stack);
-            vm::finish(stack);
-        }
-
-        void answerNo(UObject*, Frame& stack, void* result)
-        {
-            vm::finish(stack);
-            vm::retBool(result, false);
-        }
-
-        struct Function {
-            const char* name;
-            NativeFunction native;
-        };
-
-        constexpr Function RootFunctions[] = {
-            { "PreTravelNotify", nothing },
-            { "GamepadNavLog", ignoreText },
-            { "GamepadDebugLog", ignoreText },
-            { "CloseGamepadKeyboard", answerNo },
-            { "IsGamepadCursorMode", answerNo },
-        };
 
         bool has(const UClass* cls, Name name)
         {
-            for (const UField* field = cls->children; field; field = field->next) {
+            for (UField* field = cls->children; field; field = field->next) {
+                objects::ensureLoaded(field);
                 if (field->name == name) {
                     return true;
                 }
@@ -75,26 +65,22 @@ namespace dx::additions {
         {
             std::vector<UField*> fields;
             if (cls->name == Name("DeusExPlayer")) {
-                for (const char* name : { "bGamepadLBHeld", "bGamepadRBHeld" }) {
+                for (const char* name : { "bGamepadLBHeld", "bGamepadRBHeld", "bGamepadLeftTriggerHeld", "bGamepadRightTriggerHeld" }) {
                     fields.push_back(create(new UProperty(PropType::Bool), cls, name, "BoolProperty"));
                 }
-                for (const char* name : { "GamepadStickX", "GamepadStickY", "GamepadStickMag" }) {
+                for (const char* name : { "GamepadStickX", "GamepadStickY", "GamepadStickMag", "BaseWaterSpeed" }) {
                     fields.push_back(create(new UProperty(PropType::Float), cls, name, "FloatProperty"));
                 }
                 UProperty* screen = create(new UProperty(PropType::Class), cls, "LastPersonaScreen", "ClassProperty");
                 screen->objectClass = objects::classClass();
-                screen->metaClass = cast<UClass>(cls->linker->object(cls->linker->findExport(Name("PersonaScreenBaseWindow"), Name("Class"), "*")));
                 fields.push_back(screen);
-            } else if (cls->name == Name("DeusExRootWindow")) {
-                for (const Function& wanted : RootFunctions) {
+            }
+            for (const Function& wanted : newFunctions()) {
+                if (cls->name == Name(wanted.owner)) {
                     UFunction* function = create(new UFunction(), cls, wanted.name, "Function");
                     function->friendlyName = function->name;
-                    function->functionFlags = FUNC_Native | FUNC_Defined;
-                    if (wanted.native == ignoreText) {
-                        parameter(function, PropType::Str, "msg", "StrProperty", CPF_CoerceParm);
-                    } else if (wanted.native == answerNo) {
-                        parameter(function, PropType::Bool, "ReturnValue", "BoolProperty", CPF_OutParm | CPF_ReturnParm);
-                    }
+                    function->functionFlags = FUNC_Native | FUNC_Defined | (wanted.command ? FUNC_Exec : 0);
+                    parameters(function, wanted.parameters);
                     fields.push_back(function);
                 }
             }
@@ -103,26 +89,42 @@ namespace dx::additions {
         }
     }
 
+    bool made(UClass* cls, const char* name)
+    {
+        const std::vector<UField*>& fields = of(cls);
+        return std::any_of(fields.begin(), fields.end(), [&](const UField* field) { return field->name == Name(name); });
+    }
+
     void registerNatives()
     {
-        for (const Function& function : RootFunctions) {
-            vm::registerNative("DeusExRootWindow", function.name, function.native);
+        for (const Function& function : newFunctions()) {
+            vm::registerNative(function.owner, function.name, function.native);
         }
+        registerChanges();
     }
 
     // Only what is missing, since DXController's changed DeusEx.u has all of it.
     const std::vector<UField*>& of(UClass* cls)
     {
         static const std::vector<UField*> none;
-        static std::unordered_map<UClass*, std::vector<UField*>> made;
-        if (!cls || !cls->linker || objects::editorMode() || cls->linker->packageName != Name("DeusEx") || (cls->name != Name("DeusExPlayer") && cls->name != Name("DeusExRootWindow"))) {
+        static std::unordered_map<UClass*, std::vector<UField*>> members;
+        if (!cls || !cls->linker || objects::editorMode() || cls->linker->packageName != Name("DeusEx") || !extended(cls->name)) {
             return none;
         }
-        if (const auto known = made.find(cls); known != made.end()) {
+        if (const auto known = members.find(cls); known != members.end()) {
             return known->second;
         }
-        // Registered first, since making a member can lead back here.
-        made.emplace(cls, std::vector<UField*>());
-        return made[cls] = make(cls);
+        // Reading the class can lead back here, and so can the screen's class below. Both have to find the finished list.
+        objects::ensureLoaded(cls);
+        if (const auto known = members.find(cls); known != members.end()) {
+            return known->second;
+        }
+        const std::vector<UField*>& fields = members.emplace(cls, make(cls)).first->second;
+        for (UField* field : fields) {
+            if (UProperty* property = cast<UProperty>(field); property && property->type == PropType::Class) {
+                property->metaClass = cast<UClass>(cls->linker->object(cls->linker->findExport(Name("PersonaScreenBaseWindow"), Name("Class"), "*")));
+            }
+        }
+        return fields;
     }
 }
