@@ -73,6 +73,9 @@ namespace vr {
 
         XrInstance instance = XR_NULL_HANDLE;
         XrSystemId system = XR_NULL_SYSTEM_ID;
+        // See-through glasses may offer no opaque picture.
+        XrEnvironmentBlendMode blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        bool fieldLogged = false;
         XrSession session = XR_NULL_HANDLE;
         XrSpace space = XR_NULL_HANDLE;
         XrSessionState state = XR_SESSION_STATE_UNKNOWN;
@@ -215,7 +218,21 @@ namespace vr {
         }
         auto systemInfo = make<XrSystemGetInfo>(XR_TYPE_SYSTEM_GET_INFO);
         systemInfo.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-        return check(xrGetSystem(instance, &systemInfo, &system), "xrGetSystem");
+        if (!check(xrGetSystem(instance, &systemInfo, &system), "xrGetSystem")) {
+            return false;
+        }
+        auto runtime = make<XrInstanceProperties>(XR_TYPE_INSTANCE_PROPERTIES);
+        auto headset = make<XrSystemProperties>(XR_TYPE_SYSTEM_PROPERTIES);
+        if (check(xrGetInstanceProperties(instance, &runtime), "reading the runtime") && check(xrGetSystemProperties(instance, system, &headset), "reading the headset")) {
+            SDL_Log("DeusExXR_VR: %s on %s", headset.systemName, runtime.runtimeName);
+        }
+        std::array<XrEnvironmentBlendMode, 8> modes {};
+        if (check(xrEnumerateEnvironmentBlendModes(instance, system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, static_cast<uint32_t>(modes.size()), &count, modes.data()), "listing blend modes")
+            && count > 0 && std::find(modes.begin(), modes.begin() + count, blend) == modes.begin() + count) {
+            blend = modes[0];
+            SDL_Log("DeusExXR_VR: no opaque picture, blend mode %d", static_cast<int>(blend));
+        }
+        return true;
     }
 
     bool Session::Impl::createSession()
@@ -376,7 +393,7 @@ namespace vr {
         // The game's shaders already write display-ready colours. Storing them unchanged
         // in an sRGB image lets the headset read them correctly.
         srgbControl = platform::srgbControl();
-        const int64_t wanted = platform::bridged() ? platform::bridgeFormat() : srgbControl ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+        int64_t wanted = platform::bridged() ? platform::bridgeFormat() : srgbControl ? GL_SRGB8_ALPHA8 : GL_RGBA8;
         if (!check(xrEnumerateSwapchainFormats(session, 0, &count, nullptr), "listing image formats")) {
             return false;
         }
@@ -384,7 +401,16 @@ namespace vr {
         if (!check(xrEnumerateSwapchainFormats(session, count, &count, formats.data()), "listing image formats")) {
             return false;
         }
-        if (std::find(formats.begin(), formats.end(), wanted) == formats.end()) {
+        const auto listed = [&formats](int64_t name) { return std::find(formats.begin(), formats.end(), name) != formats.end(); };
+        if (!listed(wanted) && !platform::bridged()) {
+            // The other one has the wrong brightness, but shows the game.
+            const int64_t other = wanted == GL_RGBA8 ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+            if (listed(other)) {
+                SDL_Log("DeusExXR_VR: image format 0x%x instead of 0x%x", static_cast<unsigned>(other), static_cast<unsigned>(wanted));
+                wanted = other;
+            }
+        }
+        if (!listed(wanted)) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: image format 0x%x is not offered", static_cast<unsigned>(wanted));
             return false;
         }
@@ -1033,6 +1059,10 @@ void main()
             eye.tanUp = std::tan(s.views[i].fov.angleUp);
             eye.tanDown = std::tan(s.views[i].fov.angleDown);
         }
+        if (!std::exchange(s.fieldLogged, true)) {
+            const auto degrees = [](float angle) { return static_cast<double>(angle * 180.0f / dx::Pi); };
+            SDL_Log("DeusExXR_VR: left eye sees %.0f left, %.0f right, %.0f up, %.0f down", degrees(-s.views[0].fov.angleLeft), degrees(s.views[0].fov.angleRight), degrees(s.views[0].fov.angleUp), degrees(-s.views[0].fov.angleDown));
+        }
         s.layerReady = true;
         return true;
     }
@@ -1320,7 +1350,7 @@ void main()
         }
         auto info = make<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
         info.displayTime = s.frame.predictedDisplayTime;
-        info.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        info.environmentBlendMode = s.blend;
         info.layerCount = static_cast<uint32_t>(layers.size());
         info.layers = layers.empty() ? nullptr : layers.data();
         check(xrEndFrame(s.session, &info), "xrEndFrame");
