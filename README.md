@@ -109,7 +109,7 @@ You can also play with a game controller; you aim with your head. **Settings > C
 **Settings > VR Options** has more:
 
 - **Left-Handed** puts weapons in the left hand and exchanges what the two controllers do.
-- **Scope at the Eye** lets you raise a weapon with a scope, or the binoculars, to your eye to look through it. On by default.
+- **Scope at the Eye** lets you hold a weapon with a scope, or the binoculars, at eye level in front of you to look through it. On by default.
 - **Two-Handed Aiming** steadies a gun with your free hand: hold that hand along the barrel and squeeze its grip. Away from the gun, the grip still opens the augmentation wheel. On by default.
 
 To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.

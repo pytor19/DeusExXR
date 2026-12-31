@@ -187,9 +187,11 @@ namespace game {
             }
             renderer->shiftRightEye(std::round(rightX) - x, std::round(rightY) - y);
         }
+        const float corners = (0.030f + vrSpread(player) * 0.16f) * VrMarkSize * scale;
         if (vrMarkSeen) {
             // The flat screen is 640 units and 75 degrees wide.
             drawVrBrackets(player, x, y, 0.0024f * VrMarkSize * scale);
+            drawVrSteady(x, y, corners);
             renderer->shiftRightEye(0, 0);
             return;
         }
@@ -198,7 +200,29 @@ namespace game {
         const float length = std::round(0.014f * VrMarkSize * scale);
         const std::array<std::array<float, 4>, 4> bars { { { x - inner - length, y - 1, length, 3 }, { x + inner, y - 1, length, 3 }, { x - 1, y - inner - length, 3, length }, { x - 1, y + inner, 3, length } } };
         drawVrBars(bars);
+        drawVrSteady(x, y, corners);
         renderer->shiftRightEye(0, 0);
+    }
+
+    // Four corners around the crosshair while both hands hold the gun, since the free hand itself is not drawn.
+    void VrPlay::drawVrSteady(float x, float y, float half)
+    {
+        if (!vrSteadies) {
+            return;
+        }
+        half = std::round(half);
+        const float length = std::round(half * 0.4f);
+        std::array<std::array<float, 4>, 8> bars {};
+        size_t next = 0;
+        for (const float across : { -1.0f, 1.0f }) {
+            for (const float down : { -1.0f, 1.0f }) {
+                const float cornerX = x + across * half;
+                const float cornerY = y + down * half;
+                bars[next++] = { across < 0 ? cornerX - 1 : cornerX + 2 - length, cornerY - 1, length, 3 };
+                bars[next++] = { cornerX - 1, down < 0 ? cornerY - 1 : cornerY + 2 - length, 3, length };
+            }
+        }
+        drawVrBars(bars);
     }
 
     // The game's own brackets, in the colour it gives to friends and enemies. They replace the plain
@@ -263,6 +287,7 @@ namespace game {
             if (vrMarkSeen) {
                 drawVrBrackets(player, whole / 2, whole / 2, 3.0f);
             }
+            drawVrSteady(whole / 2, whole / 2, whole / 8);
         }
         renderer->endFrame();
         vrSession->roundScope();

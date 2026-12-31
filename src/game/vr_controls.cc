@@ -184,9 +184,9 @@ namespace game {
         return true;
     }
 
-    // Looks through a scope while the weapon is at the eye. That needs a hand close to the face, an eye just above the line
-    // of the barrel and a head that faces the same way, so neither firing from the hip nor a stretched arm counts. It opens
-    // only for something far away and not while shooting, to stay out of the way in a close fight.
+    // Looks through a scope while the weapon is at eye level in the middle of the view, close to the face or at arm's length,
+    // and points where the head looks. Firing from the hip or from below the eyes does not count. It opens only for something
+    // far away and not while shooting, to stay out of the way in a close fight.
     void VrPlay::vrRaiseScope(dx::UObject* player, float delta)
     {
         if (!vrEyeScope && !vrRaiseOpened) {
@@ -195,25 +195,20 @@ namespace game {
         }
         const vr::HandState& hand = vrHands[1];
         bool raised = false;
-        float behind = 0;
+        float ahead = 0;
         float beside = 1;
         if (vrEyeScope && !vrPadUsed && hand.tracked && vrWheelHand < 0 && vrZooms(player)) {
             const dx::Vector along = -hand.aim.back;
             // A sight is about this far above the hand, in metres.
             const dx::Vector sight = hand.aim.position + hand.aim.up * 0.06f;
-            for (const float eye : { -0.032f, 0.032f }) {
-                const dx::Vector way = vrHead.position + vrHead.right * eye - sight;
-                const float back = -way.dot(along);
-                const float off = (way + along * back).size();
-                if (off < beside) {
-                    beside = off;
-                    behind = back;
-                }
-            }
+            const dx::Vector way = sight - vrHead.position;
+            ahead = -way.dot(vrHead.back);
+            // From the closer eye, sideways and up or down.
+            beside = std::hypot(std::max(std::fabs(way.dot(vrHead.right)) - 0.032f, 0.0f), way.dot(vrHead.up));
             const float facing = along.dot(-vrHead.back);
-            // Once raised, it takes more to count as lowered.
-            raised = vrRaised ? beside < 0.17f && behind > -0.12f && behind < 0.50f && facing > 0.82f
-                              : beside < 0.10f && behind > -0.05f && behind < 0.36f && facing > 0.94f;
+            // Once raised, it takes more to count as lowered. A stretched arm also moves more while it follows a target.
+            raised = vrRaised ? beside < 0.17f + 0.15f * std::max(ahead, 0.0f) && ahead > -0.12f && facing > 0.82f
+                              : beside < 0.09f && ahead > -0.05f && facing > 0.94f;
         }
         vrRaiseTime = raised != vrRaised ? vrRaiseTime + delta : 0;
         if (vrRaiseTime > 0.15f) {
@@ -230,7 +225,7 @@ namespace game {
             } else if (!firing && (vrTarget - vrHeadCamera.location).size() > VrScopeNearest * VrMetre) {
                 vrRaiseReady = false;
                 vrRaiseOpened = vrZoom(player);
-                SDL_Log("DeusExXR_VR: scope at the eye, %.0f cm behind the hand and %.0f cm off", static_cast<double>(behind) * 100, static_cast<double>(beside) * 100);
+                SDL_Log("DeusExXR_VR: scope at the eye, the hand %.0f cm ahead and %.0f cm off", static_cast<double>(ahead) * 100, static_cast<double>(beside) * 100);
             }
         } else if (!vrRaised && vrRaiseOpened) {
             // Reloading puts the scope away by itself and brings it back afterwards.
@@ -514,8 +509,10 @@ namespace game {
             vrSteadyWay = -aim.back;
         }
         if (vrSteadies != before) {
-            if (vrSteadies) {
-                vrSession->vibrate(vrSide(false) == 0 ? 0 : 1, 0.3f, 0.05f);
+            // Both hands feel that the gun is held, and more lightly that it is let go. The player's own setting counts here too.
+            const float power = static_cast<float>(rumble.settings().strength) / static_cast<float>(RumbleStrength::High);
+            for (size_t side = 0; side < 2 && power > 0; side++) {
+                vrSession->vibrate(side, power * (vrSteadies ? 0.9f : 0.4f), vrSteadies ? 0.12f : 0.05f);
             }
             SDL_Log("DeusExXR_VR: %s", vrSteadies ? "both hands on the gun" : "one hand on the gun");
         }

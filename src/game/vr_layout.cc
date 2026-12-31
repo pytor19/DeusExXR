@@ -543,7 +543,7 @@ namespace game::vrlayout {
             };
             const Motions motions[] = {
                 { true, "Lean", "Inclinar-se", "Tilt or move your head", "Incline ou mova a cabeça" },
-                { device == Motion && vrgraphics::eyeScope(), "Scope", "Mira", "Raise it to your eye", "Leve ao olho" },
+                { device == Motion && vrgraphics::eyeScope(), "Scope", "Mira", "Raise it to eye level", "Leve à altura dos olhos" },
                 { device == Motion && vrgraphics::twoHanded(), "Steady aim", "Firmar a mira", "Free hand on the barrel", "Mão livre no cano" },
             };
             const float block = 2 * smallHeight + 9;

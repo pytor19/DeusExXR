@@ -221,6 +221,7 @@ namespace game {
         float vrSpread(dx::UObject* player) const;
         void drawVrCrosshair(dx::UObject* player, const dx::EyeView& eye);
         void drawVrBrackets(dx::UObject* player, float x, float y, float unit);
+        void drawVrSteady(float x, float y, float half);
         void drawVrScope(dx::UObject* player, dx::UObject* view, dx::UObject* viewActor);
         std::string* vrNameBody(dx::UObject* player, std::string& old);
         void drawVrSheet(dx::UObject* player, dx::UObject* canvasActor);
