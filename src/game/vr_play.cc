@@ -1,6 +1,7 @@
 #include "game/vr_play.h"
 
 #include "audio/audio.h"
+#include "engine/ladder_hooks.h"
 #include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
 #include "engine/spawn_hooks.h"
@@ -309,6 +310,15 @@ namespace game {
                 eye.up = eye.up * c + right * s;
             }
         }
+        if (vrTestNod != 0) {
+            const float c = std::cos(vrTestNod);
+            const float s = std::sin(vrTestNod);
+            for (vr::EyePose& eye : eyes) {
+                const dx::Vector up = eye.up;
+                eye.up = up * c + eye.back * s;
+                eye.back = eye.back * c - up * s;
+            }
+        }
         if (vrTestTurn != 0) {
             const dx::Vector middle = (eyes[0].position + eyes[1].position) * 0.5f;
             const float c = std::cos(vrTestTurn);
@@ -423,11 +433,19 @@ namespace game {
             dx::playerpawn::aTurn(player) = 0;
             dx::playerpawn::aLookUp(player) = 0;
         }
+        const dx::Coords head = vr::composeEye({}, vrViewYaw(player), vrAnchor, vrHead).axes;
+        // On a ladder, the hand or the head leads up from 10 degrees above level, and so does a cursor above the eyes.
+        // Otherwise either one leads down from 25 degrees below level. With both about level it goes up.
+        const float hand = vrHands[1].tracked ? -vrHands[1].aim.back.y : 0;
+        const int16_t cursor = static_cast<int16_t>(dx::pawn::ViewRotation(player).pitch);
+        const bool up = head.xAxis.z > 0.17f || hand > 0.17f || cursor > 0;
+        dx::ladderHooks().leadsDown = playing && !up && (head.xAxis.z < -0.42f || hand < -0.42f);
         if (!playing || (vrMove.x == 0.0f && vrMove.y == 0.0f)) {
             return;
         }
         // The stick follows where the head looks. The game moves the character along its own heading.
-        const dx::Vector look = vr::composeEye({}, vrViewYaw(player), vrAnchor, vrHead).axes.xAxis;
+        // Looking steeply up or down, for example along a ladder, the top of the head tells the heading better.
+        const dx::Vector look = std::fabs(head.xAxis.z) > 0.7f ? head.xAxis - head.zAxis * head.xAxis.z : head.xAxis;
         const float level = look.size2D();
         const float lookYaw = level > 0.01f ? std::atan2(look.y, look.x) : dx::unrToRad(vrViewYaw(player));
         const float turn = lookYaw - dx::unrToRad(dx::actor::Rotation(player).yaw);

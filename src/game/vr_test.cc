@@ -41,7 +41,7 @@ namespace game {
     // "vrcarry" picks up the nearest object that can be carried, with empty hands.
     // "vrlook UNATCOTroop" points the right hand at the nearest such character or item.
     // "vrlean 0.2 15" moves the head right by that many metres and tilts it right by that many degrees.
-    // "vrhead 60" turns the head left by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
+    // "vrhead 60 20" turns the head left and up by that many degrees. "vrtalk PaulDenton" moves next to the nearest such character and starts a conversation.
     // "vrradio DL_StartGame" plays that radio message.
     bool VrPlay::vrTestCommand(const std::string& verb, const std::string& rest)
     {
@@ -457,7 +457,11 @@ namespace game {
             return true;
         }
         if (verb == "vrhead") {
-            vrTestTurn = std::strtof(rest.c_str(), nullptr) * dx::Pi / 180.0f;
+            float left = 0;
+            float up = 0;
+            std::sscanf(rest.c_str(), "%f %f", &left, &up);
+            vrTestTurn = left * dx::Pi / 180.0f;
+            vrTestNod = up * dx::Pi / 180.0f;
             return true;
         }
         if (verb == "vrcarry") {
@@ -513,6 +517,7 @@ namespace game {
         if (verb == "vrtest") {
             vrTest = {};
             vrTestTurn = 0;
+            vrTestNod = 0;
             vrTestLevel = false;
             vrTestAway = false;
             vrTestLookUp = 0;

@@ -276,6 +276,7 @@ namespace game {
         };
         std::array<VrTestHand, 2> vrTest {};
         float vrTestTurn = 0;
+        float vrTestNod = 0;
         bool vrTestLevel = false;
         bool vrTestAway = false;
         float vrTestLookUp = 0;
