@@ -4,7 +4,7 @@ DeusExXR is built from the work of others. This page is for their developers. It
 
 | Project | Version in this branch |
 | :--- | :--- |
-| [OpenDE](https://github.com/jarmitage99/OpenDE) | 1.0.7 (`1587467`) |
+| [OpenDE](https://github.com/jarmitage99/OpenDE) | 1.0.7 (`1587467`) and its branch `mod-supportv1` (`b28b8e2`) |
 | [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android) | `f73c8ab`, 5 commits after v0.7.1.1-beta |
 | [DXController](https://github.com/dsgls/DXController) | the source in `dxcontroller-src/`, unchanged |
 
@@ -28,8 +28,8 @@ Older commits do not have this line. The ones that matter are listed below.
 To see everything that differs in one file, compare it with the original:
 
 ```
-git diff 1587467 master -- src/engine/physics.cc
-git diff f73c8ab master -- src/engine/world.cc
+git diff 1587467 mods -- src/engine/physics.cc
+git diff f73c8ab mods -- src/engine/world.cc
 ```
 
 ---
@@ -59,6 +59,16 @@ git diff f73c8ab master -- src/engine/world.cc
 - **What happens:** nothing in a normal window. It shows once the picture is drawn over something else.
 - **Why:** `BlendMode::Modulated` also multiplies the alpha channel, and these textures have zero alpha at their edges.
 - **Here:** `glBlendFuncSeparate` in `src/render/gl_shader.cc` leaves alpha alone. Commit `8f7ee6c`.
+
+### With mods (`mod-supportv1`)
+
+Seen on Windows with the mods named here.
+
+- **Revision stops at the start.** `props_consys.cc` reads the offset of `bLoopAnim` in `ConEventAnimation` without checking that it exists, and Revision's `ConSys.u` does not have it. Here the member is added when it is missing: `src/deusex/script_additions.cc`, commit `8e1b423`.
+- **Revision has no music.** Its native functions in the class `DXOgg` are missing, and it keeps its music manager in the level Entry, which is not loaded. Here: `src/deusex/natives_revision.cc`, commit `d0ed298`.
+- **The Nameless Mod misses native functions 3054 and 3055**, a text search with regular expressions that its in-game terminal uses. Here: `src/deusex/natives_nameless.cc`, commit `13ca0a3`.
+
+No problems with the scripts, and all levels start: GMDX, Shifter, Lay D Denton, Machine God. Two levels cannot be started directly, because they have no usable place for the player: `24_HongKong_MilitaryBaseUnderground` in Machine God and `TNMMenu` in The Nameless Mod.
 
 ---
 
@@ -90,11 +100,25 @@ The entries under OpenDE are in OpenDE-Android too, except the first one, which 
 - **Why:** `src/engine/world.h` declares seven switches, such as `skipUnreferencedScrub`, only for Android, but `world.cc` uses them everywhere.
 - **Here:** they are declared everywhere. Commit `8f7ee6c`.
 
+### A mod's own settings menu loses its buttons
+
+- **What happens:** in Revision, the settings menu shows the buttons of the normal game instead of its own. Seen here.
+- **Why:** `src/deusex/menus.cc` replaces `InitWindow` of `MenuSettings` for every class built on it.
+- **Here:** a mod's class runs its own. Commit `d0ed298`.
+
 ---
 
 ## DXController
 
-No fixes to its code. Its script source and `DXController.u` are used as they are. `DeusEx.u` is made on the player's device, from the player's own file and a patch, so that no game file has to be shared: `android/tools/MakePatch.java` and `ScriptPatcher.java`, commit `709d8b3`.
+Its script source and `DXController.u` are used as they are. What differs is how it gets what it needs of `DeusEx.u`:
+
+- **The game's `DeusEx.u` stays as it is.** The functions that DXController adds to it, and those that it changes, are written again in C++ and added in memory: `src/deusex/script_additions.cc` and `script_changes.cc`, commit `85be1e2`. That is what lets mods with a `DeusEx.u` of their own work with it. It needs this engine, so it is no use for the original game.
+
+With mods, these were problems of DXController itself. They are solved from outside here:
+
+- **A mod's main window or console is replaced**, so the mod's own menus are gone, as in Revision and Machine God. Here DXController's classes are built on the mod's: `src/deusex/mod_windows.cc`, commit `d0ed298`.
+- **Pages and tabs that a mod builds on the game's are not recognised** by `FindNavIndex` and `FindPersonaScreenIndex`. Here the class they are built on is tried too: `script_changes.cc`, commit `d0ed298`.
+- **Answers cannot be chosen in conversations** when a mod's window handles the keys itself, as in Revision and The Nameless Mod. Here: `script_changes.cc`, commit `c396da6`.
 
 ---
 
