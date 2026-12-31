@@ -53,6 +53,8 @@ namespace game {
             "MenuChoice_TouchOverlaysEnabled", "MenuChoice_TouchOverlayOpacity", "MenuChoice_TouchOverlayScale", "MenuChoice_TouchLookSensitivity",
             "MenuChoice_TouchLayout", "MenuChoice_TouchCompassAction", "MenuChoice_TouchSmartContext",
             "MenuChoice_GyroAimMode", "MenuChoice_GyroSensitivity", "MenuChoice_GyroAxisMode", "MenuChoice_GyroInvertY",
+            // The head looks around, and a click always switches between crouching and standing.
+            "MenuChoice_InvertMouse", "MenuChoice_MouseSensitivity", "MenuChoice_ToggleCrouch",
             // The vibration always goes to the headset's controllers.
             "MenuChoice_RumbleTarget",
             // The headset sets the pace itself.
