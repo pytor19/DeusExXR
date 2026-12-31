@@ -8,7 +8,7 @@
 #include "extension/extension.h"
 #include "extension/windows.h"
 
-#include <cmath>
+#include <utility>
 
 namespace game::vrwheel {
     namespace {
@@ -16,8 +16,7 @@ namespace game::vrwheel {
         constexpr int32_t ItemWheel = 1;
         constexpr int32_t AugWheel = 2;
         constexpr int Slots = 10;
-        constexpr float Radius = 130;
-        constexpr float Frame = 58;
+        constexpr float Glow = 0.24f;
 
         dx::UFunction* drawBackplate = nullptr;
         int selected = -1;
@@ -36,7 +35,7 @@ namespace game::vrwheel {
             return -1;
         }
 
-        // The background comes first, so the glow of the entry that is pointed at and the icons end up on top of the frame.
+        // Lights up the whole section of the current choice. The background comes first, so the icon ends up on top of the light.
         void onDrawBackplate(dx::UObject* object, dx::Frame& stack, void*)
         {
             auto* gc = static_cast<dx::extension::UGC*>(dx::vm::get<dx::UObject*>(stack));
@@ -53,12 +52,15 @@ namespace game::vrwheel {
             if (slot < 0 || slot >= Slots) {
                 return;
             }
-            const float angle = static_cast<float>(slot) * 2.0f * dx::Pi / static_cast<float>(Slots);
-            const float x = std::floor(middleX + Radius * std::sin(angle) - Frame / 2);
-            const float y = std::floor(middleY - Radius * std::cos(angle) - Frame / 2);
-            gc->setStyle(dx::extension::DSTY_Masked);
-            dx::gc::tileColor(gc) = { 255, 255, 255, 255 };
-            gc->drawBox(x, y, Frame, Frame, 2, nullptr);
+            dx::vm::Call highlight(wheel, dx::Name("DrawHighlightSlice"));
+            uint8_t* strength = wheel->propertyAddress(dx::Name("HighlightIntensity"));
+            if (!highlight.valid() || !strength) {
+                return;
+            }
+            // Weaker than the light on the entry that is pointed at, so that the two can be told apart.
+            const float usualStrength = std::exchange(*reinterpret_cast<float*>(strength), Glow);
+            highlight.obj(gc).f(middleX).f(middleY).i(slot).run();
+            *reinterpret_cast<float*>(strength) = usualStrength;
         }
     }
 
