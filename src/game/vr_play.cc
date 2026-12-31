@@ -448,8 +448,29 @@ namespace game {
         const dx::Vector look = std::fabs(head.xAxis.z) > 0.7f ? head.xAxis - head.zAxis * head.xAxis.z : head.xAxis;
         const float level = look.size2D();
         const float lookYaw = level > 0.01f ? std::atan2(look.y, look.x) : dx::unrToRad(vrViewYaw(player));
-        const float turn = lookYaw - dx::unrToRad(dx::actor::Rotation(player).yaw);
         constexpr float FullSpeed = 6000.0f;
+        if (dx::vm::stateName(player) == dx::Name("PlayerSwimming")) {
+            const float pointed = vrHands[1].tracked && !vrPadUsed ? std::asin(std::clamp(hand, -1.0f, 1.0f)) : dx::unrToRad(cursor);
+            const float pitch = vr::swimPitch(std::asin(std::clamp(head.xAxis.z, -1.0f, 1.0f)), pointed);
+            dx::Rotator& aim = dx::pawn::ViewRotation(player);
+            // The game lets a swimmer climb out only while the aim is up as well.
+            const dx::UObject* eyes = reinterpret_cast<dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
+            if (vrMove.y > 0 && pitch > 0.4f && eyes && !dx::zoneinfo::bWaterZone(const_cast<dx::UObject*>(eyes)) && !dx::pawn::bFire(player)) {
+                aim.pitch = static_cast<int32_t>(pitch * 32768.0f / dx::Pi);
+            }
+            // The game swims along the aim, sideways and up at 0.2, 0.1 and 0.1 of these numbers. They are chosen to end up in the wanted direction.
+            const dx::Vector ahead { std::cos(lookYaw) * std::cos(pitch), std::sin(lookYaw) * std::cos(pitch), std::sin(pitch) };
+            const dx::Vector right { -std::sin(lookYaw), std::cos(lookYaw), 0 };
+            const dx::Vector way = (ahead * vrMove.y + right * vrMove.x) * FullSpeed;
+            const float aimYaw = dx::unrToRad(aim.yaw);
+            const float aimPitch = dx::unrToRad(static_cast<int16_t>(aim.pitch));
+            const float along = (way.x * std::cos(aimYaw) + way.y * std::sin(aimYaw)) / std::max(std::cos(aimPitch), 0.05f);
+            dx::playerpawn::aBaseY(player) += along;
+            dx::playerpawn::aStrafe(player) += (way.y * std::cos(aimYaw) - way.x * std::sin(aimYaw)) * 2.0f;
+            dx::playerpawn::aUp(player) += (way.z - along * std::sin(aimPitch)) * 2.0f;
+            return;
+        }
+        const float turn = lookYaw - dx::unrToRad(dx::actor::Rotation(player).yaw);
         dx::playerpawn::aBaseY(player) += (vrMove.y * std::cos(turn) - vrMove.x * std::sin(turn)) * FullSpeed;
         dx::playerpawn::aStrafe(player) += (vrMove.y * std::sin(turn) + vrMove.x * std::cos(turn)) * FullSpeed;
     }

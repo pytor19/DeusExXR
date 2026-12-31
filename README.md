@@ -104,7 +104,7 @@ While the tracker is on, the label of a body also says whether it has credits or
 | B | Jump |
 | Right thumb rest, double tap | Next item on the belt |
 
-On a ladder, push the left stick towards it. Look or point up to climb, and look or point down to go down. Up wins.
+On a ladder, push the left stick towards it. Look or point up to climb, and look or point down to go down. Up wins. Swimming works the same way: look or point where you want to go, and push the stick.
 
 You can also play with a game controller; you aim with your head. **Settings > Controls > Controllers** shows the buttons of both kinds.
 

@@ -147,6 +147,20 @@ namespace vr {
         return static_cast<int32_t>(std::lround(difference * follow));
     }
 
+    // How steeply to swim, in radians, from how far the head and the hand point above level.
+    // Either one leads up from 10 degrees, else either one leads down from 25, so a hand at rest does not pull down.
+    // In between it is level. The angle grows faster at first, so that there is no jump.
+    inline float swimPitch(float head, float hand)
+    {
+        constexpr float Degree = dx::Pi / 180.0f;
+        const float up = std::fmax(head, hand);
+        if (up > 10.0f * Degree) {
+            return std::fmin(up, (up - 10.0f * Degree) * 2.0f);
+        }
+        const float down = -std::fmin(head, hand);
+        return down > 25.0f * Degree ? -std::fmin(down, (down - 25.0f * Degree) * 3.0f) : 0.0f;
+    }
+
     // How far the head is tilted to the right, in degrees, wherever it is looking.
     inline float headTilt(const EyePose& head)
     {
