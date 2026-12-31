@@ -408,7 +408,7 @@ namespace dx::additions {
             constexpr int32_t padZero = 96;
             const int32_t key = argument<uint8_t>(stack, 0);
             const bool own = key == IK_Escape || key == IK_Enter || key == IK_Space || key == f9
-                // In Revision, numbers choose an answer.
+                // In some mods, numbers choose an answer.
                 || (fromModPackage(self->cls) && ((key >= zero && key < zero + 10) || (key >= padZero && key < padZero + 10)))
                 || value<uint32_t>(self, "bRestrictInput") || value<uint32_t>(self, "bForcePlay")
                 || value<uint32_t>(value<UObject*>(self, "conPlay"), "interactiveCamera");
@@ -521,8 +521,8 @@ namespace dx::additions {
             const char* state;
             const char* name;
             NativeFunction native;
-            // Part of the mod Revision.
-            bool onlyInMod = false;
+            // Also changes the windows of a mod that answer the keys in their own way.
+            bool inModsToo = false;
         };
 
         constexpr Change Changes[] = {
@@ -534,10 +534,9 @@ namespace dx::additions {
             { "Engine.PlayerPawn", nullptr, "UpdateRotation", updateRotation },
             { "DeusEx.Human", nullptr, "PlayWalking", playWalking },
             { "DeusEx.Human", nullptr, "PlayRunning", playRunning },
-            { "DeusEx.ConWindowActive", nullptr, "VirtualKeyPressed", conversationKey },
-            { "RF.RFConWindowActive", nullptr, "VirtualKeyPressed", conversationKey, true },
-            { "DeusEx.ComputerUIWindow", nullptr, "VirtualKeyPressed", computerKey },
-            { "DeusEx.PersonaScreenSkills", nullptr, "VirtualKeyPressed", skillsKey },
+            { "DeusEx.ConWindowActive", nullptr, "VirtualKeyPressed", conversationKey, true },
+            { "DeusEx.ComputerUIWindow", nullptr, "VirtualKeyPressed", computerKey, true },
+            { "DeusEx.PersonaScreenSkills", nullptr, "VirtualKeyPressed", skillsKey, true },
             { "DeusEx.MenuScreenLoadGame", nullptr, "AddSaveRow", addSave },
             { "DXController.ControllerRootWindow", nullptr, "FindNavIndex", findPage },
             { "DXController.ControllerRootWindow", nullptr, "FindPersonaScreenIndex", findTab },
@@ -564,9 +563,6 @@ namespace dx::additions {
         applied = true;
         for (const Change& change : Changes) {
             UClass* cls = objects::findClass(change.owner);
-            if (!cls && change.onlyInMod) {
-                continue;
-            }
             UState* place = cls && change.state ? cls->findState(Name(change.state)) : cls;
             UFunction* function = !place ? nullptr : change.state ? place->findStateFunction(Name(change.name)) : cls->findFunction(Name(change.name));
             if (!function || function->outer != place) {
@@ -574,6 +570,19 @@ namespace dx::additions {
                 continue;
             }
             function->scriptOverride = change.native;
+            if (!change.inModsToo) {
+                continue;
+            }
+            for (UObject* object : objects::all()) {
+                UClass* window = cast<UClass>(object);
+                if (!window || window == cls || !fromModPackage(window) || !window->isChildOf(cls)) {
+                    continue;
+                }
+                UFunction* own = window->findFunction(Name(change.name));
+                if (own && own->outer == window) {
+                    own->scriptOverride = change.native;
+                }
+            }
         }
     }
 }
