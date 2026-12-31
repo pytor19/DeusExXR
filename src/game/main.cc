@@ -2601,10 +2601,9 @@ namespace {
                 perfOverlay.setMode(static_cast<game::PerfOverlayMode>(modeVal));
 #ifdef OPENDE_PGO_GEN
             } else if (verb == "pgodump") {
-#ifdef __ANDROID__
-                mkdir("/storage/emulated/0/OpenDE/pgo", 0775);
-#endif
-                __llvm_profile_set_filename("/storage/emulated/0/OpenDE/pgo/opende.profraw");
+                // The app's own folder, as it may not write anywhere else.
+                const char* folder = SDL_GetAndroidExternalStoragePath();
+                __llvm_profile_set_filename((std::string(folder ? folder : ".") + "/opende.profraw").c_str());
                 errno = 0;
                 int rc = __llvm_profile_write_file();
                 SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "OpenDE_PGO: __llvm_profile_write_file=%d errno=%d", rc, errno);

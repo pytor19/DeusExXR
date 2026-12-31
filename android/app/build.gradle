@@ -23,6 +23,9 @@ android {
                 }
                 if (project.hasProperty('opendePgoUse') && project.property('opendePgoUse').toString().trim()) {
                     cmakeArgs.add("-DOPENDE_PGO_USE=" + project.property('opendePgoUse').toString().trim())
+                } else if (!project.hasProperty('opendePgoGen') && file("../pgo/deusexxr.profdata").exists()) {
+                    // A recording of play on the headset. The compiler tunes the game for what ran most often.
+                    cmakeArgs.add("-DOPENDE_PGO_USE=" + file("../pgo/deusexxr.profdata").absolutePath.replace('\\', '/'))
                 }
                 arguments(*cmakeArgs)
                 // The Quest 3 and 3S have the same chip. The headset reports no SVE, so nothing newer than this.
