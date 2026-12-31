@@ -69,9 +69,10 @@ namespace vr {
         Session(const Session&) = delete;
         Session& operator=(const Session&) = delete;
 
-        // Edge smoothing samples (1, 2 or 4) and picture size relative to the headset's recommendation.
+        // Edge smoothing samples (1, 2 or 4) and picture size relative to the headset's recommendation, and whether
+        // one drawing pass should fill the pictures of both eyes.
         // Call between frames. The old settings stay if the headset refuses the new ones.
-        void setEyeQuality(int samples, float scale);
+        void setEyeQuality(int samples, float scale, bool bothEyes);
         // Less detail towards the edges of the picture: off (0), low, medium or high (3). Only where the headset offers it.
         void setFoveation(int level);
         // Asks for the nearest refresh rate that the headset offers. Without that choice, the headset decides.
@@ -91,6 +92,11 @@ namespace vr {
         bool locateEyes(std::array<EyePose, 2>& eyes);
         bool beginEye(size_t eye);
         void endEye(size_t eye);
+        // Whether both eyes are drawn at once. Then these two take the place of the two above.
+        bool drawsBothEyes() const;
+        void drawEyesApart();
+        bool beginEyes();
+        void endEyes();
         void endFrame();
 
         // The controllers at the time this frame will be shown. Left, then right.
@@ -120,7 +126,7 @@ namespace vr {
         void endScope();
 
         // Makes the picture being drawn readable, for screenshots. Nothing more may be drawn into it after that.
-        void prepareRead();
+        void prepareRead(size_t eye = 0);
 
         // An off-screen picture, for savegame images. endPicture() restores the previous target.
         bool beginPicture(int width, int height);

@@ -156,18 +156,29 @@ namespace game {
     // Where a shot would land, drawn into each eye so that it sits at the target's distance.
     void VrPlay::drawVrCrosshair(dx::UObject* player, const dx::EyeView& eye)
     {
-        const dx::Vector place = dx::transformVector(eye.axes, vrTarget - eye.location);
-        if (place.x <= 4.0f) {
-            return;
-        }
+        const dx::EyeView& first = eye.eyes ? eye.eyes[0] : eye;
         const float width = static_cast<float>(vrSession->width());
         const float height = static_cast<float>(vrSession->height());
-        const float scale = width / (eye.tanRight - eye.tanLeft);
-        const float x = std::round((place.y / place.x - eye.tanLeft) * scale);
-        const float y = std::round((eye.tanUp - place.z / place.x) * height / (eye.tanUp - eye.tanDown));
+        const float scale = width / (first.tanRight - first.tanLeft);
+        float x = 0;
+        float y = 0;
+        if (!dx::SceneRenderer::pixelPlace(first, vrTarget, width, height, x, y)) {
+            return;
+        }
+        x = std::round(x);
+        y = std::round(y);
+        if (eye.eyes) {
+            float rightX = 0;
+            float rightY = 0;
+            if (!dx::SceneRenderer::pixelPlace(eye.eyes[1], vrTarget, width, height, rightX, rightY)) {
+                return;
+            }
+            renderer->shiftRightEye(std::round(rightX) - x, std::round(rightY) - y);
+        }
         if (vrMarkSeen) {
             // The flat screen is 640 units and 75 degrees wide.
             drawVrBrackets(player, x, y, 0.0024f * VrMarkSize * scale);
+            renderer->shiftRightEye(0, 0);
             return;
         }
         // The gap shows the current accuracy here too.
@@ -175,6 +186,7 @@ namespace game {
         const float length = std::round(0.014f * VrMarkSize * scale);
         const std::array<std::array<float, 4>, 4> bars { { { x - inner - length, y - 1, length, 3 }, { x + inner, y - 1, length, 3 }, { x - 1, y - inner - length, 3, length }, { x - 1, y + inner, 3, length } } };
         drawVrBars(bars);
+        renderer->shiftRightEye(0, 0);
     }
 
     // The game's own brackets, in the colour it gives to friends and enemies. They replace the plain

@@ -60,6 +60,10 @@ namespace vr {
             // Only where the system cannot smooth edges in the headset's image directly.
             GLuint smoothFramebuffer = 0;
             GLuint smoothColour = 0;
+            // The eye's layer of the picture that both eyes share. It is copied from there.
+            GLuint layerFramebuffer = 0;
+            // The headset's images, where both eyes share them.
+            std::vector<GLuint> textures;
             std::unique_ptr<platform::Bridge> bridge;
             uint32_t image = 0;
             GLsizei width = 0;
@@ -73,6 +77,13 @@ namespace vr {
         XrSpace space = XR_NULL_HANDLE;
         XrSessionState state = XR_SESSION_STATE_UNKNOWN;
         std::array<Eye, 2> eyes;
+        // The picture with a layer for each eye.
+        Eye both;
+        GLuint bothColour = 0;
+        GLuint bothDepth = 0;
+        bool wantBoth = false;
+        bool bothReady = false;
+        platform::BothEyes together;
         Eye sheet;
         GLuint sheetDepth = 0;
         bool sheetReady = false;
@@ -134,6 +145,8 @@ namespace vr {
         bool createEyes();
         bool createEyeImages();
         bool createImages(Eye& target, GLsizei imageWidth, GLsizei imageHeight, GLuint depthBuffer, int smoothing);
+        bool createBoth(int smoothing);
+        void destroyEyeImages();
         void applyFoveation() const;
         void applyRefreshRate() const;
         template <typename F>
@@ -426,7 +439,15 @@ namespace vr {
         };
         width = sized(recommendedWidth, largestWidth);
         height = sized(recommendedHeight, largestHeight);
-        const int smoothing = samples;
+        together = platform::bothEyes();
+        bothReady = wantBoth && together.attach && createBoth(samples);
+        if (bothReady && together.direct) {
+            applyFoveation();
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            SDL_Log("DeusExXR_VR: %dx%d per eye, both at once, smoothing=%d", width, height, samples);
+            return true;
+        }
+        const int smoothing = bothReady ? 1 : samples;
         glGenRenderbuffers(1, &depth);
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
         depthStorage(smoothing, width, height);
@@ -435,9 +456,15 @@ namespace vr {
                 return false;
             }
         }
+        for (GLint i = 0; bothReady && i < 2; i++) {
+            GLuint& layer = eyes[static_cast<size_t>(i)].layerFramebuffer;
+            glGenFramebuffers(1, &layer);
+            glBindFramebuffer(GL_FRAMEBUFFER, layer);
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, bothColour, 0, i);
+        }
         applyFoveation();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        SDL_Log("DeusExXR_VR: %dx%d per eye, smoothing=%d", width, height, smoothing);
+        SDL_Log("DeusExXR_VR: %dx%d per eye, %s, smoothing=%d", width, height, bothReady ? "both at once" : "one at a time", samples);
         return true;
     }
 
@@ -463,9 +490,9 @@ namespace vr {
         }
         auto change = make<XrSwapchainStateFoveationFB>(XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB);
         change.profile = profile;
-        for (const Eye& eye : eyes) {
-            if (eye.swapchain != XR_NULL_HANDLE) {
-                check(update(eye.swapchain, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&change)), "xrUpdateSwapchainFB");
+        for (const Eye* eye : { &eyes[0], &eyes[1], &both }) {
+            if (eye->swapchain != XR_NULL_HANDLE) {
+                check(update(eye->swapchain, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&change)), "xrUpdateSwapchainFB");
             }
         }
         remove(profile);
@@ -507,26 +534,82 @@ namespace vr {
         }
     }
 
-    void Session::setEyeQuality(int samples, float scale)
+    // Gives both eyes one picture with two layers. Where the headset cannot take that, it is a texture of our own.
+    bool Session::Impl::createBoth(int smoothing)
+    {
+        const GLenum kind = GL_TEXTURE_2D_ARRAY;
+        if (!together.direct) {
+            // A texture of our own has no smooth edges, as graphics drivers do not offer that with two layers.
+            smoothing = 1;
+        }
+        const auto layers = [&](GLuint& texture, GLenum storage, GLenum order, GLenum type) {
+            glGenTextures(1, &texture);
+            glBindTexture(kind, texture);
+            glTexImage3D(kind, 0, static_cast<GLint>(storage), width, height, 2, 0, order, type, nullptr);
+            glTexParameteri(kind, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(kind, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glBindTexture(kind, 0);
+        };
+        layers(bothDepth, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT);
+        bool made = true;
+        if (together.direct) {
+            made = createImages(both, width, height, 0, smoothing);
+        } else {
+            layers(bothColour, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+            both.textures = { bothColour };
+            both.width = width;
+            both.height = height;
+            both.framebuffers.resize(1);
+            glGenFramebuffers(1, both.framebuffers.data());
+        }
+        for (size_t i = 0; made && i < both.framebuffers.size(); i++) {
+            glBindFramebuffer(GL_FRAMEBUFFER, both.framebuffers[i]);
+            together.attach(GL_COLOR_ATTACHMENT0, both.textures[i], smoothing);
+            together.attach(GL_DEPTH_ATTACHMENT, bothDepth, smoothing);
+            const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: the picture for both eyes cannot be drawn to (0x%x)", status);
+                made = false;
+            }
+        }
+        if (!made) {
+            destroyEyeImages();
+        }
+        return made;
+    }
+
+    void Session::Impl::destroyEyeImages()
+    {
+        for (Eye* eye : { &eyes[0], &eyes[1], &both }) {
+            destroyImages(*eye);
+        }
+        glDeleteTextures(1, &bothColour);
+        glDeleteTextures(1, &bothDepth);
+        glDeleteRenderbuffers(1, &depth);
+        bothColour = 0;
+        bothDepth = 0;
+        depth = 0;
+        bothReady = false;
+    }
+
+    void Session::setEyeQuality(int samples, float scale, bool bothEyes)
     {
         Impl& s = *impl;
         samples = std::clamp(samples, 1, MaxEyeSamples);
-        if (samples == s.samples && scale == s.scale) {
+        if (samples == s.samples && scale == s.scale && bothEyes == s.wantBoth) {
             return;
         }
         const int oldSamples = std::exchange(s.samples, samples);
         const float oldScale = std::exchange(s.scale, scale);
+        const bool oldBoth = std::exchange(s.wantBoth, bothEyes);
         auto rebuild = [&s] {
-            for (Impl::Eye& eye : s.eyes) {
-                s.destroyImages(eye);
-            }
-            glDeleteRenderbuffers(1, &s.depth);
-            s.depth = 0;
+            s.destroyEyeImages();
             return s.createEyeImages();
         };
         if (!rebuild()) {
             s.samples = oldSamples;
             s.scale = oldScale;
+            s.wantBoth = oldBoth;
             rebuild();
         }
     }
@@ -540,11 +623,12 @@ namespace vr {
         info.width = static_cast<uint32_t>(imageWidth);
         info.height = static_cast<uint32_t>(imageHeight);
         info.faceCount = 1;
-        info.arraySize = 1;
+        const bool shared = &target == &both;
+        info.arraySize = shared ? 2 : 1;
         info.mipCount = 1;
         auto foveated = make<XrSwapchainCreateInfoFoveationFB>(XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB);
         foveated.flags = XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB;
-        if (canFoveate && (&target == &eyes[0] || &target == &eyes[1])) {
+        if (canFoveate && (&target == &eyes[0] || &target == &eyes[1] || shared)) {
             info.next = &foveated;
         }
         uint32_t count = 0;
@@ -574,6 +658,14 @@ namespace vr {
         platform::keepContext();
         target.width = imageWidth;
         target.height = imageHeight;
+        if (shared) {
+            for (const platform::SwapchainImage& image : images) {
+                target.textures.push_back(image.image);
+            }
+            target.framebuffers.resize(images.size());
+            glGenFramebuffers(static_cast<GLsizei>(images.size()), target.framebuffers.data());
+            return true;
+        }
         const bool copied = smoothing > 1 && !direct.attach;
         if (copied) {
             glGenRenderbuffers(1, &target.smoothColour);
@@ -649,7 +741,7 @@ namespace vr {
         }
         target.acquired = false;
         platform::discardDepth();
-        if (target.smoothFramebuffer) {
+        if (target.smoothFramebuffer || (target.layerFramebuffer && &target != &both)) {
             copySmooth(target);
         }
         if (&target == &eyes[0]) {
@@ -666,7 +758,7 @@ namespace vr {
 
     void Session::Impl::copySmooth(const Eye& target) const
     {
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, target.smoothFramebuffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, target.layerFramebuffer ? target.layerFramebuffer : target.smoothFramebuffer);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffers[target.image]);
         glDisable(GL_SCISSOR_TEST);
         glBlitFramebuffer(0, 0, target.width, target.height, 0, 0, target.width, target.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -678,6 +770,7 @@ namespace vr {
             glDeleteFramebuffers(static_cast<GLsizei>(target.framebuffers.size()), target.framebuffers.data());
         }
         glDeleteFramebuffers(1, &target.smoothFramebuffer);
+        glDeleteFramebuffers(1, &target.layerFramebuffer);
         glDeleteRenderbuffers(1, &target.smoothColour);
         target.bridge.reset();
         if (target.swapchain != XR_NULL_HANDLE) {
@@ -773,9 +866,7 @@ void main()
 
     void Session::Impl::destroy()
     {
-        for (Eye& eye : eyes) {
-            destroyImages(eye);
-        }
+        destroyEyeImages();
         destroyImages(sheet);
         destroyImages(side);
         glDeleteRenderbuffers(1, &sideDepth);
@@ -783,7 +874,6 @@ void main()
         glDeleteRenderbuffers(1, &scopeDepth);
         glDeleteProgram(maskProgram);
         glDeleteVertexArrays(1, &maskArray);
-        glDeleteRenderbuffers(1, &depth);
         glDeleteRenderbuffers(1, &sheetDepth);
         glDeleteRenderbuffers(1, &pictureDepth);
         glDeleteRenderbuffers(1, &pictureColour);
@@ -964,6 +1054,44 @@ void main()
         }
     }
 
+    bool Session::drawsBothEyes() const
+    {
+        return impl->bothReady;
+    }
+
+    void Session::drawEyesApart()
+    {
+        setEyeQuality(impl->samples, impl->scale, false);
+    }
+
+    bool Session::beginEyes()
+    {
+        Impl& s = *impl;
+        if (s.together.direct) {
+            if (!s.acquire(s.both)) {
+                s.layerReady = false;
+                return false;
+            }
+            return true;
+        }
+        if (!beginEye(0) || !beginEye(1)) {
+            return false;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, s.both.framebuffers[0]);
+        return true;
+    }
+
+    void Session::endEyes()
+    {
+        Impl& s = *impl;
+        if (!s.together.direct) {
+            endEye(0);
+            endEye(1);
+        } else if (!s.release(s.both)) {
+            s.layerReady = false;
+        }
+    }
+
     void Session::readHands(std::array<HandState, 2>& hands)
     {
         Impl& s = *impl;
@@ -1059,8 +1187,23 @@ void main()
         return true;
     }
 
-    void Session::prepareRead()
+    void Session::prepareRead(size_t eye)
     {
+        if (impl->both.acquired) {
+            GLuint& layer = impl->both.layerFramebuffer;
+            if (!layer) {
+                glGenFramebuffers(1, &layer);
+            }
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, layer);
+            glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, impl->both.textures[impl->both.image], 0, static_cast<GLint>(eye));
+            return;
+        }
+        if (impl->bothReady && impl->eyes[eye].acquired) {
+            impl->copySmooth(impl->eyes[eye]);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, impl->eyes[eye].framebuffers[impl->eyes[eye].image]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, impl->both.framebuffers[0]);
+            return;
+        }
         for (const Impl::Eye* target : { &impl->eyes[0], &impl->eyes[1], &impl->sheet, &impl->side, &impl->scope }) {
             if (target->acquired && target->smoothFramebuffer) {
                 impl->copySmooth(*target);
@@ -1127,7 +1270,9 @@ void main()
         for (size_t i = 0; i < 2; i++) {
             projected[i].pose = s.views[i].pose;
             projected[i].fov = s.views[i].fov;
-            projected[i].subImage.swapchain = s.eyes[i].swapchain;
+            const bool shared = s.bothReady && s.together.direct;
+            projected[i].subImage.swapchain = shared ? s.both.swapchain : s.eyes[i].swapchain;
+            projected[i].subImage.imageArrayIndex = shared ? static_cast<uint32_t>(i) : 0;
             projected[i].subImage.imageRect.extent = { s.width, s.height };
         }
         auto layer = make<XrCompositionLayerProjection>(XR_TYPE_COMPOSITION_LAYER_PROJECTION);

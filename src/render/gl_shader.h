@@ -34,7 +34,10 @@ namespace dx {
         bool drawActorTextures(const int32_t* firsts, const uint32_t* textures, int32_t ranges, int32_t vertices);
 
         void use();
-        void setViewProj(const Mat4& matrix);
+        void setViewProj(const Mat4& matrix) { setViewProj(matrix, matrix); }
+        // The second one only matters while both eyes are drawn at once.
+        void setViewProj(const Mat4& left, const Mat4& right);
+        bool setBothEyes(bool on);
         void setFlags(int32_t flags);
         void setQuality(bool smoothLightmap, float detailDistance);
         void setPan(float u, float v);
@@ -92,7 +95,7 @@ namespace dx {
         };
 
         struct State {
-            Mat4 viewProj {};
+            Mat4 viewProj[2] {};
             int32_t flags = 0;
             float pan[2] = {};
             float scale[2] = { 1, 1 };
@@ -108,6 +111,8 @@ namespace dx {
             float gamma = 1.0f;
         };
 
+        void buildPrograms();
+        void sendViewProj() const;
         void setupAttributes();
         int32_t stream(const std::vector<GLVertex>& vertices);
         bool select(int32_t index);
@@ -134,7 +139,7 @@ namespace dx {
         // Counterparts of the 12 general programs and the lit lightmap specialization.
         static constexpr int32_t GroupedLitProgram = GroupedProgram + 12;
         static constexpr int32_t ProgramCount = GroupedLitProgram + 1;
-        int32_t initializedPrograms = GroupedProgram;
+        static constexpr int32_t BasePrograms = GroupedProgram;
         bool groupedLightUpload = false;
         bool staticLightShader = false;
         bool litLightmapShader = false;
@@ -144,13 +149,25 @@ namespace dx {
         uint32_t sequentialRangeEbo = 0;
 #else
         static constexpr int32_t ProgramCount = 12;
-        static constexpr int32_t initializedPrograms = ProgramCount;
+        static constexpr int32_t BasePrograms = ProgramCount;
 #endif
 
+        int32_t initializedPrograms = BasePrograms;
         uint32_t programs[ProgramCount] = {};
         Locations locations[ProgramCount];
         uint32_t dirtyMask[ProgramCount] = {};
         float programGamma[ProgramCount] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+        // The programs for one eye at a time while those for both eyes are in use, and the other way round.
+        struct Resting {
+            int32_t initializedPrograms = BasePrograms;
+            uint32_t programs[ProgramCount] = {};
+            Locations locations[ProgramCount];
+            uint32_t dirtyMask[ProgramCount] = {};
+            float programGamma[ProgramCount] = {};
+        };
+        void swapPrograms();
+        Resting resting;
+        bool bothEyes = false;
         int32_t current = 0;
         State state;
         bool smoothLightmapActive = false;

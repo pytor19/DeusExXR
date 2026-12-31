@@ -219,7 +219,7 @@ namespace game {
         bool vrTestCommand(const std::string& verb, const std::string& rest);
         void vrLayOutKit(dx::UObject* player);
         void applyVrTestInput();
-        void saveVrShot(const char* suffix);
+        void saveVrShot(const char* suffix, size_t eye = 0);
 
         vr::Session* vrSession;
         dx::UClass* vrOptionsScreen = nullptr;
@@ -285,6 +285,8 @@ namespace game {
         vr::EyePose vrHead;
         vr::EyeCamera vrHeadCamera;
         const dx::EyeView* vrEye = nullptr;
+        // The graphics card refused to draw both eyes at once.
+        bool vrBothFailed = false;
         dx::UObject* vrLastPlayer = nullptr;
         // Heading of the body. The hand never turns it.
         float vrBodyYaw = 0;

@@ -604,7 +604,7 @@ namespace game {
         }
     }
 
-    void VrPlay::saveVrShot(const char* suffix)
+    void VrPlay::saveVrShot(const char* suffix, size_t eye)
     {
         if (pendingShot.empty()) {
             return;
@@ -612,7 +612,7 @@ namespace game {
         std::vector<uint8_t> pixels;
         int shotWidth = 0;
         int shotHeight = 0;
-        vrSession->prepareRead();
+        vrSession->prepareRead(eye);
         renderer->readPixels(pixels, shotWidth, shotHeight);
         saveBmp(pendingShot + suffix, pixels, shotWidth, shotHeight);
     }

@@ -62,6 +62,15 @@ namespace vr::platform {
         void (*attach)(GLuint texture, int samples) = nullptr;
     };
 
+    // Lets one drawing pass fill the pictures of both eyes, which are the two layers of an array texture.
+    struct BothEyes {
+        // Attaches both layers. With more than one sample, edges are smoothed on the way into the texture, or the
+        // texture itself has the samples.
+        void (*attach)(GLenum attachment, GLuint texture, int samples) = nullptr;
+        // Whether that works in the headset's own pictures. Otherwise the session copies each eye's layer.
+        bool direct = false;
+    };
+
     // Where the headset does not take OpenGL pictures directly, the game draws into this texture instead.
     class Bridge {
     public:
@@ -97,6 +106,8 @@ namespace vr::platform {
     // Whether colours can be stored in an sRGB image without converting them.
     bool srgbControl();
     DirectSmoothing directSmoothing();
+    // Without a function in it, each eye is drawn by itself.
+    BothEyes bothEyes();
     // The contents of the bound depth buffer are not needed any more.
     void discardDepth();
     // Some PC runtimes leave another GL context active after a call.

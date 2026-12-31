@@ -67,6 +67,15 @@ namespace game::vrgraphics {
         return RefreshRates[static_cast<size_t>(std::clamp(read("VRRefreshRate", 0), 0, static_cast<int>(RefreshRates.size()) - 1))];
     }
 
+    bool bothEyes()
+    {
+#ifdef __ANDROID__
+        return read("VRBothEyes", 1) != 0;
+#else
+        return read("VRBothEyes", 0) != 0;
+#endif
+    }
+
     bool enhancements()
     {
         return read(EnhancementsKey, 0) != 0;

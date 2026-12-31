@@ -157,7 +157,11 @@ namespace dx {
             }
             shader.upload(ordered);
         }
-        shader.setViewProj(orthoMatrix(static_cast<float>(viewWidth), static_cast<float>(viewHeight)));
+        const Mat4 flat = orthoMatrix(static_cast<float>(viewWidth), static_cast<float>(viewHeight));
+        Mat4 right = flat;
+        right[12] += flat[0] * rightShift[0];
+        right[13] += flat[5] * rightShift[1];
+        shader.setViewProj(flat, right);
         shader.setPan(0, 0);
         shader.setScale(1, 1);
         shader.setTint(1, 1, 1, 1);

@@ -167,6 +167,25 @@ namespace vr::platform {
         return result;
     }
 
+    BothEyes bothEyes()
+    {
+        static const auto plain = reinterpret_cast<PFNGLFRAMEBUFFERTEXTUREMULTIVIEWOVRPROC>(eglGetProcAddress("glFramebufferTextureMultiviewOVR"));
+        static const auto smooth = reinterpret_cast<PFNGLFRAMEBUFFERTEXTUREMULTISAMPLEMULTIVIEWOVRPROC>(eglGetProcAddress("glFramebufferTextureMultisampleMultiviewOVR"));
+        BothEyes result;
+        if (!hasGlExtension("GL_OVR_multiview2") || !hasGlExtension("GL_OVR_multiview_multisampled_render_to_texture") || !plain || !smooth) {
+            return result;
+        }
+        result.direct = true;
+        result.attach = [](GLenum attachment, GLuint texture, int samples) {
+            if (samples > 1) {
+                smooth(GL_FRAMEBUFFER, attachment, texture, 0, samples, 0, 2);
+            } else {
+                plain(GL_FRAMEBUFFER, attachment, texture, 0, 0, 2);
+            }
+        };
+        return result;
+    }
+
     void discardDepth()
     {
         const GLenum unused[] = { GL_DEPTH_STENCIL_ATTACHMENT };

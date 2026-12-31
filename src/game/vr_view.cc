@@ -195,23 +195,39 @@ namespace game {
             for (dx::UObject* actor : vrShotHidden) {
                 dx::actor::bHidden(actor) = 1;
             }
-            for (size_t i = 0; i < poses.size(); i++) {
-                if (vrSession->beginEye(i)) {
+            if (vrSession->drawsBothEyes() && !renderer->setBothEyes(true)) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: drawing one eye at a time");
+                vrBothFailed = true;
+                vrSession->drawEyesApart();
+            }
+            const bool both = vrSession->drawsBothEyes();
+            for (size_t i = 0; i < (both ? 1 : poses.size()); i++) {
+                if (both ? vrSession->beginEyes() : vrSession->beginEye(i)) {
                     if (i == 0) {
                         renderer->beginFrame(vrSession->width(), vrSession->height());
                     } else {
                         renderer->beginSecondEye(vrSession->width(), vrSession->height());
                     }
                     if (hasView) {
-                        const vr::EyeCamera camera = vr::composeEye(body, yaw, anchor, poses[i]);
-                        dx::EyeView eye;
-                        eye.location = camera.location;
-                        eye.axes = camera.axes;
-                        eye.headLocation = vrHeadCamera.location;
-                        eye.tanLeft = poses[i].tanLeft;
-                        eye.tanRight = poses[i].tanRight;
-                        eye.tanUp = poses[i].tanUp;
-                        eye.tanDown = poses[i].tanDown;
+                        const auto lookThrough = [&](const vr::EyePose& pose) {
+                            const vr::EyeCamera camera = vr::composeEye(body, yaw, anchor, pose);
+                            dx::EyeView result;
+                            result.location = camera.location;
+                            result.axes = camera.axes;
+                            result.headLocation = vrHeadCamera.location;
+                            result.tanLeft = pose.tanLeft;
+                            result.tanRight = pose.tanRight;
+                            result.tanUp = pose.tanUp;
+                            result.tanDown = pose.tanDown;
+                            return result;
+                        };
+                        dx::EyeView eye = lookThrough(poses[i]);
+                        const std::array<dx::EyeView, 2> eyes { eye, lookThrough(poses[1]) };
+                        if (both) {
+                            eye.location = vrHeadCamera.location;
+                            eye.axes = vrHeadCamera.axes;
+                            eye.eyes = eyes.data();
+                        }
                         renderer->drawEye(world->level, world->actors, eye, viewActor);
                         // The headset shows its own controllers while the game is paused.
                         if (canvasActor && viewActor && !vrAway) {
@@ -259,9 +275,17 @@ namespace game {
                         }
                     }
                     renderer->endFrame();
-                    saveVrShot(i == 0 ? "" : ".right.bmp");
+                    saveVrShot(i == 0 ? "" : ".right.bmp", i);
+                    if (both) {
+                        saveVrShot(".right.bmp", 1);
+                    }
                 }
-                vrSession->endEye(i);
+                if (both) {
+                    vrSession->endEyes();
+                    renderer->setBothEyes(false);
+                } else {
+                    vrSession->endEye(i);
+                }
             }
             for (dx::UObject* actor : vrShotHidden) {
                 dx::actor::bHidden(actor) = 0;

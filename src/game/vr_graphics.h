@@ -27,6 +27,8 @@ namespace game::vrgraphics {
     int resolution();
     int foveation();
     int refreshRate();
+    // One drawing pass for both eyes. There is no row for it in the menu.
+    bool bothEyes();
     void setResolution(int choice);
     // Looks for VR that the original game does not have, such as the laser's beam.
     bool enhancements();

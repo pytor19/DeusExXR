@@ -14,6 +14,11 @@ namespace dx {
 
         void begin(int width, int height);
         void flush();
+        void shiftRightEye(float x, float y)
+        {
+            rightShift[0] = x;
+            rightShift[1] = y;
+        }
         void setMultiTextureBatches(bool enabled) override { multiTextureBatches = enabled; }
         void setFastPath(bool enabled) override { fastPath = enabled; }
         bool fastPathEnabled() const override { return fastPath; }
@@ -61,6 +66,7 @@ namespace dx {
 
         UberShader& shader;
         TextureCache& textures;
+        float rightShift[2] = {};
         int viewWidth = 1;
         int viewHeight = 1;
         bool clipping = false;

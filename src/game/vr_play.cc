@@ -110,7 +110,7 @@ namespace game {
         vrTracker = vrgraphics::tracker();
         // The eye images have their own edge smoothing, and these screen effects cost too much twice.
         const int percent = vrgraphics::ResolutionPercent[static_cast<size_t>(vrgraphics::resolution())];
-        vrSession->setEyeQuality(std::max(render.multisample, 1), static_cast<float>(percent) / 100.0f);
+        vrSession->setEyeQuality(std::max(render.multisample, 1), static_cast<float>(percent) / 100.0f, vrgraphics::bothEyes() && !vrBothFailed);
         vrSession->setFoveation(vrgraphics::foveation());
         vrSession->setRefreshRate(static_cast<float>(vrgraphics::refreshRate()));
         render.multisample = 0;

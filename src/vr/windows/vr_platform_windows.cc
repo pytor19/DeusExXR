@@ -127,6 +127,19 @@ namespace vr::platform {
         return {};
     }
 
+    BothEyes bothEyes()
+    {
+        using Attach = void(APIENTRY*)(GLenum target, GLenum attachment, GLuint texture, GLint level, GLint firstLayer, GLsizei layers);
+        static const auto attach = reinterpret_cast<Attach>(SDL_GL_GetProcAddress("glFramebufferTextureMultiviewOVR"));
+        BothEyes result;
+        if (hasGlExtension("GL_OVR_multiview2") && attach) {
+            result.attach = [](GLenum attachment, GLuint texture, int) {
+                attach(GL_FRAMEBUFFER, attachment, texture, 0, 0, 2);
+            };
+        }
+        return result;
+    }
+
     void discardDepth()
     {
     }

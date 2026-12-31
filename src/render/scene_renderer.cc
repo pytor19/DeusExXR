@@ -616,7 +616,7 @@ namespace dx {
         return view;
     }
 
-    SceneRenderer::View SceneRenderer::makeView(const Vector& location, const Coords& axes, float fov, float nearPlane)
+    SceneRenderer::View SceneRenderer::makeView(const Vector& location, const Coords& axes, float fov, float nearPlane, bool distant)
     {
         View view;
         view.location = location;
@@ -625,6 +625,10 @@ namespace dx {
         float aspect = viewAspect;
         view.tanHalfWidth = std::tan(fov * Pi / 360.0f);
         view.tanHalfHeight = view.tanHalfWidth / aspect;
+        if (eyeView && eyeView->eyes) {
+            addSides(view, nearPlane, sceneFarPlane, distant);
+            return view;
+        }
         if (eyeView) {
             // Visibility tests use a symmetrical view that contains the whole eye.
             view.tanHalfWidth = std::max(-eyeView->tanLeft, eyeView->tanRight);
@@ -737,6 +741,9 @@ namespace dx {
 
     bool SceneRenderer::inFrustum(const View& view, const Vector& center, float radius) const
     {
+        if (!view.sides.empty()) {
+            return inFrustum(view.sides[0], center, radius) || inFrustum(view.sides[1], center, radius);
+        }
         Vector delta = center - view.location;
         float forward = delta.dot(view.axes.xAxis);
         if (forward < -radius) {
@@ -753,8 +760,42 @@ namespace dx {
         return !sphereOutsideView(view, center, radius);
     }
 
-    void SceneRenderer::occludeView(View& view, const std::vector<ScreenSpan>* open)
+    std::shared_ptr<SceneRenderer::ViewVisibility> SceneRenderer::freshVisibility()
     {
+        std::shared_ptr<ViewVisibility> visibility;
+        for (const auto& entry : visibilityPool) {
+            if (entry.use_count() == 1) {
+                visibility = entry;
+                break;
+            }
+        }
+        if (!visibility) {
+            visibility = std::make_shared<ViewVisibility>();
+            visibilityPool.push_back(visibility);
+        }
+        visibility->nodes.clear();
+        visibility->nodeSequence.clear();
+        visibility->leaves.clear();
+        visibility->culled.clear();
+        visibility->endSequence = 0;
+        visibility->tileCols = 0;
+        visibility->tileRows = 0;
+        visibility->tileColumns = 0;
+        visibility->tileRowCount = 0;
+        for (auto& mirror : visibility->mirrorSpans) {
+            mirror.clear();
+        }
+        visibility->backdropSpans.clear();
+        visibility->mirrorSpans.resize(levelData.mirrors.size());
+        return visibility;
+    }
+
+    void SceneRenderer::occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight)
+    {
+        if (!view.sides.empty()) {
+            occludeSides(view, open, openRight);
+            return;
+        }
         int32_t spanWidth = viewportWidth;
         int32_t spanHeight = viewportHeight;
         // Finding what is hidden costs time for every row, so eye images, which are very large, use a coarser grid.
@@ -808,32 +849,8 @@ namespace dx {
                 }
             }
         }
-        std::shared_ptr<ViewVisibility> visibility;
-        for (const auto& entry : visibilityPool) {
-            if (entry.use_count() == 1) {
-                visibility = entry;
-                break;
-            }
-        }
-        if (!visibility) {
-            visibility = std::make_shared<ViewVisibility>();
-            visibilityPool.push_back(visibility);
-        }
-        visibility->nodes.clear();
-        visibility->nodeSequence.clear();
-        visibility->leaves.clear();
-        visibility->culled.clear();
-        visibility->endSequence = 0;
-        visibility->tileCols = 0;
-        visibility->tileRows = 0;
-        visibility->tileColumns = 0;
-        visibility->tileRowCount = 0;
-        for (auto& mirror : visibility->mirrorSpans) {
-            mirror.clear();
-        }
-        visibility->backdropSpans.clear();
+        std::shared_ptr<ViewVisibility> visibility = freshVisibility();
         view.visibility = visibility;
-        visibility->mirrorSpans.resize(levelData.mirrors.size());
         UModel* model = levelData.model;
         if (!model || model->nodes.empty()) {
             return;
@@ -1254,6 +1271,9 @@ namespace dx {
 
     bool SceneRenderer::actorOccludedBySpanTiles(UObject* actor, const View& view, int32_t knownLeaf) const
     {
+        if (!view.sides.empty()) {
+            return actorOccludedBySpanTiles(actor, view.sides[0], knownLeaf) && actorOccludedBySpanTiles(actor, view.sides[1], knownLeaf);
+        }
         if (view.recursion != 0 || view.spanWidth <= 0 || view.spanHeight <= 0 || !view.visibility
             || view.visibility->tileCols <= 0 || view.visibility->tileRows <= 0
             || !levelData.model || levelData.model->nodes.empty() || actor::DrawType(actor) != DT_Mesh) {
@@ -1342,12 +1362,15 @@ namespace dx {
         const int32_t sx1 = static_cast<int32_t>(std::ceil(right)) + 1;
         const int32_t sy1 = static_cast<int32_t>(std::ceil(bottom)) + 1;
         const ViewVisibility& vis = *view.visibility;
-        const int32_t maxCoverSeq = SpanBuffer::rectMaxCoverSeq(vis.tileCoverSeq, vis.tileCols, vis.tileRows, vis.tileColumns, vis.tileRowCount, sx0, sy0, sx1, sy1);
+        int32_t maxCoverSeq = SpanBuffer::rectMaxCoverSeq(vis.tileCoverSeq, vis.tileCols, vis.tileRows, vis.tileColumns, vis.tileRowCount, sx0, sy0, sx1, sy1);
         if (maxCoverSeq == std::numeric_limits<int32_t>::max()) {
             return false;
         }
         if (maxCoverSeq < 0) {
             return true;
+        }
+        if (!view.mergedOrder.empty()) {
+            maxCoverSeq = view.mergedOrder[std::min(static_cast<size_t>(maxCoverSeq), view.mergedOrder.size() - 1)];
         }
 
         if (knownLeaf >= 0 && static_cast<size_t>(knownLeaf) < levelData.leafStamp.size()
@@ -1983,7 +2006,7 @@ namespace dx {
             return;
         }
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setTint(1, 1, 1, 1);
         uint32_t uploadedLights = ~0u;
         device->setDepthTest(true);
@@ -2031,7 +2054,7 @@ namespace dx {
                         }
                         const float nLenSq = n.sizeSquared();
                         if (nLenSq > 1.0f) {
-                            const float d = n.dot(view.location - v0);
+                            const float d = std::max(n.dot(sideOf(view, 0).location - v0), n.dot(sideOf(view, 1).location - v0));
                             if (d < 0.0f && d * d > nLenSq) {
                                 continue;
                             }
@@ -2438,7 +2461,7 @@ namespace dx {
         axes.xAxis = untransformVector(skyAxes, frame.axes.xAxis);
         axes.yAxis = untransformVector(skyAxes, frame.axes.yAxis);
         axes.zAxis = untransformVector(skyAxes, frame.axes.zAxis);
-        View sky = makeView(actor::Location(skyZone), axes, frame.fov, sceneNearPlane);
+        View sky = makeView(actor::Location(skyZone), axes, frame.fov, sceneNearPlane, true);
         uint8_t skyIndex = pointZone(actor::Location(skyZone));
         sky.zoneMask = skyIndex != 0 ? (1ull << (skyIndex & 63)) : ~0ull;
         sky.mirrored = frame.mirrored;
@@ -2459,7 +2482,7 @@ namespace dx {
             // These BSP passes do not move actors or change their regions.
             worker.run(selectSkyActors);
         }
-        occludeView(sky, &frame.visibility->backdropSpans);
+        occludeView(sky, &sideOf(frame, 0).visibility->backdropSpans, &sideOf(frame, 1).visibility->backdropSpans);
         device->useShader();
         View plain;
         applyClip(plain);
@@ -2486,7 +2509,7 @@ namespace dx {
     {
         DX_TRACE_SCOPE("DX_MirrorMask");
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         applyClip(view);
         device->setBlend(BlendMode::Opaque);
         device->setFlags(0);
@@ -2514,7 +2537,7 @@ namespace dx {
     {
         DX_TRACE_SCOPE("DX_MirrorMask");
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         applyClip(view);
         device->setBlend(BlendMode::Opaque);
         device->setFlags(0);
@@ -2555,10 +2578,11 @@ namespace dx {
                 bool hasMoving = false;
                 std::vector<const MirrorSurface*> surfaces;
                 std::vector<ScreenSpan> openSpans;
+                std::vector<ScreenSpan> rightSpans;
             };
             std::vector<CoplanarGroup> groups;
-            auto appendMoverHullSpans = [&](const MirrorSurface& mirror, std::vector<ScreenSpan>& out) -> bool {
-                if (mirror.hull.size() < 3 || view.spanWidth <= 0 || view.spanHeight <= 0) {
+            auto appendMoverHullSpans = [&](const View& side, const MirrorSurface& mirror, std::vector<ScreenSpan>& out) -> bool {
+                if (mirror.hull.size() < 3 || side.spanWidth <= 0 || side.spanHeight <= 0) {
                     return false;
                 }
                 std::vector<Vector> clipped;
@@ -2567,8 +2591,8 @@ namespace dx {
                 for (size_t i = 0; i < n; ++i) {
                     const Vector& a = mirror.hull[i];
                     const Vector& b = mirror.hull[(i + 1) % n];
-                    const float da = (a - view.location).dot(view.axes.xAxis) - sceneNearPlane;
-                    const float db = (b - view.location).dot(view.axes.xAxis) - sceneNearPlane;
+                    const float da = (a - side.location).dot(side.axes.xAxis) - sceneNearPlane;
+                    const float db = (b - side.location).dot(side.axes.xAxis) - sceneNearPlane;
                     if (da >= 0.0f) {
                         clipped.push_back(a);
                         if (db < 0.0f) {
@@ -2583,25 +2607,25 @@ namespace dx {
                 if (clipped.size() < 3) {
                     return true;
                 }
-                const float halfW = static_cast<float>(view.spanWidth) * 0.5f;
-                const float halfH = static_cast<float>(view.spanHeight) * 0.5f;
-                const float scaleX = halfW / view.tanHalfWidth;
-                const float scaleY = halfH / view.tanHalfHeight;
+                const float halfW = static_cast<float>(side.spanWidth) * 0.5f;
+                const float halfH = static_cast<float>(side.spanHeight) * 0.5f;
+                const float scaleX = halfW / side.tanHalfWidth;
+                const float scaleY = halfH / side.tanHalfHeight;
                 float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
                 for (const Vector& p : clipped) {
-                    const Vector d = p - view.location;
-                    const float invZ = 1.0f / std::max(d.dot(view.axes.xAxis), sceneNearPlane);
-                    const float sx = halfW + d.dot(view.axes.yAxis) * scaleX * invZ;
-                    const float sy = halfH - d.dot(view.axes.zAxis) * scaleY * invZ;
+                    const Vector d = p - side.location;
+                    const float invZ = 1.0f / std::max(d.dot(side.axes.xAxis), sceneNearPlane);
+                    const float sx = halfW + d.dot(side.axes.yAxis) * scaleX * invZ;
+                    const float sy = halfH - d.dot(side.axes.zAxis) * scaleY * invZ;
                     minX = std::min(minX, sx);
                     maxX = std::max(maxX, sx);
                     minY = std::min(minY, sy);
                     maxY = std::max(maxY, sy);
                 }
-                const int32_t x0 = std::clamp(static_cast<int32_t>(std::floor(minX)) - 2, 0, view.spanWidth);
-                const int32_t x1 = std::clamp(static_cast<int32_t>(std::ceil(maxX)) + 2, 0, view.spanWidth);
-                const int32_t y0 = std::clamp(static_cast<int32_t>(std::floor(minY)) - 2, 0, view.spanHeight);
-                const int32_t y1 = std::clamp(static_cast<int32_t>(std::ceil(maxY)) + 2, 0, view.spanHeight);
+                const int32_t x0 = std::clamp(static_cast<int32_t>(std::floor(minX)) - 2, 0, side.spanWidth);
+                const int32_t x1 = std::clamp(static_cast<int32_t>(std::ceil(maxX)) + 2, 0, side.spanWidth);
+                const int32_t y0 = std::clamp(static_cast<int32_t>(std::floor(minY)) - 2, 0, side.spanHeight);
+                const int32_t y1 = std::clamp(static_cast<int32_t>(std::ceil(maxY)) + 2, 0, side.spanHeight);
                 if (x0 < x1 && y0 < y1) {
                     out.reserve(out.size() + static_cast<size_t>(y1 - y0));
                     for (int32_t y = y0; y < y1; ++y) {
@@ -2636,25 +2660,29 @@ namespace dx {
                     }
                 }
                 if (!target) {
-                    groups.push_back({ normal, distance, 0, false, {}, {} });
+                    groups.push_back({ normal, distance, 0, false, {}, {}, {} });
                     target = &groups.back();
                 }
                 target->zoneMask |= visibleZones(mirror.zone);
                 target->surfaces.push_back(&mirror);
                 if (moving) {
                     if (moverMirrorSpans) {
-                        if (!appendMoverHullSpans(mirror, target->openSpans)) {
+                        if (!appendMoverHullSpans(sideOf(view, 0), mirror, target->openSpans)
+                            || (!view.sides.empty() && !appendMoverHullSpans(view.sides[1], mirror, target->rightSpans))) {
                             target->hasMoving = true;
                         }
                     } else {
                         target->hasMoving = true;
                     }
                 } else if (!target->hasMoving && open) {
-                    target->openSpans.insert(target->openSpans.end(), open->begin(), open->end());
+                    const std::vector<ScreenSpan>& left = sideOf(view, 0).visibility->mirrorSpans[mirrorIndex];
+                    const std::vector<ScreenSpan>& right = sideOf(view, 1).visibility->mirrorSpans[mirrorIndex];
+                    target->openSpans.insert(target->openSpans.end(), left.begin(), left.end());
+                    target->rightSpans.insert(target->rightSpans.end(), right.begin(), right.end());
                 }
             }
             for (auto& g : groups) {
-                if (moverMirrorSpans && !g.hasMoving && g.openSpans.empty()) {
+                if (moverMirrorSpans && !g.hasMoving && g.openSpans.empty() && g.rightSpans.empty()) {
                     continue;
                 }
                 DX_TRACE_SCOPE("DX_MirrorView");
@@ -2678,6 +2706,9 @@ namespace dx {
                 child.clipPlanes[0] = { normal.x, normal.y, normal.z, -distance };
                 child.clipCount = 1;
                 auto pyramid = [&](const std::vector<Vector>& polygon) {
+                    if (!child.sides.empty()) {
+                        return sidePlanes(child, polygon);
+                    }
                     std::vector<Plane> planes;
                     if (polygon.size() < 3) {
                         return planes;
@@ -2754,7 +2785,7 @@ namespace dx {
                 const float occlusionStart = batchProfiling ? profNowMs() : 0.0f;
                 {
                     DX_TRACE_SCOPE("DX_MirrorVisibility");
-                    occludeView(child, openPtr);
+                    occludeView(child, openPtr, g.hasMoving ? nullptr : &g.rightSpans);
                 }
                 const float sceneStart = batchProfiling ? profNowMs() : 0.0f;
                 if (batchProfiling) {
@@ -2844,6 +2875,9 @@ namespace dx {
             child.clipPlanes[0] = { normal.x, normal.y, normal.z, -distance };
             child.clipCount = 1;
             auto pyramid = [&](const std::vector<Vector>& polygon) {
+                if (!child.sides.empty()) {
+                    return sidePlanes(child, polygon);
+                }
                 std::vector<Plane> planes;
                 if (polygon.size() < 3) {
                     return planes;
@@ -2882,7 +2916,7 @@ namespace dx {
             const float occlusionStart = batchProfiling ? profNowMs() : 0.0f;
             {
                 DX_TRACE_SCOPE("DX_MirrorVisibility");
-                occludeView(child, open);
+                occludeView(child, moving ? nullptr : &sideOf(view, 0).visibility->mirrorSpans[mirrorIndex], moving ? nullptr : &sideOf(view, 1).visibility->mirrorSpans[mirrorIndex]);
             }
             const float sceneStart = batchProfiling ? profNowMs() : 0.0f;
             if (batchProfiling) {
@@ -3023,7 +3057,7 @@ namespace dx {
         if (moverMirrors.empty() || view.recursion >= MaxFrameRecursion - 1) {
             return;
         }
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setBlend(BlendMode::Opaque);
         device->setFlags(0);
         device->setDepthTest(true);
@@ -3853,6 +3887,9 @@ namespace dx {
 
     bool SceneRenderer::sphereOutsideView(const View& view, const Vector& location, float radius) const
     {
+        if (!view.sides.empty()) {
+            return sphereOutsideView(view.sides[0], location, radius) && sphereOutsideView(view.sides[1], location, radius);
+        }
         Vector delta = location - view.location;
         float forward = delta.dot(view.axes.xAxis);
         float right = delta.dot(view.axes.yAxis);
@@ -3990,7 +4027,15 @@ namespace dx {
             float scale = static_cast<float>(width) * actor::DrawScale(light) * 0.2f;
             float screenX = delta3.dot(view.axes.yAxis) * projection / depth + halfWidth + static_cast<float>(x);
             float screenY = -delta3.dot(view.axes.zAxis) * projection / depth + halfHeight + static_cast<float>(y);
-            if (eyeView) {
+            if (eyeView && eyeView->eyes) {
+                float rightX = 0;
+                float rightY = 0;
+                if (!pixelPlace(eyeView->eyes[0], actor::Location(light), static_cast<float>(width), static_cast<float>(height), screenX, screenY)
+                    || !pixelPlace(eyeView->eyes[1], actor::Location(light), static_cast<float>(width), static_cast<float>(height), rightX, rightY)) {
+                    continue;
+                }
+                device->shiftRightEye(rightX - screenX, rightY - screenY);
+            } else if (eyeView) {
                 screenX = (delta3.dot(view.axes.yAxis) / depth - eyeView->tanLeft) / (eyeView->tanRight - eyeView->tanLeft) * static_cast<float>(width);
                 screenY = (eyeView->tanUp - delta3.dot(view.axes.zAxis) / depth) / (eyeView->tanUp - eyeView->tanDown) * static_cast<float>(height);
             }
@@ -4004,6 +4049,7 @@ namespace dx {
             }
             device->canvas().drawTile(skin, screenX - scale * 0.5f, screenY - scale * 0.5f, scale, scale, 0, 0, static_cast<float>(skin->width()), static_cast<float>(skin->height()), { color.x, color.y, color.z, 1 }, BlendStyle::Translucent, true);
         }
+        device->shiftRightEye(0, 0);
     }
 
     Vector SceneRenderer::actorLight(UObject* actor, const Vector& point, const Vector& normal, const Vector& ambient, float scaleGlow, bool unlit, const Vector* eye)
@@ -5667,7 +5713,7 @@ namespace dx {
     void SceneRenderer::applyView(const View& view)
     {
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setTint(1, 1, 1, 1);
         device->setDepthTest(true);
@@ -7143,7 +7189,7 @@ namespace dx {
         };
         float ta0 = nowMs();
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setTint(1, 1, 1, 1);
         device->setDepthTest(true);
@@ -7382,6 +7428,9 @@ namespace dx {
                 }
             }
         }
+        for (const View& side : view.sides) {
+            view.zoneMask |= wireframe ? 0 : visibleZones(pointZone(side.location));
+        }
         view.fog = true;
         const float moverStart = batchProfiling ? nowMs() : 0.0f;
         {
@@ -7556,7 +7605,7 @@ namespace dx {
         }
         device->setViewport(0, 0, frameWidth, frameHeight);
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setScale(1, 1);
         device->setTint(1, 1, 1, 1);
@@ -7581,9 +7630,19 @@ namespace dx {
         const float width = static_cast<float>(bitmap::USize(texture)) / (2.0f * reach);
         const float height = static_cast<float>(bitmap::VSize(texture)) / (2.0f * reach);
         device->flushCanvas();
-        device->canvas().drawTile(texture, 0, 0, static_cast<float>(frameWidth), static_cast<float>(frameHeight), (eye.tanLeft + reach) * width,
-            (reach - eye.tanUp) * height, (eye.tanRight - eye.tanLeft) * width, (eye.tanUp - eye.tanDown) * height, {}, BlendStyle::Modulated, true);
-        device->flushCanvas();
+        const EyeView& first = eye.eyes ? eye.eyes[0] : eye;
+        const EyeView& second = eye.eyes ? eye.eyes[1] : eye;
+        // Both pictures get the same tile, which reaches over what either of them shows.
+        const float left = std::min(first.tanLeft, second.tanLeft);
+        const float right = std::max(first.tanRight, second.tanRight);
+        const float up = std::max(first.tanUp, second.tanUp);
+        const float down = std::min(first.tanDown, second.tanDown);
+        const float across = static_cast<float>(frameWidth) / (first.tanRight - first.tanLeft);
+        const float along = static_cast<float>(frameHeight) / (first.tanUp - first.tanDown);
+        device->shiftRightEye((first.tanLeft - second.tanLeft) * across, (second.tanUp - first.tanUp) * along);
+        device->canvas().drawTile(texture, (left - first.tanLeft) * across, (first.tanUp - up) * along, (right - left) * across, (up - down) * along,
+            (left + reach) * width, (reach - up) * height, (right - left) * width, (up - down) * height, {}, BlendStyle::Modulated, true);
+        device->shiftRightEye(0, 0);
     }
 
     void SceneRenderer::tintEye(const Vector& strength)
@@ -7617,7 +7676,7 @@ namespace dx {
         const float nearPlane = clearZ ? overlayNearPlane : sceneNearPlane;
         View view = eyeView ? makeView(viewLocation, eyeView->axes, fov, nearPlane) : makeView(viewLocation, viewRotation, fov, nearPlane);
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setTint(1, 1, 1, 1);
         device->setDepthTest(true);

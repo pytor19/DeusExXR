@@ -120,6 +120,8 @@ namespace dx {
         float tanRight = 1;
         float tanUp = 1;
         float tanDown = -1;
+        // Two of these, when both eyes are drawn at once. The place and the axes above are then those of the head.
+        const EyeView* eyes = nullptr;
     };
 
     // A corner of a glowing triangle in the world. Black does not show.
@@ -142,6 +144,12 @@ namespace dx {
         void drawSceneRect(ULevel* level, const std::vector<UObject*>& actors, const Vector& location, const Rotator& rotation, float fov, UObject* viewActor, int x, int y, int width, int height);
         // For VR: beginFrame() before the first eye, beginSecondEye() before the second.
         void beginSecondEye(int width, int height);
+        // While on, one frame goes into the pictures of both eyes at once. False if the graphics card cannot do that.
+        bool setBothEyes(bool on);
+        // Flat drawing lands this many pixels further right and down in the right eye's picture. Zero ends that.
+        void shiftRightEye(float x, float y);
+        // Where a place in the world is in an eye's picture. False if it is behind.
+        static bool pixelPlace(const EyeView& eye, const Vector& place, float width, float height, float& x, float& y);
         void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
         // Draws a held item into the eye, in the same space as the world.
         void drawEyeActor(UObject* actor, const EyeView& eye);
@@ -514,6 +522,7 @@ namespace dx {
             Vector location;
             Rotator rotation;
             Mat4 viewProj {};
+            Mat4 viewProj2 {};
             Coords axes;
             float fov = 90;
             float tanHalfWidth = 1;
@@ -529,7 +538,17 @@ namespace dx {
             std::vector<Vector> portal;
             bool fog = false;
             std::shared_ptr<ViewVisibility> visibility;
+            // Left and right, when both eyes are drawn at once.
+            std::vector<View> sides;
+            std::vector<int32_t> mergedOrder;
         };
+
+        static const View& sideOf(const View& view, size_t side) { return view.sides.empty() ? view : view.sides[side]; }
+        void addSides(View& view, float nearPlane, float farPlane, bool distant) const;
+        static std::vector<Plane> sidePlanes(const View& view, const std::vector<Vector>& polygon);
+        void occludeSides(View& view, const std::vector<ScreenSpan>* left, const std::vector<ScreenSpan>* right);
+        std::shared_ptr<ViewVisibility> mergeSides(View& view);
+        std::shared_ptr<ViewVisibility> freshVisibility();
 
         void buildLevel(ULevel* level, const std::vector<UObject*>& actors);
         void drawLevelGeometry(const View& view, bool translucentPass, const std::function<void()>& afterGather = nullptr);
@@ -537,7 +556,7 @@ namespace dx {
         uint32_t batchLightMask(const Batch& batch) const;
         bool sameReflectedBatchState(const Batch& a, const Batch& b) const;
         void drawBatch(const Batch& batch, const View& view, const int32_t* firsts, const int32_t* counts, int32_t ranges, int32_t onlyNode, uint32_t& uploadedLights, size_t prebakedByteOffset = 0, int32_t prebakedCount = 0, bool joined = false);
-        void occludeView(View& view, const std::vector<ScreenSpan>* open);
+        void occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight = nullptr);
         void gatherVisible(const View& view);
         bool drawMirrors(const View& view, const std::vector<UObject*>& actors);
         void drawFrameContent(const View& view, const std::vector<UObject*>& actors, UObject* viewActor, bool occlude);
@@ -576,7 +595,7 @@ namespace dx {
         void queueTranslucent(uint32_t flags, uint32_t texture, const GroupExtra& extra, const std::vector<GLVertex>& vertices);
         int flushBatches(BatchQueue& queue, BatchFlushStats* stats = nullptr);
         View makeView(const Vector& location, const Rotator& rotation, float fov, float nearPlane);
-        View makeView(const Vector& location, const Coords& axes, float fov, float nearPlane);
+        View makeView(const Vector& location, const Coords& axes, float fov, float nearPlane, bool distant = false);
         UObject* zoneActor(uint8_t zone) const;
         UObject* zoneForActor(UObject* actor);
         uint8_t pointZone(const Vector& location) const;
