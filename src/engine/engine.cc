@@ -3,6 +3,7 @@
 #include "core/natives.h"
 #include "core/objects.h"
 #include "deusex/script_additions.h"
+#include "deusex/mod_windows.h"
 #include "engine/props_consys.h"
 #include "engine/props_deusex.h"
 #include "engine/props_engine.h"
@@ -64,14 +65,7 @@ namespace dx::engine {
         for (const char* package : packages) {
             objects::loadPackage(Name(package));
         }
-        bool modOverridesUiOrScripts = false;
-        if (!config::modDirectories().empty()) {
-            if (auto rootVal = config::system().get("Engine.Engine", "Root")) {
-                if (!iequals(*rootVal, "DeusEx.DeusExRootWindow") && !iequals(*rootVal, "DXController.ControllerRootWindow")) {
-                    modOverridesUiOrScripts = true;
-                }
-            }
-        }
+        const bool modOverridesUiOrScripts = !additions::buildOnMod();
         Linker* dxController = modOverridesUiOrScripts ? nullptr : objects::loadPackage(Name("DXController"));
         if (dxController) {
             config::system().set("Engine.Engine", "Console", "DXController.ControllerConsole");

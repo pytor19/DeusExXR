@@ -395,12 +395,21 @@ namespace dx::additions {
             rootwindow::bCursorVisible(self) = show ? 1 : 0;
         }
 
+        bool fromModPackage(const UClass* cls)
+        {
+            return cls->linker && cls->linker->packageName != Name("DeusEx") && cls->linker->packageName != Name("DXController");
+        }
+
         // Conversations swallow every key. The ones that they have no use for go on to DXController.
         void conversationKey(UObject* self, Frame& stack, void* result)
         {
             constexpr int32_t f9 = 120;
+            constexpr int32_t zero = 48;
+            constexpr int32_t padZero = 96;
             const int32_t key = argument<uint8_t>(stack, 0);
             const bool own = key == IK_Escape || key == IK_Enter || key == IK_Space || key == f9
+                // In Revision, numbers choose an answer.
+                || (fromModPackage(self->cls) && ((key >= zero && key < zero + 10) || (key >= padZero && key < padZero + 10)))
                 || value<uint32_t>(self, "bRestrictInput") || value<uint32_t>(self, "bForcePlay")
                 || value<uint32_t>(value<UObject*>(self, "conPlay"), "interactiveCamera");
             runOwn(self, stack, result);
@@ -460,11 +469,60 @@ namespace dx::additions {
             vm::Call(list, Name("SetField")).i(answer<int32_t>(row)).i(dateColumn).s(key).run();
         }
 
+        // DXController knows the game's own pages. Those that a mod puts in their place work like the ones they are made from.
+        void findPage(UObject* self, Frame& stack, void* result)
+        {
+            int32_t place = -1;
+            runOwn(self, stack, &place);
+            UClass* page = argument<UClass*>(stack, 0);
+            const auto known = [&](const UClass* wanted) {
+                const int32_t count = value<int32_t>(self, "navCount");
+                for (int32_t i = 0; wanted && i < count; i++) {
+                    if (const uint8_t* key = self->propertyAddress(Name("navScreenKeys"), i); key && *reinterpret_cast<UClass* const*>(key) == wanted) {
+                        return i;
+                    }
+                }
+                return -1;
+            };
+            const UClass* made = page;
+            for (; place < 0 && made && fromModPackage(made); made = made->superClass()) {
+                place = known(made->superClass());
+            }
+            if (place < 0 && page && fromModPackage(page)) {
+                // Pages of the mod itself: a list of buttons, or a list of settings.
+                if (page->isChildOf(objects::findClass("DeusEx.MenuUIMenuWindow"))) {
+                    place = known(objects::findClass("DeusEx.MenuSettings"));
+                } else if (page->isChildOf(objects::findClass("DeusEx.MenuUIScreenWindow")) && value<UObject*>(page->defaultObject, "choices")) {
+                    place = known(objects::findClass("DeusEx.MenuScreenOptions"));
+                }
+            }
+            vm::ret<int32_t>(result, place);
+        }
+
+        void findTab(UObject* self, Frame& stack, void* result)
+        {
+            int32_t place = -1;
+            runOwn(self, stack, &place);
+            const UClass* page = argument<UClass*>(stack, 0);
+            constexpr int32_t tabs = 8;
+            while (place < 0 && page && fromModPackage(page)) {
+                page = page->superClass();
+                for (int32_t i = 0; place < 0 && i < tabs; i++) {
+                    if (const uint8_t* tab = self->propertyAddress(Name("PersonaScreens"), i); tab && *reinterpret_cast<UClass* const*>(tab) == page) {
+                        place = i;
+                    }
+                }
+            }
+            vm::ret<int32_t>(result, place);
+        }
+
         struct Change {
             const char* owner;
             const char* state;
             const char* name;
             NativeFunction native;
+            // Part of the mod Revision.
+            bool onlyInMod = false;
         };
 
         constexpr Change Changes[] = {
@@ -477,9 +535,12 @@ namespace dx::additions {
             { "DeusEx.Human", nullptr, "PlayWalking", playWalking },
             { "DeusEx.Human", nullptr, "PlayRunning", playRunning },
             { "DeusEx.ConWindowActive", nullptr, "VirtualKeyPressed", conversationKey },
+            { "RF.RFConWindowActive", nullptr, "VirtualKeyPressed", conversationKey, true },
             { "DeusEx.ComputerUIWindow", nullptr, "VirtualKeyPressed", computerKey },
             { "DeusEx.PersonaScreenSkills", nullptr, "VirtualKeyPressed", skillsKey },
             { "DeusEx.MenuScreenLoadGame", nullptr, "AddSaveRow", addSave },
+            { "DXController.ControllerRootWindow", nullptr, "FindNavIndex", findPage },
+            { "DXController.ControllerRootWindow", nullptr, "FindPersonaScreenIndex", findTab },
         };
     }
 
@@ -503,6 +564,9 @@ namespace dx::additions {
         applied = true;
         for (const Change& change : Changes) {
             UClass* cls = objects::findClass(change.owner);
+            if (!cls && change.onlyInMod) {
+                continue;
+            }
             UState* place = cls && change.state ? cls->findState(Name(change.state)) : cls;
             UFunction* function = !place ? nullptr : change.state ? place->findStateFunction(Name(change.name)) : cls->findFunction(Name(change.name));
             if (!function || function->outer != place) {

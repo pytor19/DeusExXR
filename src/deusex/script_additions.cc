@@ -1,4 +1,5 @@
 #include "deusex/script_additions.h"
+#include "deusex/natives_revision.h"
 #include "deusex/script_changes.h"
 
 #include "core/object.h"
@@ -105,6 +106,7 @@ namespace dx::additions {
             vm::registerNative(function.owner, function.name, function.native);
         }
         registerChanges();
+        registerRevisionNatives();
     }
 
     // Only what is missing, since DXController's changed DeusEx.u has all of it.

@@ -247,6 +247,13 @@ namespace dx::deusex {
             if (!object || !state.superInitWindow) {
                 return;
             }
+            // The settings menu of a mod has its own buttons.
+            if (object->cls != state.settingsClass) {
+                UFunction* own = state.settingsClass->findFunction(Name("InitWindow"));
+                NativeFlagGuard guard(own);
+                vm::Call(object, own).run();
+                return;
+            }
             vm::Call(object, state.superInitWindow).run();
             auto* winClient = cast<extension::UWindow>(readObjectProperty(object, Name("winClient")));
             uint8_t* xAddr = object->propertyAddress(Name("buttonXPos"));

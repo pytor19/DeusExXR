@@ -6,6 +6,7 @@
 #include "core/mods.h"
 #include "core/vm.h"
 #include "deusex/script_additions.h"
+#include "deusex/mod_windows.h"
 #include "engine/reader.h"
 
 #include <algorithm>
@@ -388,6 +389,9 @@ namespace dx {
             return nullptr;
         }
         std::string group = package->groupOf(ref);
+        if (UObject* replaced = additions::fromMod(packageName, rootName, group, objectName, className)) {
+            return replaced;
+        }
         int32_t found = other->findExport(objectName, className, group);
         if (found == 0 && className == Name("Class")) {
             return objects::intrinsicClass(objectName);
