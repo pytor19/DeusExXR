@@ -327,7 +327,23 @@ Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts s
 
 ## Help
 
-Ask a question or report a problem in [Discussions](https://github.com/pytor19/DeusExXR/discussions). Say which headset, version and level it was. On PC, add the log `DeusExXR.log`, after checking it for anything private, such as folder names.
+Ask questions in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
+
+### Reporting a problem
+
+**Controllers, aiming, wheels, menus in VR, the headset picture, speed, installation or crashes:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions) right away.
+
+**The game itself, such as a wrong animation, wrong text, a person or a mission that does the wrong thing:** this can come from the engine, OpenDE. If you have a Windows PC, please check it there first:
+
+1. Save the game in DeusExXR, just before the problem.
+2. Download [OpenDE](https://github.com/jarmitage99/OpenDE/releases) for Windows and set it up as its page says. If the newest release has no files, take the one before it.
+3. Copy your saves into `%APPDATA%\deusex\Save`. DeusExXR keeps them in `OpenDE/DeusExXR/Save` on the headset, or in `%APPDATA%\DeusExXR\Save` on a PC. If OpenDE already has saves of its own, move those away first.
+4. Load the save in OpenDE and try the same thing.
+
+- **It happens in OpenDE too:** report it to [OpenDE](https://github.com/jarmitage99/OpenDE/issues), in your own words.
+- **It does not happen there, or you cannot check:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
+
+Always say which version, headset and level it was, what you did, and what you saw in OpenDE. Add the save if you can. On PC, add the log `DeusExXR.log` too, after checking it for anything private, such as folder names.
 
 ---
 
@@ -412,5 +428,7 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 - Other libraries: SDL3, OpenXR, miniaudio, glad and stb.
 
 The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.
+
+What was changed or found here that matters to OpenDE, OpenDE-Android and DXController is listed in [UPSTREAM.md](UPSTREAM.md).
 
 This project was made with the help of AI tools.
