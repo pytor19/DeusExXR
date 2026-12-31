@@ -1,5 +1,7 @@
 #include "game/vr_play.h"
 
+#include <fstream>
+
 namespace game {
     bool VrPlay::vrPressed(size_t hand, uint32_t button) const
     {
@@ -186,7 +188,7 @@ namespace game {
 
     // Looks through a scope while the weapon is at eye level in the middle of the view, close to the face or at arm's length,
     // and points where the head looks. Firing from the hip or from below the eyes does not count. It does not
-    // open while shooting.
+    // open while shooting. With two-handed aiming on, a gun has to be held with both hands first.
     void VrPlay::vrRaiseScope(dx::UObject* player, float delta)
     {
         if (!vrEyeScope && !vrRaiseOpened) {
@@ -211,7 +213,8 @@ namespace game {
             // Once raised, it takes more to count as lowered. A stretched arm also moves more while it follows a target.
             const float slack = vrRaised ? 0.08f + 0.15f * std::max(ahead, 0.0f) : 0;
             raised = beside < 0.09f + slack && above > -0.10f - slack && above < 0.16f + slack
-                && ahead > (vrRaised ? -0.12f : -0.05f) && facing > (vrRaised ? 0.82f : 0.94f);
+                && ahead > (vrRaised ? -0.12f : -0.05f) && facing > (vrRaised ? 0.82f : 0.94f)
+                && (vrSteadies || !vrTwoHanded || !vrHoldsGun(player));
         }
         vrRaiseTime = raised != vrRaised ? vrRaiseTime + delta : 0;
         if (vrRaiseTime > 0.15f) {
@@ -258,7 +261,7 @@ namespace game {
             vrRaiseOpened = false;
             vrRaiseReady = false;
         }
-        SDL_Log("DeusExXR_VR: stick switched %s of %s, scope view %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0);
+        SDL_Log("DeusExXR_VR: trigger switched %s of %s, scope view %d", what, held->cls->name.str().c_str(), vrScopeView(player) ? 1 : 0);
     }
 
     // Keeps track of how far leaning has moved the character. The game undoes a lean along the way the
@@ -371,7 +374,7 @@ namespace game {
         }
         const VrPress pull = vrTapOrHold(vrAugHold, 0, vr::BUTTON_Trigger, delta, 0.35f);
         if (pull == VrPress::Hold) {
-            vrSwitchLaser(player);
+            vrSwitchScope(player);
         } else if (pull == VrPress::Tap) {
             vrCommand(("ActivateAugmentation " + std::to_string(vrAugSlot)).c_str());
         }
@@ -491,28 +494,54 @@ namespace game {
         }
     }
 
+    // Something that shoots, not a blade or an item.
+    bool VrPlay::vrHoldsGun(dx::UObject* player)
+    {
+        dx::UObject* held = dx::deusexplayer::inHand(player);
+        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+        return held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held);
+    }
+
+    // For tuning: notes where the hands are at each squeeze of the free grip, only while a file named grips.on lies in the
+    // game's own folder. In centimetres as the gun sees it, then as the head sees both hands, then where both point.
+    void VrPlay::vrRecordGrip(dx::UObject* player, float along) const
+    {
+        const std::filesystem::path folder = dx::config::userDirectory();
+        std::error_code error;
+        if (!std::filesystem::exists(folder / "grips.on", error)) {
+            return;
+        }
+        const auto seen = [this](const dx::Vector& way) {
+            return std::to_string(std::lround(way.dot(vrHead.right) * 100)) + "," + std::to_string(std::lround(way.dot(vrHead.up) * 100)) + ","
+                + std::to_string(std::lround(-way.dot(vrHead.back) * 100));
+        };
+        std::ofstream out(folder / "grips.csv", std::ios::app);
+        out << std::lround(viewportTime) << ',' << dx::deusexplayer::inHand(player)->cls->name.str() << ',' << (vrSteadies ? "steady" : "no") << ','
+            << std::lround(along * 100) << ',' << std::lround(vrSteadyRight * 100) << ',' << std::lround(vrSteadyUp * 100) << ','
+            << seen(vrHands[1].aim.position - vrHead.position) << ',' << seen(vrHands[0].aim.position - vrHead.position) << ','
+            << seen(-vrHands[1].aim.back) << ',' << seen(-vrHands[0].aim.back) << '\n';
+    }
+
     // Squeezing the free hand's grip along the barrel, beside the other hand or behind it takes hold of the gun. It then
     // points along the line between the hands, and small shakes are smoothed out. With the hands side by side there is no
     // such line, so the gun follows the wrist and is only smoothed.
     void VrPlay::vrSteadyGun(dx::UObject* player, float delta)
     {
         const bool before = vrSteadies;
-        dx::UObject* held = dx::deusexplayer::inHand(player);
-        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
-        const bool gun = held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held);
         vr::EyePose& aim = vrHands[1].aim;
         const dx::Vector between = vrHands[0].aim.position - aim.position;
         // How far the free hand is in front of the other one, or behind it.
         const float along = -between.dot(aim.back);
-        if (!vrTwoHanded || vrPadUsed || !gun || !vrHands[0].tracked || !vrHands[1].tracked || !(vrHeld[0] & vr::BUTTON_Grip)) {
+        if (!vrTwoHanded || vrPadUsed || !vrHoldsGun(player) || !vrHands[1].tracked || !(vrHeld[0] & vr::BUTTON_Grip)) {
             vrSteadies = false;
-        } else if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0) {
+        } else if (vrPressed(0, vr::BUTTON_Grip) && vrWheelHand < 0 && vrHands[0].tracked) {
             vrSteadyRight = between.dot(aim.right);
             vrSteadyUp = between.dot(aim.up);
-            // Closer to the line behind the gun, where the free hand also rests while it opens a wheel.
-            const float reach = 0.20f - 0.08f * std::clamp(-along / 0.15f, 0.0f, 1.0f);
-            vrSteadies = along > -0.45f && along < 0.65f && std::hypot(vrSteadyRight, vrSteadyUp) < reach;
+            // Only the hands count, not where the head is, so this also works from the hip. The further back, the less exact it has to be.
+            const float reach = 0.20f + 0.25f * std::max(-along, 0.0f);
+            vrSteadies = along > -0.55f && along < 0.65f && std::hypot(vrSteadyRight, vrSteadyUp) < reach;
             vrSteadyWay = -aim.back;
+            vrRecordGrip(player, along);
         }
         if (vrSteadies != before) {
             // Both hands feel that the gun is held, and more lightly that it is let go. The player's own setting counts here too.
@@ -526,7 +555,8 @@ namespace game {
             return;
         }
         // The barrel passes the free hand at the same distance as when it took hold.
-        const float share = std::clamp((std::fabs(along) - 0.12f) / 0.10f, 0.0f, 1.0f);
+        // While the headset loses sight of the free hand, for example at the hip, the wrist aims.
+        const float share = vrHands[0].tracked ? std::clamp((std::fabs(along) - 0.12f) / 0.10f, 0.0f, 1.0f) : 0.0f;
         dx::Vector way = -aim.back;
         for (int i = 0; i < 3 && share > 0; i++) {
             const dx::Vector right = way.cross(aim.up).normal();
@@ -834,16 +864,13 @@ namespace game {
         }
         vrStickPush(player, push, delta);
         vrRaiseScope(player, delta);
-        // Stick click: a tap switches between walking and running, holding it switches the scope. A game controller has a trigger for that,
-        // so there it switches the laser sight.
+        // Stick click: a tap switches between walking and running, holding it switches the laser sight.
         const VrPress click = vrTapOrHold(vrClickHold, 1, vr::BUTTON_Stick, delta, 0.35f);
         if (click == VrPress::Tap) {
             vrWalk = !vrWalk;
             SDL_Log("DeusExXR_VR: %s now", vrWalk ? "walking" : "running");
-        } else if (click == VrPress::Hold && vrPadUsed) {
-            vrSwitchLaser(player);
         } else if (click == VrPress::Hold) {
-            vrSwitchScope(player);
+            vrSwitchLaser(player);
         }
         if (vrPressed(0, vr::BUTTON_Stick)) {
             vrCrouch = !vrCrouch;

@@ -83,7 +83,7 @@ While the tracker is on, the label of a body also says whether it has credits or
 | Left stick | Walk |
 | Left stick, click | Crouch |
 | Left trigger | Turn the selected augmentation on or off |
-| Left trigger, hold | Laser on or off |
+| Left trigger, hold | Scope or binoculars on or off |
 | Left grip, hold | Augmentation wheel |
 | X | Inventory |
 | X, hold | Quick load. The game asks first |
@@ -95,7 +95,7 @@ While the tracker is on, the label of a body also says whether it has credits or
 | Right stick, push fully up | Change ammunition |
 | Right stick, hold fully down | Drop the held item |
 | Right stick, click | Switch between walking and running |
-| Right stick, hold click | Scope or binoculars on or off |
+| Right stick, hold click | Laser on or off |
 | Right trigger | Fire, or use the held item. With empty hands, the same as tapping A. Throws a box or other object that you carry |
 | Right grip, tap | Reload |
 | Right grip, hold | Item wheel |
@@ -109,7 +109,7 @@ You can also play with a game controller; you aim with your head. **Settings > C
 **Settings > VR Options** has more:
 
 - **Left-Handed** puts weapons in the left hand and exchanges what the two controllers do.
-- **Scope at the Eye** lets you hold a weapon with a scope, or the binoculars, at eye level in front of you to look through it. On by default.
+- **Scope at the Eye** lets you hold a weapon with a scope, or the binoculars, at eye level in front of you to look through it. With Two-Handed Aiming on, steady the gun first. On by default.
 - **Two-Handed Aiming** steadies a gun with your free hand: hold that hand along the barrel, beside the other hand or behind it, and squeeze its grip. Away from the gun, the grip still opens the augmentation wheel. On by default.
 
 To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.

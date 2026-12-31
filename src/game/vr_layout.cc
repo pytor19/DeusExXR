@@ -80,7 +80,7 @@ namespace game::vrlayout {
 
         // Places on the left controller, seen from above: x to the right and y towards the player. The right one is its mirror image.
         constexpr Label LeftHand[] = {
-            { "Augmentation on or off", "Ligar ou desligar implante", "Hold: laser sight", "Segurar: mira laser", 13, 0, { 7, 13 } },
+            { "Augmentation on or off", "Ligar ou desligar implante", "Hold: scope", "Segurar: mira", 13, 0, { 7, 13 } },
             { "Goals", "Objetivos", "Hold: quick save", "Segurar: salvar", 27, 3, { 16, 45 }, 5.5f },
             { "Walk", "Andar", "Click: crouch", "Clique: agachar", 41, -12, { -5, 41 } },
             Menu,
@@ -93,7 +93,7 @@ namespace game::vrlayout {
             { "Fire or use item", "Atirar ou usar item", "Throws a carried object", "Arremessa o que carrega", 13, 0, { 7, 13 } },
             { "Jump", "Pular", "", "", 27, 3, { 16, 45 }, 5.5f },
             { "Turn", "Virar", "Up: ammo. Down: drop", "Cima: balas. Baixo: largar", 38, -12, { -5, 38 } },
-            { "Walk or run", "Andar ou correr", "Click. Hold: scope", "Clique. Segurar: mira", 51, -9, { -5, 46 } },
+            { "Walk or run", "Andar ou correr", "Click. Hold: laser", "Clique. Segurar: laser", 51, -9, { -5, 46 } },
             { "Use or pick up", "Usar ou pegar", "Hold: put item away", "Segurar: guardar item", 66, -4, { 6, 55 }, 5.5f, "Drops a carried object", "Larga o que carrega" },
             RestRight,
             { "Reload", "Recarregar", "Hold: item wheel", "Segurar: roda de itens", 88, 6, { 10, 88 } },
@@ -543,7 +543,8 @@ namespace game::vrlayout {
             };
             const Motions motions[] = {
                 { true, "Lean", "Inclinar-se", "Tilt or move your head", "Incline ou mova a cabeça" },
-                { device == Motion && vrgraphics::eyeScope(), "Scope", "Mira", "Raise it to eye level", "Leve à altura dos olhos" },
+                { device == Motion && vrgraphics::eyeScope() && !vrgraphics::twoHanded(), "Scope", "Mira", "Raise it to eye level", "Leve à altura dos olhos" },
+                { device == Motion && vrgraphics::eyeScope() && vrgraphics::twoHanded(), "Scope", "Mira", "Steady at eye level", "Firme à altura dos olhos" },
                 { device == Motion && vrgraphics::twoHanded(), "Steady aim", "Firmar a mira", "Free hand in line with gun", "Mão livre alinhada à arma" },
             };
             const float block = 2 * smallHeight + 9;

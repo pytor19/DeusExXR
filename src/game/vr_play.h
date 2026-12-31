@@ -147,6 +147,8 @@ namespace game {
         bool vrZooms(dx::UObject* player) const;
         void vrRaiseScope(dx::UObject* player, float delta);
         void vrSteadyGun(dx::UObject* player, float delta);
+        static bool vrHoldsGun(dx::UObject* player);
+        void vrRecordGrip(dx::UObject* player, float along) const;
         dx::UObject* vrRadial() const;
         void vrWheels(dx::UObject* player, float delta);
         void vrOpenWheel(int hand);
