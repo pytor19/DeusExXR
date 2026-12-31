@@ -1,4 +1,5 @@
 #include "deusex/script_additions.h"
+#include "deusex/natives_nameless.h"
 #include "deusex/natives_revision.h"
 #include "deusex/script_changes.h"
 
@@ -106,6 +107,7 @@ namespace dx::additions {
             vm::registerNative(function.owner, function.name, function.native);
         }
         registerChanges();
+        registerNamelessNatives();
         registerRevisionNatives();
     }
 
