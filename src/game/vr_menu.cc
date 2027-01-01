@@ -303,7 +303,7 @@ namespace game {
         std::vector<dx::UClass*> menus;
         for (dx::UObject* object : dx::objects::all()) {
             dx::UClass* cls = dx::cast<dx::UClass>(object);
-            if (cls && cls != own && cls->defaultObject && cls->isChildOf(own)) {
+            if (cls && cls->defaultObject && cls->isChildOf(own)) {
                 menus.push_back(cls);
             }
         }
@@ -329,7 +329,6 @@ namespace game {
     // The list of mods is the last page of the settings menu.
     void VrPlay::addModsPage(dx::UClass* page)
     {
-        dx::deusex::addModsToSettings(page);
         extendModMenus(vrOptionsScreen, page);
         // Machine God would enlarge its pages to the height of the picture, and they would not fit on the panel. Its own setting still can.
         dx::UClass* root = dx::objects::findClass("DXGCore.ModernRootWindow");

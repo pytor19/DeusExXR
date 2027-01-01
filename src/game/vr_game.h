@@ -90,6 +90,8 @@ namespace game {
         // Starting up, in this order.
         virtual void prepareSettings() = 0;
         virtual dx::UClass* addMenus(dx::UClass* gameplay, dx::UClass* graphics) = 0;
+        // A page with a switch for each mod.
+        virtual void addModsPage(dx::UClass* page) = 0;
         virtual void localizeMenus(bool portuguese) = 0;
         virtual void attachHooks() = 0;
         virtual void attachWorld(dx::World& world) = 0;

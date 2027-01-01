@@ -15,4 +15,6 @@ namespace game::vrupdate {
     void start(std::string current = {}, std::string file = {});
     // What to show for this long, or empty. The time starts when there is something to show.
     std::string notice(double now, float& strength);
+    // Shows a line of its own in the same place.
+    void say(std::string words);
 }
