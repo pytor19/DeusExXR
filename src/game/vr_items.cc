@@ -18,6 +18,7 @@ namespace game {
         dx::UClass* pickup = dx::objects::findClass("DeusEx.DeusExPickup");
         dx::UClass* tool = dx::objects::findClass("DeusEx.SkilledTool");
         vrMirrorsItem = false;
+        const game::vrgun::FreeHand* free = nullptr;
         if (player && vrOwnsView(player) && pickup && tool && actor->cls->isChildOf(pickup) && !actor->cls->isChildOf(tool)) {
             if (vrScopeView(player)) {
                 return;
@@ -52,6 +53,8 @@ namespace game {
             dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes(turned);
             vrFindLaserMount(actor);
             vrMeasureItem(actor);
+            const dx::Coords seen { {}, dx::transformVector(aim, item.xAxis), dx::transformVector(aim, item.yAxis), dx::transformVector(aim, item.zAxis) };
+            free = game::vrgun::freeHand(dx::cast<dx::UMesh>(dx::actor::Mesh(actor)), dx::transformVector(aim, location - eyes) - vrGrip, seen, size);
             if (vrEnhanced) {
                 drawVrGunParts(actor, eye, vrCloaked(player));
             }
@@ -62,17 +65,46 @@ namespace game {
         if (silenced && *silenced) {
             std::swap(flash, dx::actor::MultiSkins(actor, 2));
         }
-        if (player && vrEnhanced && vrCloaked(player)) {
-            drawVrCloaked(actor, eye);
-        } else {
-            renderer->drawEyeActor(actor, eye, vrMirrorsItem);
+        auto draw = [&] {
+            if (player && vrEnhanced && vrCloaked(player)) {
+                drawVrCloaked(actor, eye);
+            } else {
+                renderer->drawEyeActor(actor, eye, vrMirrorsItem);
+            }
+        };
+        dx::UObject* const model = dx::actor::Mesh(actor);
+        if (free) {
+            dx::actor::Mesh(actor) = free->gun;
         }
+        draw();
+        if (free && vrHands[0].tracked) {
+            const dx::Name sequence = dx::actor::AnimSequence(actor);
+            const float frame = dx::actor::AnimFrame(actor);
+            dx::actor::AnimSequence(actor) = dx::Name("Still");
+            dx::actor::AnimFrame(actor) = 0;
+            dx::actor::Mesh(actor) = free->hand;
+            placeVrFreeHand(actor, *free, vr::composeEye(vrBodyLocation(player), vrViewYaw(player), vrAnchor, vrHands[0].aim));
+            draw();
+            dx::actor::AnimSequence(actor) = sequence;
+            dx::actor::AnimFrame(actor) = frame;
+        }
+        dx::actor::Mesh(actor) = model;
         if (flash) {
             dx::actor::MultiSkins(actor, 2) = flash;
         }
         dx::actor::Location(actor) = location;
         dx::actor::Rotation(actor) = rotation;
         dx::actor::DrawScale(actor) = size;
+    }
+
+    // The arm in the model is a left one. A left-handed player gets its mirror image on the right.
+    void VrPlay::placeVrFreeHand(dx::UObject* actor, const game::vrgun::FreeHand& free, const vr::EyeCamera& hand)
+    {
+        const float side = vrMirrorsItem ? -1.0f : 1.0f;
+        auto world = [&](const dx::Vector& v) { return dx::untransformVector(hand.axes, { v.x, v.y * side, v.z }); };
+        // The mesh itself is mirrored when it is drawn.
+        dx::actor::Rotation(actor) = dx::actorselect::rotatorFromAxes({ {}, world(free.axes.xAxis), world(free.axes.yAxis) * side, world(free.axes.zAxis) });
+        dx::actor::Location(actor) = hand.location + world(free.offset) - dx::actor::PrePivot(actor);
     }
 
     // Remembers where the muzzle and other places of the item in the hand are in the world.

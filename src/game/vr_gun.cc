@@ -249,6 +249,146 @@ namespace game::vrgun {
         return places;
     }
 
+    namespace {
+        struct ArmModel {
+            const char* mesh;
+            int32_t corners;
+            // One corner of each separate piece of the left arm.
+            std::array<int32_t, 2> pieces;
+            // The same three places on the left and on the right sleeve.
+            std::array<size_t, 3> left;
+            std::array<size_t, 3> right;
+        };
+
+        constexpr std::array<ArmModel, 1> ArmModels { {
+            { "HDTPWeaponPistol", 1493, { 4, 13 }, { 73, 6, 72 }, { 9, 327, 341 } },
+        } };
+
+        // Which corners belong to the left arm.
+        std::vector<bool> armCorners(const dx::ULodMesh& mesh, const ArmModel& model)
+        {
+            std::vector<bool> arm(static_cast<size_t>(mesh.frameVerts));
+            for (const int32_t corner : model.pieces) {
+                arm[static_cast<size_t>(corner)] = true;
+            }
+            const std::vector<dx::MeshTriangle> triangles = mesh.triangles();
+            for (bool grown = true; grown;) {
+                grown = false;
+                for (const dx::MeshTriangle& triangle : triangles) {
+                    const int found = static_cast<int>(std::count_if(std::begin(triangle.vertex), std::end(triangle.vertex), [&](int32_t v) { return arm[static_cast<size_t>(v)]; }));
+                    if (found == 1 || found == 2) {
+                        grown = true;
+                        for (const int32_t v : triangle.vertex) {
+                            arm[static_cast<size_t>(v)] = true;
+                        }
+                    }
+                }
+            }
+            return arm;
+        }
+
+        // A copy that shows only the arm, or only the rest.
+        dx::UMesh* part(const dx::ULodMesh& mesh, const std::vector<bool>& arm, bool keepsArm, const char* name)
+        {
+            auto* copy = dx::cast<dx::ULodMesh>(dx::objects::newObject(dx::objects::intrinsicClass(dx::Name("LodMesh")), dx::objects::packageObject(dx::Name("Transient")), dx::Name(name), dx::RF_Public));
+            if (!copy) {
+                return nullptr;
+            }
+            copy->bounds = mesh.bounds;
+            copy->sphere = mesh.sphere;
+            copy->verts = mesh.verts;
+            copy->tris = mesh.tris;
+            copy->sequences = mesh.sequences;
+            copy->meshBounds = mesh.meshBounds;
+            copy->meshSphere = mesh.meshSphere;
+            copy->connects = mesh.connects;
+            copy->vertLinks = mesh.vertLinks;
+            copy->frameBounds = mesh.frameBounds;
+            copy->frameSpheres = mesh.frameSpheres;
+            copy->frameVerts = mesh.frameVerts;
+            copy->animFrames = mesh.animFrames;
+            copy->andFlags = mesh.andFlags;
+            copy->orFlags = mesh.orFlags;
+            copy->scale = mesh.scale;
+            copy->origin = mesh.origin;
+            copy->rotOrigin = mesh.rotOrigin;
+            copy->textureLod = mesh.textureLod;
+            copy->collapsePointThus = mesh.collapsePointThus;
+            copy->faceLevel = mesh.faceLevel;
+            copy->faces = mesh.faces;
+            copy->collapseWedgeThus = mesh.collapseWedgeThus;
+            copy->wedges = mesh.wedges;
+            copy->materials = mesh.materials;
+            copy->specialFaces = mesh.specialFaces;
+            copy->modelVerts = mesh.modelVerts;
+            copy->specialVerts = mesh.specialVerts;
+            copy->meshScaleMax = mesh.meshScaleMax;
+            copy->lodHysteresis = mesh.lodHysteresis;
+            copy->lodStrength = mesh.lodStrength;
+            copy->lodMinVerts = mesh.lodMinVerts;
+            copy->lodMorph = mesh.lodMorph;
+            copy->lodZDisplace = mesh.lodZDisplace;
+            copy->remapAnimVerts = mesh.remapAnimVerts;
+            copy->oldFrameVerts = mesh.oldFrameVerts;
+            // A triangle between one corner and itself cannot be seen.
+            for (dx::MeshFace& face : copy->faces) {
+                if (arm[static_cast<size_t>(mesh.poseVertex(mesh.wedges[face.wedge[0]].vertex))] != keepsArm) {
+                    face.wedge[1] = face.wedge[0];
+                    face.wedge[2] = face.wedge[0];
+                }
+            }
+            return copy;
+        }
+
+        // Axes that turn with three places.
+        dx::Coords axesOf(const std::array<dx::Vector, 3>& places)
+        {
+            dx::Coords axes;
+            axes.xAxis = (places[1] - places[0]).normal();
+            const dx::Vector side = places[2] - places[0];
+            axes.yAxis = (side - axes.xAxis * side.dot(axes.xAxis)).normal();
+            axes.zAxis = axes.xAxis.cross(axes.yAxis);
+            return axes;
+        }
+    }
+
+    const FreeHand* freeHand(const dx::UMesh* mesh, const dx::Vector& place, const dx::Coords& axes, float size)
+    {
+        static FreeHand result;
+        static dx::Name made;
+        const auto* whole = dx::cast<const dx::ULodMesh>(mesh);
+        const auto model = std::find_if(ArmModels.begin(), ArmModels.end(), [&](const ArmModel& m) { return whole && whole->name == dx::Name(m.mesh) && whole->frameVerts == m.corners; });
+        if (model == ArmModels.end()) {
+            return nullptr;
+        }
+        if (made != whole->name) {
+            made = whole->name;
+            const std::vector<bool> arm = armCorners(*whole, *model);
+            result.gun = part(*whole, arm, false, "VrGunAlone");
+            result.hand = part(*whole, arm, true, "VrFreeHand");
+        }
+        if (!result.gun || !result.hand) {
+            return nullptr;
+        }
+        result.gun->textures = whole->textures;
+        result.hand->textures = whole->textures;
+        std::vector<dx::Vector> pose;
+        whole->framePose(dx::Name("Still"), 0.0f, pose);
+        std::array<dx::Vector, 3> from;
+        std::array<dx::Vector, 3> to;
+        for (size_t i = 0; i < 3; i++) {
+            from[i] = pose[model->left[i]] * size;
+            to[i] = place + dx::untransformVector(axes, pose[model->right[i]] * size);
+            to[i].y = -to[i].y;
+        }
+        const dx::Coords old = axesOf(from);
+        const dx::Coords now = axesOf(to);
+        auto turn = [&](const dx::Vector& v) { return dx::untransformVector(now, dx::transformVector(old, v)); };
+        result.axes = { {}, turn({ 1, 0, 0 }), turn({ 0, 1, 0 }), turn({ 0, 0, 1 }) };
+        result.offset = to[0] - turn(from[0]);
+        return &result;
+    }
+
     dx::UMesh* silencerMesh()
     {
         static dx::UMesh* mesh = nullptr;
