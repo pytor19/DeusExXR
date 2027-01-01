@@ -156,6 +156,7 @@ namespace game {
         void vrSwayHand(dx::UObject* player, float delta);
         void pollVrInput(float delta);
         void vrMenuInput(float delta);
+        void vrAnswerInput(float delta);
         void vrSceneInput(dx::UObject* player);
         static bool vrHandsEmpty(dx::UObject* player);
         void vrPlayInput(dx::UObject* player, float delta);

@@ -671,11 +671,45 @@ namespace game {
         }
     }
 
+    // The stick of the main hand goes through the answers and A or a trigger picks the marked one, as with a game controller. Nothing
+    // points, since DXController takes its button hints away as soon as a cursor moves.
+    void VrPlay::vrAnswerInput(float delta)
+    {
+        const int32_t* cursorMode = vrField<int32_t>(dx::extension::rootWindow(), "cursorMode");
+        if (cursorMode && *cursorMode != 0) {
+            dx::vm::Call(dx::extension::rootWindow(), dx::Name("NoticeGamepadActivity")).run();
+        }
+        dx::extension::setCursorHidden(true);
+        vrMouse(dx::IK_LeftMouse, vrFireHeld, false, false);
+        const float push = vrHands[1].stickY;
+        vrScrollWait -= delta;
+        if (std::fabs(push) < 0.5f) {
+            vrScrollWait = 0;
+        } else if (vrScrollWait <= 0) {
+            vrScrollWait = 0.4f;
+            vrTapKey(push > 0 ? dx::IK_JoyPovUp : dx::IK_JoyPovDown);
+        }
+        const size_t buttonsAB = vrSide(true);
+        if (vrPressed(buttonsAB, vr::BUTTON_Lower) || vrPressed(0, vr::BUTTON_Trigger) || vrPressed(1, vr::BUTTON_Trigger)) {
+            SDL_Log("DeusExXR_VR: picks the marked answer");
+            vrIgnored[buttonsAB] |= vr::BUTTON_Lower;
+            vrIgnored[0] |= vr::BUTTON_Trigger;
+            vrIgnored[1] |= vr::BUTTON_Trigger;
+            vrTapKey(dx::IK_Joy1);
+        } else if (vrPressed(0, vr::BUTTON_Menu)) {
+            vrTapKey(dx::IK_Escape);
+        }
+    }
+
     void VrPlay::vrMenuInput(float delta)
     {
         if (!vrMenuPlaced || vrMenuIsAnswers != dx::extension::isChoosingAnswer()) {
             vrPlaceMenu();
             vrMenuPlaced = true;
+        }
+        if (vrMenuIsAnswers && !vrPadUsed) {
+            vrAnswerInput(delta);
+            return;
         }
         // Either trigger picks, and the hand that pulled last does the pointing.
         for (size_t i = 0; i < 2; i++) {
@@ -684,25 +718,12 @@ namespace game {
                 SDL_Log("DeusExXR_VR: menu trigger of the %s hand, buttons %x, tracked %d", i == vrSide(true) ? "right" : "left", static_cast<unsigned>(vrHeld[i]), vrHands[i].tracked ? 1 : 0);
             }
         }
-        // A picks as well, as the hint beside the answers says. The hand that pointed last still does the pointing.
+        // A picks as well. The hand that pointed last still does the pointing.
         const size_t buttonsAB = vrSide(true);
-        // DXController's hints and marks are for a game controller, so a hand counts as a mouse. Only answers keep them
-        // until a hand points at the panel, and A picks the marked one.
-        int32_t* cursorMode = vrPadUsed ? nullptr : vrField<int32_t>(dx::extension::rootWindow(), "cursorMode");
-        const auto useAsMouse = [cursorMode] {
-            if (cursorMode && *cursorMode == 0) {
-                *cursorMode = 1;
-                dx::rootwindow::bCursorVisible(dx::extension::rootWindow()) = 1;
-            }
-        };
-        if (!vrMenuIsAnswers) {
-            useAsMouse();
-        }
-        if (cursorMode && *cursorMode == 0 && vrPressed(buttonsAB, vr::BUTTON_Lower)) {
-            SDL_Log("DeusExXR_VR: A picks what is marked");
-            vrTapKey(dx::IK_Joy1);
-            vrIgnored[buttonsAB] |= vr::BUTTON_Lower;
-            return;
+        // DXController's hints and marks are for a game controller, so a hand counts as a mouse.
+        if (int32_t* cursorMode = vrPadUsed ? nullptr : vrField<int32_t>(dx::extension::rootWindow(), "cursorMode"); cursorMode && *cursorMode == 0) {
+            *cursorMode = 1;
+            dx::rootwindow::bCursorVisible(dx::extension::rootWindow()) = 1;
         }
         const bool picked = vrPressed(vrPointerHand, vr::BUTTON_Trigger) || (!vrPadUsed && vrPressed(buttonsAB, vr::BUTTON_Lower));
         const bool pickHeld = (vrHeld[vrPointerHand] & vr::BUTTON_Trigger) != 0 || (!vrPadUsed && (vrHeld[buttonsAB] & vr::BUTTON_Lower) != 0);
@@ -714,7 +735,6 @@ namespace game {
             const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
                 vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
             if (hit.hit) {
-                useAsMouse();
                 float x = hit.u * static_cast<float>(vr::Session::SheetWidth);
                 float y = hit.v * static_cast<float>(vr::Session::SheetHeight);
                 // Pulling the trigger moves the hand a little, and a click counts only if it ends on the button where it
