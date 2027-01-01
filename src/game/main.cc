@@ -1697,6 +1697,21 @@ namespace {
             }
             ModReport report = reportMods(dataRoot, modPaths(dataRoot, {}));
             std::fputs(report.text.c_str(), stderr);
+            if (vrGame) {
+                if (report.fatal) {
+                    vrGame->say("These mods can't be used together");
+                    return;
+                }
+                // Turning a mod on and off again changes nothing.
+                std::vector<std::filesystem::path> wanted = modPaths(dataRoot, {});
+                std::vector<std::filesystem::path> active = dx::config::modDirectories();
+                std::sort(wanted.begin(), wanted.end());
+                std::sort(active.begin(), active.end());
+                if (wanted != active) {
+                    vrGame->askRestart();
+                }
+                return;
+            }
             if (report.text.empty()) {
                 return;
             }
