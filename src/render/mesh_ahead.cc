@@ -33,6 +33,13 @@ namespace dx {
             return count;
         }
 
+        // [DeusExXR.Speed] LightHelpers=0 leaves the light on the corners to the drawing thread.
+        bool lightHelp()
+        {
+            static const bool on = config::system().get("DeusExXR.Speed", "LightHelpers").value_or("1") != "0";
+            return on;
+        }
+
         void sphereAround(const std::vector<Vector>& points, Vector& center, float& radius)
         {
             if (points.empty()) {
@@ -56,6 +63,8 @@ namespace dx {
     }
 
     struct SceneRenderer::ShapeJob {
+        UObject* actor = nullptr;
+        bool light = false;
         UMesh* mesh = nullptr;
         ULodMesh* lodMesh = nullptr;
         MeshDrawCache* cache = nullptr;
@@ -151,6 +160,8 @@ namespace dx {
                 return other.poses == job.poses || other.cache == job.cache;
             });
             if (!shared) {
+                job.actor = actor;
+                job.light = lightHelp() && chooseLightsAhead(cache.kept, actor, view.location);
                 jobs.push_back(job);
             }
         }
@@ -266,6 +277,9 @@ namespace dx {
         cache.lodTriangles = triangleSource == &lodTriangles;
         if (cache.lodTriangles) {
             cache.triangles.swap(lodTriangles);
+        }
+        if (job.light) {
+            lightCornersAhead(cache.kept, job.actor, cache.world, cache.worldNormals, cache.lodTriangles ? cache.triangles : *job.triangles);
         }
     }
 }

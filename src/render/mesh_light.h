@@ -18,7 +18,24 @@ namespace dx {
         Vector ambient;
         float scaleGlow = 0;
         bool unlit = false;
+
+        // Worked out ahead of the drawing, for the frame named: the lights chosen for the model, and the light
+        // on its corners.
+        int32_t aheadFrame = -16;
+        bool aheadChosen = false;
+        bool aheadLit = false;
+        std::vector<UObject*> chosen;
+        std::vector<PreparedLight> chosenPrepared;
+        std::vector<Vector> chosenColors;
+        Vector aheadAmbient;
+        float aheadScaleGlow = 0;
+        Vector aheadEye;
+        std::vector<Vector> litAhead;
+        std::vector<uint8_t> doneAhead;
     };
+
+    struct MeshTriangle;
+    void lightCornersAhead(KeptLight& kept, UObject* actor, const std::vector<Vector>& world, const std::vector<Vector>& normals, const std::vector<MeshTriangle>& triangles);
 
     struct LightSeen {
         int32_t frame = 0;

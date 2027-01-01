@@ -2720,7 +2720,9 @@ namespace dx {
         const std::vector<Vector>& meshWorld = cache.world;
         const std::vector<Vector>& meshNormals = cache.worldNormals;
 
-        selectActorLights(lightActor);
+        if (!lightsChosenAhead(cache.kept)) {
+            selectActorLights(lightActor);
+        }
         UObject* zone = zoneForActor(lightActor);
         Vector ambient = zoneAmbient(zone);
         uint8_t glow = actor::AmbientGlow(actor);
@@ -2791,6 +2793,7 @@ namespace dx {
         std::vector<uint8_t>& litDone = scratchLitDone;
         lit.resize(meshWorld.size());
         litDone.assign(meshWorld.size(), 0);
+        viewEye = &view.location;
         const bool keptLight = useKeptLight(cache.kept, lightActor, ambient, scaleGlow, unlitActor, lit, litDone);
         std::vector<Vector>& fogAt = scratchFogLit;
         if (fogged) {

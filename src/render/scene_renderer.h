@@ -500,7 +500,11 @@ namespace dx {
         std::vector<ShapeScratch> shapeScratch;
         std::vector<std::unique_ptr<SideWorker>> shapeCrew;
         void findLightChanges();
-        bool useKeptLight(const KeptLight& kept, UObject* lightActor, const Vector& ambient, float scaleGlow, bool unlit, std::vector<Vector>& lit, std::vector<uint8_t>& done);
+        bool keptStillGood(const KeptLight& kept, UObject* lightActor, const Vector& ambient, float scaleGlow, bool unlit);
+        bool lightsChosenAhead(KeptLight& kept);
+        bool chooseLightsAhead(KeptLight& kept, UObject* actor, const Vector& eye);
+        const Vector* viewEye = nullptr;
+        bool useKeptLight(KeptLight& kept, UObject* lightActor, const Vector& ambient, float scaleGlow, bool unlit, std::vector<Vector>& lit, std::vector<uint8_t>& done);
         void keepLight(KeptLight& kept, UObject* lightActor, const Vector& ambient, float scaleGlow, bool unlit, const std::vector<Vector>& lit, const std::vector<uint8_t>& done);
         std::unordered_map<UObject*, LightSeen> lightsSeen;
         std::vector<LightChange> lightChanges;
