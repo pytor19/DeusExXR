@@ -689,7 +689,24 @@ namespace game {
             const vr::PanelHit hit = vr::pointAtPanel(hand.aim.position, -hand.aim.back, vrMenuPosition, vrMenuYaw,
                 vrMenuIsAnswers ? VrHudWidth : VrPanelWidth, vrMenuIsAnswers ? VrHudHeight : VrPanelHeight);
             if (hit.hit) {
-                dx::extension::mouseMove(hit.u * static_cast<float>(vr::Session::SheetWidth), hit.v * static_cast<float>(vr::Session::SheetHeight));
+                float x = hit.u * static_cast<float>(vr::Session::SheetWidth);
+                float y = hit.v * static_cast<float>(vr::Session::SheetHeight);
+                // Pulling the trigger moves the hand a little, and a click counts only if it ends on the button where it
+                // began. So the pointer waits until the hand has really moved, as it does to drag something.
+                const bool pulled = vrPressed(vrPointerHand, vr::BUTTON_Trigger);
+                if (pulled) {
+                    vrPullX = x;
+                    vrPullY = y;
+                    vrPullDrags = false;
+                }
+                if ((pulled || vrFireHeld) && !vrPullDrags) {
+                    vrPullDrags = std::hypot(x - vrPullX, y - vrPullY) > VrPullSlack * static_cast<float>(vr::Session::SheetHeight);
+                    if (!vrPullDrags) {
+                        x = vrPullX;
+                        y = vrPullY;
+                    }
+                }
+                dx::extension::mouseMove(x, y);
             }
         }
         if (vrTyping() && !vrPadUsed) {

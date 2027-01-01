@@ -432,6 +432,11 @@ namespace game {
         bool vrPanelFollows = false;
         size_t vrPointerHand = 1;
         bool vrFireHeld = false;
+        // Where the pointer was when the trigger was pulled on a menu, and how far it may stray, as a share of the height.
+        static constexpr float VrPullSlack = 0.05f;
+        float vrPullX = 0;
+        float vrPullY = 0;
+        bool vrPullDrags = false;
         bool vrTriggerUses = false;
         bool vrTriggerThrows = false;
         // How far the player can reach items and bodies, 2.7 m. The game's own reach is 2.3 m, but things on the floor look closer in the headset.
