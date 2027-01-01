@@ -2220,10 +2220,15 @@ namespace dx {
         if (world->lineCheck(hit, origin, actor::Location(light), {}, nullptr, TRACE_Level | TRACE_Movers)) {
             return;
         }
+        float most = 1.0f;
         if (eyeView) {
             // In the original, things that cannot be seen hide a glow too, such as the triggers near some lamps.
             const std::vector<CheckResult> hits = world->multiLineCheck(origin, actor::Location(light), {}, nullptr, TRACE_Pawns | TRACE_Others);
             if (std::any_of(hits.begin(), hits.end(), [&](const CheckResult& h) { return h.actor && h.actor != viewportActor && !actor::bHidden(h.actor); })) {
+                return;
+            }
+            most = glowCover.seen(*world, levelData.model, origin, actor::Location(light));
+            if (most <= 0.0f) {
                 return;
             }
         } else if (world->lineCheck(hit, origin, actor::Location(light), {}, nullptr, TRACE_Pawns | TRACE_Others) && hit.actor != viewportActor) {
@@ -2231,7 +2236,7 @@ namespace dx {
         }
         for (CoronaLight& corona : coronas) {
             if (corona.actor == light) {
-                corona.bright = std::min(corona.bright + 2.0f * delta, 1.0f);
+                corona.bright = std::max(corona.bright, std::min(corona.bright + 2.0f * delta, most));
                 return;
             }
         }
@@ -2240,7 +2245,7 @@ namespace dx {
         }
         if (free < std::size(coronas)) {
             coronas[free].actor = light;
-            coronas[free].bright = std::min(2.0f * delta, 1.0f);
+            coronas[free].bright = std::min(2.0f * delta, most);
         }
     }
 
