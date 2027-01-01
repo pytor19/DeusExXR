@@ -6,6 +6,7 @@
 #include "render/wall_depth.h"
 #include "render/lighting.h"
 #include "render/lightmap.h"
+#include "render/mesh_ahead.h"
 #include "render/mesh_light.h"
 #include "render/render_device.h"
 #include "render/side_worker.h"
@@ -493,6 +494,11 @@ namespace dx {
         SpanBuffer rightSpans;
         std::vector<ScreenSpan> rightScratchSpans;
         std::unique_ptr<SideWorker> sideWorker;
+        struct ShapeJob;
+        void shapeAhead(const std::vector<UObject*>& candidates, const View& view);
+        void shape(ShapeJob& job, ShapeScratch& scratch);
+        std::vector<ShapeScratch> shapeScratch;
+        std::vector<std::unique_ptr<SideWorker>> shapeCrew;
         void findLightChanges();
         bool useKeptLight(const KeptLight& kept, UObject* lightActor, const Vector& ambient, float scaleGlow, bool unlit, std::vector<Vector>& lit, std::vector<uint8_t>& done);
         void keepLight(KeptLight& kept, UObject* lightActor, const Vector& ambient, float scaleGlow, bool unlit, const std::vector<Vector>& lit, const std::vector<uint8_t>& done);

@@ -3598,6 +3598,7 @@ namespace dx {
         }
         std::vector<UObject*>& decals = scratchDecals;
         decals.clear();
+        shapeAhead(candidates, view);
         for (UObject* actor : candidates) {
             if (actor->isA(nameDecal)) {
                 decals.push_back(actor);
