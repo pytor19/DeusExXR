@@ -11,7 +11,7 @@ To re-test one, switch it off and time the same place twice, off and on. Setting
 | pose-helpers | Poses of changed models worked out on helper cores | `ModelHelpers=0` | delete `render/mesh_ahead.*` and the `shapeAhead` line | to be measured again: the first figure was taken with a redraw bug |
 | light-helpers | Light on model corners also on the helpers (off by default) | `LightHelpers=0` | remove from `mesh_ahead.cc`, `mesh_light.cc`, one line in `scene_renderer.cc` | none to 0.2 ms |
 | fast-helpers | Helper threads named to the headset's software | `FastHelpers=0` | delete `core/helper_threads.h` and the `markHelper` lines | none on its own |
-| hud-rate | Game's own display redrawn 36 times a second | `HudRate=0` | remove `vrSheetStays` and `keepSheet` | about 0.2 ms |
+| hud-rate | Game's own display redrawn less often (off by default) | `HudRate=0` | remove `vrSheetStays` and `keepSheet` | about 0.2 ms; made the gun sight flash, so it needs the aim marks kept between redraws before it can go back on |
 | class-names | Classes looked up by name once | none | replace `game::vrnames::cls` with `dx::objects::findClass` | part of 0.35 ms, not measured alone |
 | skip-empty-ticks | Empty update scripts not called | `SkipEmptyTicks=0` | delete `engine/tick_savings.*`, restore one line in `world.cc` | not confirmed |
 | quick-shadows | A shadow whose owner is still is left alone | `QuickShadows=0` | remove `shadowTick` and its table row in `script_changes.cc` | not confirmed |

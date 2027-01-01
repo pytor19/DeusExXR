@@ -322,12 +322,13 @@ namespace game {
 
     // The sheet with the game's own display changes slowly, so while nothing on it needs the hand's pointer it is
     // drawn afresh a fixed number of times a second and shown as it was in between. [DeusExXR.Speed] HudRate in
-    // DeusEx.ini, 0 for every frame.
+    // DeusEx.ini, 0 for every frame. Off unless asked for: the aim marks are drawn with the sheet, so the sight
+    // flashed on the frames that kept the old one.
     // PERF:hud-rate
     bool VrPlay::vrSheetStays()
     {
         static const double gap = [] {
-            const int rate = std::atoi(dx::config::system().get("DeusExXR.Speed", "HudRate").value_or("36").c_str());
+            const int rate = std::atoi(dx::config::system().get("DeusExXR.Speed", "HudRate").value_or("0").c_str());
             return rate > 0 ? 1.0 / static_cast<double>(rate) - 0.002 : 0.0;
         }();
         vrSheetAge += static_cast<double>(vrSession->frameDelta());
