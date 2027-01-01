@@ -1,5 +1,7 @@
 #include "render/screen_clip.h"
 
+#include "render/wall_depth.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -106,7 +108,7 @@ namespace dx {
         return before == now || (headset && before > 0 && now > 0 && std::abs(now - before) <= before * 0.05f);
     }
 
-    void SpanBuffer::occlude(const ScreenPoint* points, int32_t count)
+    void SpanBuffer::occlude(const ScreenPoint* points, int32_t count, WallDepth* depth, const WallPlane* wall)
     {
         float top = points[0].y;
         float bottom = points[0].y;
@@ -145,6 +147,16 @@ namespace dx {
             const int32_t x0 = std::max(static_cast<int32_t>(std::ceil(edge.left - 0.5f)), 0);
             const int32_t x1 = std::min(static_cast<int32_t>(std::ceil(edge.right - 0.5f)), columns);
             if (x0 < x1) {
+                if (depth) {
+                    for (const Interval& gap : rows[static_cast<size_t>(y)]) {
+                        if (gap.x0 >= x1) {
+                            break;
+                        }
+                        if (gap.x1 > x0) {
+                            depth->cover(y, std::max(gap.x0, x0), std::min(gap.x1, x1), *wall);
+                        }
+                    }
+                }
                 cover(y, x0, x1);
             }
         }

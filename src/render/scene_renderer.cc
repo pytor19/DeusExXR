@@ -579,6 +579,11 @@ namespace dx {
             return ScreenPoint { halfWidth + delta.dot(axes.yAxis) / forward * scaleX, halfHeight - delta.dot(axes.zAxis) / forward * scaleY };
         };
         const GridView grid { eye, axes, halfWidth, halfHeight, scaleX, scaleY, sceneNearPlane };
+        WallDepth* depth = eyeView && view.recursion == 0 && !open ? &wallDepth[view.rightSide ? 1 : 0] : nullptr;
+        if (depth) {
+            depth->reset(grid, gridWidth, gridHeight, step);
+        }
+        std::vector<WallPlane> pendingWalls;
         auto boxVisible = [&](const BoundingBox& box) {
             BoxOutline outline;
             const BoxPlace place = placeBox(box, planes.data(), planeCount, grid, outline);
@@ -651,6 +656,7 @@ namespace dx {
             bool occluder = mirror >= 0 || backdrop || !(flags & (PF_Masked | PF_Translucent | PF_Modulated | PF_Invisible | PF_Portal));
             if (occluder && (side > 0 || twoSided)) {
                 pendingCounts.push_back(count);
+                pendingWalls.push_back(mirror >= 0 || backdrop ? WallPlane {} : wallPlane(node.plane, grid));
                 pendingPoints.insert(pendingPoints.end(), screen, screen + count);
             }
         };
@@ -684,6 +690,7 @@ namespace dx {
             }
             pendingPoints.clear();
             pendingCounts.clear();
+            pendingWalls.clear();
             for (int32_t plane = index; plane >= 0 && static_cast<size_t>(plane) < nodes.size();) {
                 processPolygon(plane);
                 int32_t next = nodes[static_cast<size_t>(plane)].iPlane;
@@ -693,8 +700,9 @@ namespace dx {
                 plane = next;
             }
             size_t offset = 0;
-            for (int32_t count : pendingCounts) {
-                sideSpans.occlude(pendingPoints.data() + offset, count);
+            for (size_t wall = 0; wall < pendingCounts.size(); wall++) {
+                const int32_t count = pendingCounts[wall];
+                sideSpans.occlude(pendingPoints.data() + offset, count, depth, &pendingWalls[wall]);
                 offset += static_cast<size_t>(count);
             }
             int32_t farChild = front ? node.back : node.front;
@@ -3400,6 +3408,27 @@ namespace dx {
         return true;
     }
 
+    void SceneRenderer::cullBehindWalls(std::vector<UObject*>& candidates, const View& view)
+    {
+        occlusionUnconfirmed.clear();
+        std::erase_if(candidates, [&](UObject* actor) {
+            if (actor::DrawType(actor) != DT_Mesh) {
+                return false;
+            }
+            Vector center;
+            float radius = 0;
+            if (!actorBounds(actor, center, radius)) {
+                center = actor::Location(actor);
+                radius = std::hypot(actor::CollisionRadius(actor), actor::CollisionHeight(actor));
+            }
+            const float extent = radius + 48.0f;
+            BoundingBox box;
+            box.min = center - Vector { extent, extent, extent };
+            box.max = center + Vector { extent, extent, extent };
+            return wallDepth[0].hides(box) && (view.sides.empty() || wallDepth[1].hides(box));
+        });
+    }
+
     void SceneRenderer::cullOccluded(std::vector<UObject*>& candidates, const View& view)
     {
         occlusionBoxes.clear();
@@ -3558,7 +3587,9 @@ namespace dx {
             }
             candidates.push_back(actor);
         }
-        if (occlude) {
+        if (occlude && eyeView) {
+            cullBehindWalls(candidates, view);
+        } else if (occlude) {
             cullOccluded(candidates, view);
         }
         std::vector<UObject*>& decals = scratchDecals;

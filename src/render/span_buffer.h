@@ -15,6 +15,9 @@ namespace dx {
         float y = 0;
     };
 
+    class WallDepth;
+    struct WallPlane;
+
     class SpanBuffer {
     public:
         void reset(int32_t width, int32_t height);
@@ -22,7 +25,7 @@ namespace dx {
         bool full() const;
         bool rectVisible(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const;
         bool polygonVisible(const ScreenPoint* points, int32_t count, std::vector<ScreenSpan>* visible) const;
-        void occlude(const ScreenPoint* points, int32_t count);
+        void occlude(const ScreenPoint* points, int32_t count, WallDepth* depth = nullptr, const WallPlane* wall = nullptr);
 
     private:
         struct Interval {

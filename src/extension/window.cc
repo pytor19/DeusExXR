@@ -3967,6 +3967,22 @@ namespace dx::extension {
         return focusedEdit() != nullptr;
     }
 
+    std::string cursorPlace()
+    {
+        State& s = state();
+        if (!s.root || s.root->destroyed) {
+            return "no window";
+        }
+        float x = 0;
+        float y = 0;
+        UWindow* focus = s.root->cursorFocus(x, y);
+        UWindow* grabbed = windowOf(rootwindow::grabbedWindow(s.root));
+        std::string place = focus && focus->cls ? focus->cls->name.str() : std::string("nothing");
+        place += focus && !focus->sensitive() ? ", off" : "";
+        place += grabbed && grabbed->cls ? ", held by " + grabbed->cls->name.str() : std::string();
+        return place + " at " + std::to_string(static_cast<int>(s.root->mouseX())) + " " + std::to_string(static_cast<int>(s.root->mouseY()));
+    }
+
     bool cursorInWindow(UObject* window, float& x, float& y, float& width, float& height)
     {
         State& s = state();

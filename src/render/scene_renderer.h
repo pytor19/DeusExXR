@@ -3,6 +3,7 @@
 #include "engine/canvas.h"
 #include "engine/mesh.h"
 #include "engine/resources.h"
+#include "render/wall_depth.h"
 #include "render/lighting.h"
 #include "render/lightmap.h"
 #include "render/render_device.h"
@@ -380,6 +381,8 @@ namespace dx {
         Vector meshFog(const Vector& point, const View& view, size_t count) const;
         void drawActors(const std::vector<UObject*>& actors, const View& view, UObject* viewActor, bool occlude);
         bool actorBounds(UObject* actor, Vector& center, float& radius) const;
+        void cullBehindWalls(std::vector<UObject*>& candidates, const View& view);
+        std::array<WallDepth, 2> wallDepth;
         void cullOccluded(std::vector<UObject*>& candidates, const View& view);
         void applyView(const View& view);
         void drawActor(UObject* actor, const View& view);
