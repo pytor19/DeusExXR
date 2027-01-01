@@ -120,7 +120,7 @@ namespace game {
                 if (ahead > 0 && aside < ahead) {
                     cost += std::max(VrPersonalSpace - gap, 0.0f) * 1.5f;
                     // Nobody should stand right in front of the person.
-                    cost += dx::isPawn(actor) && actor != subject && ahead < wayTo(spot).size() && aside < 2.0f ? 40.0f : 0.0f;
+                    cost += subject && dx::isPawn(actor) && actor != subject && ahead < wayTo(spot).size() && aside < 2.0f ? 40.0f : 0.0f;
                 }
             }
             if (cost < best) {
