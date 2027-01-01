@@ -33,10 +33,11 @@ namespace dx {
             return count;
         }
 
-        // [DeusExXR.Speed] LightHelpers=0 leaves the light on the corners to the drawing thread.
+        // [DeusExXR.Speed] LightHelpers=1 also lets the helpers work out the light on the corners. Off unless asked
+        // for: on the Quest it gained nothing (7.87 ms against 7.85 ms at the harbour, once 8.49 ms).
         bool lightHelp()
         {
-            static const bool on = config::system().get("DeusExXR.Speed", "LightHelpers").value_or("1") != "0";
+            static const bool on = config::system().get("DeusExXR.Speed", "LightHelpers").value_or("0") == "1";
             return on;
         }
 
