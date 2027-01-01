@@ -2815,6 +2815,10 @@ namespace dx::extension {
         {
             std::string text = vm::get<std::string>(stack);
             vm::finish(stack);
+            // The scripts write a line break as "|n". Measured as it stands, a text with one gets a box one line high.
+            for (size_t at = text.find("|n"); at != std::string::npos; at = text.find("|n", at)) {
+                text.replace(at, 2, "\n");
+            }
             vm::ret<std::string>(result, text);
         }
 
