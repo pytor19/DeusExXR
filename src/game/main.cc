@@ -1856,6 +1856,11 @@ namespace {
             }
         }
 
+        bool restarts() const
+        {
+            return vrGame && vrGame->restarts();
+        }
+
         bool isRunning() const
         {
             return running;
@@ -2104,6 +2109,7 @@ int main(int argc, char** argv)
     return 0;
 #else
     int result = 0;
+    bool startAgain = false;
     try {
         Game game(window, options);
         if (vrDisplay) {
@@ -2114,6 +2120,7 @@ int main(int argc, char** argv)
             result = 1;
         } else {
             result = game.run();
+            startAgain = game.restarts();
         }
     } catch (const std::exception& error) {
         std::fprintf(stderr, "error: %s\n", error.what());
@@ -2126,6 +2133,9 @@ int main(int argc, char** argv)
         SDL_GL_DeleteContext(context);
     }
     SDL_DestroyWindow(window);
+    if (startAgain) {
+        game::VrDisplay::startAgain();
+    }
     SDL_Quit();
     return result;
 #endif

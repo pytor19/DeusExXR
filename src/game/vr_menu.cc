@@ -118,6 +118,37 @@ namespace game {
             }
         }
 
+        // Sets the page up for that many rows. Many rows are closer together, so that the page stays within the picture.
+        void fitRows(dx::UClass* page, int rows)
+        {
+            constexpr int roomy = 8;
+            constexpr int button = 21;
+            if (rows <= roomy) {
+                shortenPage(page, OriginalRows, rows);
+                return;
+            }
+            dx::UObject* defaults = page->defaultObject;
+            int32_t& gap = number(defaults, "choiceVerticalGap");
+            int32_t& height = number(defaults, "ClientHeight");
+            const int start = number(defaults, "choiceStartY");
+            const int closer = std::min(gap - gap * roomy / rows, gap - button - 4);
+            const int more = (rows - OriginalRows) * gap;
+            const int end = start + roomy * gap - 4;
+            dx::deusex::spliceMenuBackground(defaults, height, number(defaults, "textureRows") * 256);
+            // The ninth frame is a slider's. Copies of the ones above take its place.
+            dx::deusex::spliceMenuBackground(defaults, end, end + gap);
+            dx::deusex::spliceMenuBackground(defaults, end, end - (rows - roomy) * gap);
+            // The background has a frame around each row. What lies between two of them gets smaller.
+            for (int row = rows - 1; row >= 0; row--) {
+                const int below = start + row * gap + button + 2;
+                dx::deusex::spliceMenuBackground(defaults, below, below + closer);
+            }
+            const int change = more - rows * closer;
+            height += change;
+            number(defaults, "helpPosY") += change;
+            gap -= closer;
+        }
+
         // A row that opens another page, like the one for the controllers.
         void addPageRow(dx::UClass* page, int row, const Text& text)
         {
@@ -245,7 +276,7 @@ namespace game {
         for (const size_t text : { SticksText, AutosaveText }) {
             addPageRow(vrOptionsScreen, rows++, Texts[text]);
         }
-        shortenPage(vrOptionsScreen, OriginalRows, rows);
+        fitRows(vrOptionsScreen, rows);
 
         vrControlsScreen = createScreen("MenuScreenVRControls", "Controllers");
         addEnumChoice(vrControlsScreen, 0, Texts[ShownText].choice, Texts[ShownText].action, Texts[ShownText].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
@@ -265,8 +296,8 @@ namespace game {
         return vrOptionsScreen;
     }
 
-    // Some mods bring a settings menu of their own. It gets the VR page in place of the keyboard's, as in the game's own, and one for gamepads.
-    static void extendModMenus(dx::UClass* vrPage)
+    // Some mods bring a settings menu of their own. It gets the VR page in place of the keyboard's, as in the game's own, and the list of mods.
+    static void extendModMenus(dx::UClass* vrPage, dx::UClass* modsPage)
     {
         const dx::UClass* own = dx::objects::findClass("DeusEx.MenuSettings");
         std::vector<dx::UClass*> menus;
@@ -289,28 +320,17 @@ namespace game {
             while (count < most + 1 && !label(count).empty()) {
                 count++;
             }
-            dx::UClass* sticks = dx::objects::findClass("DXController.MenuScreenController");
-            if (sticks && count > 1 && count <= most) {
-                dx::deusex::insertMenuButton(menu, count - 1, "Controller", sticks);
+            if (count > 1 && count <= most) {
+                dx::deusex::insertMenuButton(menu, count - 1, "Mods", modsPage);
             }
         }
     }
 
-    // The settings menu is full, so the mods are the last row of the VR options.
+    // The list of mods is the last page of the settings menu.
     void VrPlay::addModsPage(dx::UClass* page)
     {
-        vrModsScreen = page;
-        int row = 0;
-        while (choiceAt(vrOptionsScreen, row)) {
-            row++;
-        }
-        dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(ModsChoice));
-        setText(choice->defaultObject, "actionText", "|&Mods");
-        setText(choice->defaultObject, "helpText", "Lists the mods that were found, and turns them on and off.");
-        choiceAt(vrOptionsScreen, row) = choice;
-        restorePage(vrOptionsScreen);
-        shortenPage(vrOptionsScreen, OriginalRows, row + 1);
-        extendModMenus(vrOptionsScreen);
+        dx::deusex::addModsToSettings(page);
+        extendModMenus(vrOptionsScreen, page);
         // Machine God would enlarge its pages to the height of the picture, and they would not fit on the panel. Its own setting still can.
         dx::UClass* root = dx::objects::findClass("DXGCore.ModernRootWindow");
         if (root && root->findProperty(dx::Name("Scale"))) {
@@ -327,6 +347,50 @@ namespace game {
     void VrPlay::say(const std::string& words)
     {
         vrupdate::say(words);
+    }
+
+    // The question's own answer goes to this program. Every other box answers as the game wants.
+    static bool* restartChosen = nullptr;
+    static dx::UObject* restartBox = nullptr;
+    static dx::UFunction* boxAnswer = nullptr;
+
+    static void answerBox(dx::UObject* self, dx::Frame& stack, void*)
+    {
+        const int32_t button = dx::vm::get<int32_t>(stack);
+        dx::vm::finish(stack);
+        if (self == restartBox) {
+            restartBox = nullptr;
+            dx::vm::Call(dx::extension::rootWindow(), dx::Name("PopWindow")).run();
+            *restartChosen = button == 0;
+            return;
+        }
+        const uint32_t flags = boxAnswer->functionFlags;
+        boxAnswer->functionFlags &= ~dx::FUNC_Native;
+        dx::vm::Call(self, boxAnswer).i(button).run();
+        boxAnswer->functionFlags = flags;
+    }
+
+    void VrPlay::askRestart()
+    {
+        const dx::UClass* box = dx::objects::findClass("DeusEx.MenuUIMessageBoxWindow");
+        dx::UObject* root = dx::extension::rootWindow();
+        dx::vm::Call ask(root, dx::Name("MessageBox"));
+        dx::UFunction* answer = box ? box->findFunction(dx::Name("PostResult")) : nullptr;
+        if (!answer || !ask.valid()) {
+            say("Restart the game to change the mods");
+            return;
+        }
+        if (!boxAnswer) {
+            boxAnswer = answer;
+            answer->functionFlags |= dx::FUNC_Native;
+            answer->native = answerBox;
+        }
+        restartChosen = &vrRestarts;
+        constexpr int32_t yesOrNo = 0;
+        ask.s("Restart needed").s("The game must restart to change the mods. Progress that is not saved will be lost. Restart now?").i(yesOrNo).b(false).obj(root).run();
+        const uint8_t* made = ask.returnValue();
+        restartBox = made ? *reinterpret_cast<dx::UObject* const*>(made) : nullptr;
+        SDL_Log("DeusExXR_VR: asks for a restart");
     }
 
     void VrPlay::localizeMenus(bool portuguese)

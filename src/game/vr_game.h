@@ -72,6 +72,8 @@ namespace game {
         static std::unique_ptr<VrDisplay> open(int width, int height, Uint32 flags);
 
         virtual ~VrDisplay() = default;
+        // Starts the program again with the same arguments. Comes last, just before it ends.
+        static void startAgain();
         // The window outlives this object.
         virtual SDL_Window* window() const = 0;
     };
@@ -105,6 +107,12 @@ namespace game {
 
         // Something else has the controllers, such as the headset's own menu.
         virtual bool away() const = 0;
+        // Shows a line for a few seconds.
+        virtual void say(const std::string& words) = 0;
+        // The player chose other mods. Asks whether to start again with them.
+        virtual void askRestart() = 0;
+        // The player wants the program to start again once it has ended.
+        virtual bool restarts() const = 0;
         // The world stands still, also while the player chooses from a wheel. The wheel itself goes on.
         virtual bool frozen() const = 0;
         // The window only shows what the player sees, and the computer's mouse does nothing.

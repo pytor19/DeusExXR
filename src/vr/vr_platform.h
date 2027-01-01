@@ -121,4 +121,8 @@ namespace vr::platform {
     void showMirror();
     // The text at this address, or an empty one if it cannot be read. Waits for it, so not for the game's own thread.
     std::string download(const char* address);
+#ifdef _WIN32
+    // Starts this program again, with the same arguments.
+    void startAgain();
+#endif
 }

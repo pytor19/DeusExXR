@@ -424,6 +424,27 @@ namespace game {
         vrSession->showPanel(panel);
     }
 
+    // Above the main menu: what is being played.
+    void VrPlay::drawVrMods()
+    {
+        const dx::UClass* mainMenu = dx::objects::findClass("DeusEx.MenuMain");
+        dx::vm::Call top(dx::extension::rootWindow(), dx::Name("GetTopWindow"));
+        if (!vrGui || !mainMenu || !top.valid()) {
+            return;
+        }
+        top.run();
+        const uint8_t* window = top.returnValue();
+        const dx::UObject* shown = window ? *reinterpret_cast<dx::UObject* const*>(window) : nullptr;
+        if (!shown || !shown->isA(mainMenu)) {
+            return;
+        }
+        std::string names;
+        for (const std::filesystem::path& mod : dx::config::modDirectories()) {
+            names += (names.empty() ? "" : ", ") + mod.filename().string();
+        }
+        game::vrtracker::drawNotice(renderer->canvas(), names.empty() ? "Original game, no mod active" : "Active mod: " + names, 1);
+    }
+
     // Says for a few seconds that there is a newer version, near the top of whatever is shown.
     void VrPlay::drawVrNotice()
     {
@@ -431,6 +452,8 @@ namespace game {
         const std::string words = game::vrupdate::notice(static_cast<double>(SDL_GetTicks()) / 1000.0, strength);
         if (!words.empty()) {
             game::vrtracker::drawNotice(renderer->canvas(), words, strength);
+        } else {
+            drawVrMods();
         }
     }
 }

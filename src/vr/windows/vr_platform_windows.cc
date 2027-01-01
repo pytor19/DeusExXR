@@ -50,6 +50,20 @@ namespace vr {
 }
 
 namespace vr::platform {
+    void startAgain()
+    {
+        std::wstring line = GetCommandLineW();
+        STARTUPINFOW start {};
+        start.cb = sizeof(start);
+        PROCESS_INFORMATION started {};
+        if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &started)) {
+            CloseHandle(started.hThread);
+            CloseHandle(started.hProcess);
+        } else {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DeusExXR_VR: could not start again, error %lu", GetLastError());
+        }
+    }
+
     bool startLoader()
     {
         return true;
