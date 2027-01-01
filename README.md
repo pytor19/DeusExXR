@@ -9,7 +9,7 @@
 
 *Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3 or Android XR glasses, or on a PC with a PC VR headset.
 
-DeusExXR is a VR version of [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android), which is the Android port of [OpenDE](https://github.com/jarmitage99/OpenDE), an open-source engine for *Deus Ex*.
+DeusExXR is a VR version of [OpenDE](https://github.com/jarmitage99/OpenDE), an open-source engine for *Deus Ex*.
 
 > [!IMPORTANT]
 > **You need your own copy of *Deus Ex: Game of the Year Edition*** (Steam or GOG). The game's maps, textures, sounds and music are not included.
