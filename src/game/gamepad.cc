@@ -81,8 +81,11 @@ namespace game {
     void Gamepad::openFirst()
     {
         for (int i = 0; !device && i < SDL_NumJoysticks(); i++) {
-            if (SDL_IsGameController(i)) {
+            // The Quest's own controllers report as game controllers as well.
+            constexpr Uint16 meta = 0x2833;
+            if (SDL_IsGameController(i) && SDL_JoystickGetDeviceVendor(i) != meta) {
                 open(SDL_GameControllerOpen(i));
+                SDL_Log("game controller: %s", device ? SDL_GameControllerName(device) : SDL_GetError());
             }
         }
     }

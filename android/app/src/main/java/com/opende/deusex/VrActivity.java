@@ -3,6 +3,9 @@ package com.opende.deusex;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 
 import org.libsdl.app.SDLActivity;
 
@@ -46,6 +49,27 @@ public class VrActivity extends SDLActivity {
             startActivity(new Intent(this, StartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();
         }
+    }
+
+    /**
+     * The headset's own controllers also report as game controllers, and the game reads them through OpenXR. SDL would
+     * take one for a real game controller, and turn the buttons of the other into Enter and Escape.
+     */
+    private static boolean isHeadset(InputDevice device) {
+        final int meta = 0x2833;
+        final int xreal = 0x3318;
+        return device != null && (device.getVendorId() == meta || device.getVendorId() == xreal)
+                && (device.getSources() & (InputDevice.SOURCE_GAMEPAD | InputDevice.SOURCE_JOYSTICK) & ~InputDevice.SOURCE_CLASS_BUTTON) != 0;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return isHeadset(event.getDevice()) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return isHeadset(event.getDevice()) || super.dispatchGenericMotionEvent(event);
     }
 
     @Override
