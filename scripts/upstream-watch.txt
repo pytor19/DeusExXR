@@ -1,0 +1,9 @@
+# OpenDE code that our own files repeat or lean on without changing it, so a merge stays silent when OpenDE changes it.
+# file | first line of the block (start of the line, after its indent) | our file that must follow a change
+src/render/scene_renderer.cc|Vector SceneRenderer::actorLight(|render/mesh_light.cc lightCornersAhead repeats the arithmetic
+src/render/scene_renderer.cc|void SceneRenderer::selectActorLights(|render/mesh_light.cc keeps and replays the chosen lights
+src/render/scene_renderer.cc|auto computeGeometry = |render/mesh_ahead.cc shape repeats it
+src/render/scene_renderer.cc|void SceneRenderer::drawMesh(|render/mesh_ahead.cc shapeAhead repeats the transform
+src/render/scene_renderer.cc|void SceneRenderer::drawMeshWith(|render/mesh_ahead.cc and mesh_light.cc repeat its pose, detail, ambient and glow steps
+src/render/scene_renderer.cc|void SceneRenderer::collectLights(|render/mesh_light.cc findLightChanges reads the same lists
+src/engine/world.cc|bool World::tickActor(|engine/tick_savings.cc stands in for the update call
