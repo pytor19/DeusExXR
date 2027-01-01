@@ -1,4 +1,11 @@
-# DeusExXR
+# DeusExXR: mod prototype
+
+> [!CAUTION]
+> **This build is completely unsupported.** It is an early prototype that shows what mod support could look like later. Expect things to break, keep copies of your saves, and do not expect fixes or help.
+>
+> **DeusExXR does not support mods yet.** It will only add mod support after OpenDE has released a version with mod support.
+>
+> To play the game, use the [official release](https://github.com/pytor19/DeusExXR/releases) instead.
 
 *Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3 or Android XR glasses, or on a PC with a PC VR headset.
 
@@ -181,7 +188,7 @@ Without the setting, an open window keeps the controllers, so pressing the Meta 
 - The Quest version was tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
 - On Android XR it was tested on an Xreal Aura only, and only for a short time.
 - The PC version was tested with a Quest 3 over Steam Link only.
-- Mod support will be added when OpenDE fully supports mods. For now, play the original game without them.
+- Mods are not supported. This prototype can load some of them, without any promise that they work. Mod support will only be added after OpenDE has released a version with it.
 - The game's hands are the original models. They do not follow your fingers.
 
 ### Planned
@@ -343,7 +350,7 @@ Ask questions in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 - **It happens in OpenDE too:** report it to [OpenDE](https://github.com/jarmitage99/OpenDE/issues), in your own words.
 - **It does not happen there, or you cannot check:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 
-**With a mod:** post it in Discussions, and name the mod and its version. If you can, try the same thing without the mod first.
+**With this prototype or with a mod:** there is no support. Please do not report such problems to OpenDE or to the developers of the mod either. If the same thing happens in the [official release](https://github.com/pytor19/DeusExXR/releases) without mods, report it as described above.
 
 Always say which version, headset and level it was, what you did, and what you saw in OpenDE. Add the save if you can. On PC, add the log `DeusExXR.log` too, after checking it for anything private, such as folder names.
 
