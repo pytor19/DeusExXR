@@ -3,6 +3,7 @@
 #include "core/objects.h"
 #include "core/vm.h"
 #include "deusex/script_additions.h"
+#include "engine/actor.h"
 #include "engine/input.h"
 #include "engine/props_engine.h"
 #include "engine/props_extension.h"
@@ -393,6 +394,39 @@ namespace dx::additions {
             actor::DesiredRotation(self) = before;
         }
 
+        // The game drops a weak tint of the view at the end of each frame. At a high frame rate one frame adds so little that
+        // a lasting tint, such as the blue under water, never gets past that. So it keeps what it is on the way to.
+        void viewFlash(UObject* self, Frame& stack, void* result)
+        {
+            constexpr float speed = 10.0f;
+            constexpr float leastFog = 0.001f;
+            constexpr float nearlyFull = 0.981f;
+            const float delta = std::clamp(argument<float>(stack, 0), 0.0f, 0.1f);
+            const bool instant = playerpawn::bNoFlash(self) == 0;
+            UObject* zone = reinterpret_cast<const PointRegion*>(pawn::HeadRegion(self))->zone;
+            const Vector fogBefore = playerpawn::FlashFog(self);
+            const Vector fogExtra = instant ? playerpawn::InstantFog(self) : Vector {};
+            const float scaleBefore = playerpawn::FlashScale(self).x;
+            const float scaleExtra = instant ? playerpawn::InstantFlash(self) : 0.0f;
+            Vector fogGoal = playerpawn::DesiredFlashFog(self) + playerpawn::ConstantGlowFog(self);
+            float scaleGoal = 1.0f + playerpawn::DesiredFlashScale(self) + playerpawn::ConstantGlowScale(self);
+            if (zone && zone->data && !zone->destroyed) {
+                fogGoal = fogGoal + zoneinfo::ViewFog(zone);
+                scaleGoal += zoneinfo::ViewFlash(zone).x;
+            }
+            runOwn(self, stack, result);
+            Vector& fog = playerpawn::FlashFog(self);
+            for (float Vector::* part : { &Vector::x, &Vector::y, &Vector::z }) {
+                if (fog.*part == 0 && fogGoal.*part > leastFog) {
+                    fog.*part = std::max(fogBefore.*part + (fogGoal.*part - fogBefore.*part + fogExtra.*part) * speed * delta, 0.0f);
+                }
+            }
+            if (playerpawn::FlashScale(self).x == 1.0f && scaleGoal <= nearlyFull) {
+                const float scale = std::min(scaleBefore + (scaleGoal - scaleBefore + scaleExtra) * speed * delta, 1.0f);
+                playerpawn::FlashScale(self) = Vector { scale, scale, scale };
+            }
+        }
+
         // In conversations, the arrow is not wanted while a controller chooses the answers.
         void showCursor(UObject* self, Frame& stack, void*)
         {
@@ -539,6 +573,7 @@ namespace dx::additions {
         constexpr Change Changes[] = {
             { "DeusEx.DeusExPlayer", nullptr, "PreTravel", preTravel },
             { "DeusEx.DeusExPlayer", nullptr, "HandleWalking", handleWalking },
+            { "DeusEx.DeusExPlayer", nullptr, "ViewFlash", viewFlash },
             { "DeusEx.DeusExPlayer", "PlayerSwimming", "BeginState", enterWater },
             { "DeusEx.DeusExPlayer", "PlayerSwimming", "PlayerTick", swim },
             { "Engine.PlayerPawn", "PlayerWalking", "ProcessMove", walk },
