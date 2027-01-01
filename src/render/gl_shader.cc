@@ -390,7 +390,7 @@ void main()
         GLuint compile(GLenum type, const char* source, const char* prefix = "")
         {
             GLuint shader = glCreateShader(type);
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
             std::string header = "#version 330 core\n";
             std::string esHeader = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
             std::string esPrefix = prefix;
@@ -711,13 +711,21 @@ void main()
     {
         size_t bytes = vertices.size() * sizeof(GLVertex);
         glBindVertexArray(streamVao);
+        if (StreamRing::supported()) {
+            bool created = false;
+            const size_t at = ring.write(vertices.data(), bytes, sizeof(GLVertex), created);
+            if (created) {
+                setupAttributes();
+            }
+            return static_cast<int32_t>(at / sizeof(GLVertex));
+        }
         glBindBuffer(GL_ARRAY_BUFFER, streamVbo);
         if (bytes > streamCapacity || streamOffset + bytes > streamCapacity) {
             streamCapacity = std::max(streamCapacity, std::max(bytes, size_t { 4 } << 20));
             glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(streamCapacity), nullptr, GL_STREAM_DRAW);
             streamOffset = 0;
         }
-#ifdef __EMSCRIPTEN__
+#if (defined(__EMSCRIPTEN__) || defined(__ANDROID__)) && !defined(BENCH_MAP)
         glBufferSubData(GL_ARRAY_BUFFER, static_cast<GLintptr>(streamOffset), static_cast<GLsizeiptr>(bytes), vertices.data());
 #else
         void* target = glMapBufferRange(GL_ARRAY_BUFFER, static_cast<GLintptr>(streamOffset), static_cast<GLsizeiptr>(bytes), GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
@@ -1254,7 +1262,7 @@ void main()
             savedCapabilities[i] = glIsEnabled(capabilities[i]);
             glDisable(capabilities[i]);
         }
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
         GLboolean savedClips[8] = {};
         for (GLenum i = 0; i < 8; i++) {
             savedClips[i] = glIsEnabled(GL_CLIP_DISTANCE0 + i);
@@ -1321,7 +1329,7 @@ void main()
                 glDisable(capabilities[i]);
             }
         }
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
         for (GLenum i = 0; i < 8; i++) {
             if (savedClips[i]) {
                 glEnable(GL_CLIP_DISTANCE0 + i);

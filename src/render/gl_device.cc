@@ -181,7 +181,7 @@ namespace dx {
 
     void GLRenderDevice::setWireframe(bool enabled)
     {
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
         glPolygonMode(GL_FRONT_AND_BACK, enabled ? GL_LINE : GL_FILL);
 #else
         static_cast<void>(enabled);
@@ -206,7 +206,7 @@ namespace dx {
 
     void GLRenderDevice::setClipPlanes(const float* planes, int32_t count)
     {
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
         for (int32_t i = 0; i < 8; i++) {
             if (i < count) {
                 glEnable(static_cast<GLenum>(GL_CLIP_DISTANCE0 + i));

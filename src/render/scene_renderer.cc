@@ -515,15 +515,22 @@ namespace dx {
         if (!model || model->nodes.empty()) {
             return;
         }
+#ifdef __ANDROID__
+        constexpr int step = 4; // headset pictures have so many lines that a coarser grid finds the same
+#else
+        constexpr int step = 1;
+#endif
+        const int gridWidth = std::max(viewportWidth / step, 1);
+        const int gridHeight = std::max(viewportHeight / step, 1);
         if (open) {
-            spans.reset(viewportWidth, viewportHeight, *open);
+            spans.reset(gridWidth, gridHeight, *open);
         } else {
-            spans.reset(viewportWidth, viewportHeight);
+            spans.reset(gridWidth, gridHeight);
         }
         const Vector& eye = view.location;
         const Coords& axes = view.axes;
-        float halfWidth = static_cast<float>(viewportWidth) * 0.5f;
-        float halfHeight = static_cast<float>(viewportHeight) * 0.5f;
+        float halfWidth = static_cast<float>(gridWidth) * 0.5f;
+        float halfHeight = static_cast<float>(gridHeight) * 0.5f;
         float scaleX = halfWidth / view.tanHalfWidth;
         float scaleY = halfHeight / view.tanHalfHeight;
         float guardWidth = view.tanHalfWidth * 1.02f;
@@ -572,7 +579,7 @@ namespace dx {
             float bottom = std::numeric_limits<float>::lowest();
             for (const Vector& corner : corners) {
                 if ((corner - eye).dot(axes.xAxis) < sceneNearPlane) {
-                    return spans.rectVisible(0, 0, viewportWidth, viewportHeight);
+                    return spans.rectVisible(0, 0, gridWidth, gridHeight);
                 }
                 ScreenPoint point = project(corner);
                 left = std::min(left, point.x);
@@ -580,10 +587,10 @@ namespace dx {
                 top = std::min(top, point.y);
                 bottom = std::max(bottom, point.y);
             }
-            left = std::clamp(left, -1.0f, static_cast<float>(viewportWidth) + 1.0f);
-            right = std::clamp(right, -1.0f, static_cast<float>(viewportWidth) + 1.0f);
-            top = std::clamp(top, -1.0f, static_cast<float>(viewportHeight) + 1.0f);
-            bottom = std::clamp(bottom, -1.0f, static_cast<float>(viewportHeight) + 1.0f);
+            left = std::clamp(left, -1.0f, static_cast<float>(gridWidth) + 1.0f);
+            right = std::clamp(right, -1.0f, static_cast<float>(gridWidth) + 1.0f);
+            top = std::clamp(top, -1.0f, static_cast<float>(gridHeight) + 1.0f);
+            bottom = std::clamp(bottom, -1.0f, static_cast<float>(gridHeight) + 1.0f);
             return spans.rectVisible(static_cast<int32_t>(std::floor(left)) - 1, static_cast<int32_t>(std::floor(top)) - 1, static_cast<int32_t>(std::ceil(right)) + 1, static_cast<int32_t>(std::ceil(bottom)) + 1);
         };
         bool mirrorsActive = view.recursion < MaxFrameRecursion - 1;

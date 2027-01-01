@@ -2,6 +2,7 @@
 
 #include "render/gl_math.h"
 #include "render/render_device.h"
+#include "render/stream_ring.h"
 
 #include <cstdint>
 #include <vector>
@@ -85,6 +86,7 @@ namespace dx {
         uint32_t streamVbo = 0;
         size_t streamCapacity = 0;
         size_t streamOffset = 0;
+        StreamRing ring;
         int32_t uploadBase = 0;
     };
 
