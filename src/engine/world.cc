@@ -1,4 +1,5 @@
 #include "engine/world.h"
+#include "engine/tick_savings.h"
 
 #include "audio/audio.h"
 #include "core/config.h"
@@ -1200,7 +1201,7 @@ namespace dx {
                     return true;
                 }
                 static const Name nameTick("Tick");
-                vm::Call tick(a, nameTick);
+                vm::Call tick(a, ticksavings::tickOf(a, nameTick));
                 if (tick.valid()) {
                     tick.f(deltaSeconds).run();
                 }
