@@ -351,11 +351,7 @@ Ask questions in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 - **It happens in OpenDE too:** report it to [OpenDE](https://github.com/jarmitage99/OpenDE/issues), in your own words.
 - **It does not happen there, or you cannot check:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 
-<<<<<<< HEAD
 **With this prototype or with a mod:** there is no support. Please do not report such problems to OpenDE or to the developers of the mod either. If the same thing happens in the [official release](https://github.com/pytor19/DeusExXR/releases) without mods, report it as described above.
-=======
-**With a mod:** post it in Discussions, and name the mod and its version. If you can, try the same thing without the mod first.
->>>>>>> d6eb7fc (List what the mods showed about OpenDE, OpenDE-Android and DXController)
 
 Always say which version, headset and level it was, what you did, and what you saw in OpenDE. Add the save if you can. On PC, add the log `DeusExXR.log` too, after checking it for anything private, such as folder names.
 
@@ -427,7 +423,7 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 | `src/game/vr_completion.*`, `src/game/vr_tracker*` | The Completion Tracker |
 | `src/game/vr_update.*` | The message about a newer version |
 | `src/game/vr_graphics.*` | VR graphics settings |
-| `android/` | The Android app. OpenDE-Android's launcher is still in the source, but is not built |
+| `android/` | The Android app |
 | `DeusExXR-PCVR-Installer/` | The PC installer and the SteamVR icon |
 
 ---
@@ -435,7 +431,7 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 ## Credits and licences
 
 - **[OpenDE](https://github.com/jarmitage99/OpenDE)** by jarmitage99 is the engine (MIT).
-- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port.
+- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port. OpenDE-Android was optimized for handhelds. This VR port needs precise, full control over all of its optimizations, so DeusExXR now builds on OpenDE itself.
 - **[Deus Ex VR](https://github.com/gholtorf/deus-ex-vr)**, the PC mod, inspired the VR design and gave some of the VR maths (MIT, see `src/vr/LICENSE-deus-ex-vr.txt`).
 - **[DXController](https://github.com/dsgls/DXController)** by dsgls gives the wheels and controller menus (GPLv3 or later; source in `dxcontroller-src/`).
 - [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls and the way this repository is laid out. None of their code is used.
