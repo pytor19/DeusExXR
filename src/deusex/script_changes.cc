@@ -7,6 +7,7 @@
 #include "engine/input.h"
 #include "engine/props_engine.h"
 #include "engine/props_extension.h"
+#include "extension/windows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -477,6 +478,20 @@ namespace dx::additions {
             runOwn(self, stack, result);
         }
 
+        // A window that is moved by its title takes the mouse for itself and never gives it back, so that nothing else in the menu
+        // can be clicked any more. The message boxes do not even notice that the button was let go.
+        void letGoOfWindow(UObject* self, Frame& stack, void* result)
+        {
+            const uint32_t* moved = member<uint32_t>(self, "bWindowBeingDragged");
+            const bool ends = moved && *moved && argument<uint8_t>(stack, 2) == IK_LeftMouse;
+            runOwn(self, stack, result);
+            extension::UWindow* held = ends && !self->destroyed ? cast<extension::UWindow>(self) : nullptr;
+            if (held) {
+                set(self, "bWindowBeingDragged", false);
+                held->ungrabMouse();
+            }
+        }
+
         // The skills page forgets to pass on the keys that it does not use, such as Escape.
         void skillsKey(UObject* self, Frame& stack, void* result)
         {
@@ -583,6 +598,11 @@ namespace dx::additions {
             { "DeusEx.ConWindowActive", nullptr, "VirtualKeyPressed", conversationKey, true },
             { "DeusEx.ComputerUIWindow", nullptr, "VirtualKeyPressed", computerKey, true },
             { "DeusEx.PersonaScreenSkills", nullptr, "VirtualKeyPressed", skillsKey, true },
+            { "DeusEx.MenuUIWindow", nullptr, "MouseButtonReleased", letGoOfWindow, true },
+            { "DeusEx.MenuUIMessageBoxWindow", nullptr, "MouseButtonReleased", letGoOfWindow },
+            { "DeusEx.ComputerUIWindow", nullptr, "MouseButtonReleased", letGoOfWindow, true },
+            { "DeusEx.ToolWindow", nullptr, "MouseButtonReleased", letGoOfWindow },
+            { "DeusEx.ToolMessageBoxWindow", nullptr, "MouseButtonReleased", letGoOfWindow },
             { "DeusEx.MenuScreenLoadGame", nullptr, "AddSaveRow", addSave },
             { "DXController.ControllerRootWindow", nullptr, "FindNavIndex", findPage },
             { "DXController.ControllerRootWindow", nullptr, "FindPersonaScreenIndex", findTab },
