@@ -848,6 +848,22 @@ void main()
             glDrawArrays(GL_TRIANGLES, firsts[0], counts[0]);
             return;
         }
+#ifdef __ANDROID__
+        // OpenGL ES has no call for several ranges, so a list of vertex numbers makes them one draw.
+        if (StreamRing::supported()) {
+            indices.clear();
+            for (int32_t range = 0; range < ranges; range++) {
+                for (int32_t i = 0; i < counts[range]; i++) {
+                    indices.push_back(static_cast<uint32_t>(firsts[range] + i));
+                }
+            }
+            bool created = false;
+            const size_t at = indexRing.write(indices.data(), indices.size() * sizeof(uint32_t), sizeof(uint32_t), created);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexRing.id());
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()), GL_UNSIGNED_INT, reinterpret_cast<const void*>(at));
+            return;
+        }
+#endif
         glMultiDrawArrays(GL_TRIANGLES, firsts, counts, ranges);
     }
 

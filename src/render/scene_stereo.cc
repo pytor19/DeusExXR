@@ -96,8 +96,15 @@ namespace dx {
             side.clipCount = view.clipCount;
             side.clipPlanes = view.clipPlanes;
             side.cullPlanes = view.cullPlanes;
-            occludeView(side, &side == &view.sides[0] ? left : right);
         }
+        // Both only read the level, and each has its own grid.
+        view.sides[1].rightSide = true;
+        if (!sideWorker) {
+            sideWorker = std::make_unique<SideWorker>();
+        }
+        sideWorker->start([&] { occludeView(view.sides[1], right); });
+        occludeView(view.sides[0], left);
+        sideWorker->wait();
         view.visibility = mergeSides(view);
     }
 

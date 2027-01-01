@@ -99,6 +99,8 @@ namespace dx {
         size_t streamCapacity = 0;
         size_t streamOffset = 0;
         StreamRing ring;
+        StreamRing indexRing;
+        std::vector<uint32_t> indices;
         int32_t uploadBase = 0;
     };
 

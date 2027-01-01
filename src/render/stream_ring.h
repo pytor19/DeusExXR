@@ -16,6 +16,7 @@ namespace dx {
         static bool supported();
         // Copies the data and returns where it starts. The buffer is bound to GL_ARRAY_BUFFER if it is a new one.
         size_t write(const void* data, size_t bytes, size_t stride, bool& created);
+        uint32_t id() const { return buffer; }
 
     private:
         static constexpr size_t Sections = 4;

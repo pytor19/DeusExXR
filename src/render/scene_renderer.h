@@ -6,6 +6,7 @@
 #include "render/lighting.h"
 #include "render/lightmap.h"
 #include "render/render_device.h"
+#include "render/side_worker.h"
 #include "render/span_buffer.h"
 #include "render/view_modes.h"
 
@@ -309,6 +310,7 @@ namespace dx {
             std::shared_ptr<ViewVisibility> visibility;
             // Left and right, when both eyes are drawn at once.
             std::vector<View> sides;
+            bool rightSide = false;
         };
 
         static const View& sideOf(const View& view, size_t side) { return view.sides.empty() ? view : view.sides[side]; }
@@ -445,6 +447,9 @@ namespace dx {
         std::vector<UObject*> scratchDecals;
         std::vector<GLVertex> occlusionBoxes;
         SpanBuffer spans;
+        SpanBuffer rightSpans;
+        std::vector<ScreenSpan> rightScratchSpans;
+        std::unique_ptr<SideWorker> sideWorker;
         std::vector<int32_t> touchedBatches;
         std::vector<int32_t> scratchNodes;
         std::vector<int32_t> scratchFirsts;

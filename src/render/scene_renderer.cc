@@ -526,6 +526,8 @@ namespace dx {
             occludeSides(view, open, openRight);
             return;
         }
+        SpanBuffer& spans = view.rightSide ? rightSpans : this->spans;
+        std::vector<ScreenSpan>& scratchSpans = view.rightSide ? rightScratchSpans : this->scratchSpans;
         std::shared_ptr<ViewVisibility> visibility = freshVisibility();
         view.visibility = visibility;
         UModel* model = levelData.model;
