@@ -235,16 +235,16 @@ namespace game {
         }
 
         vrOptionsScreen = createScreen("MenuScreenVROptions", "VR Options");
-        int row = 0;
-        addSwitchChoice(vrOptionsScreen, row++, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::LeftHandedKey, false);
-        addSwitchChoice(vrOptionsScreen, row++, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, true);
-        addSwitchChoice(vrOptionsScreen, row++, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, true);
-        addSwitchChoice(vrOptionsScreen, row++, Texts[5].choice, Texts[5].action, Texts[5].help, vrgraphics::TrackerKey, false);
+        int rows = 0;
+        addSwitchChoice(vrOptionsScreen, rows++, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::LeftHandedKey, false);
+        addSwitchChoice(vrOptionsScreen, rows++, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, true);
+        addSwitchChoice(vrOptionsScreen, rows++, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, true);
+        addSwitchChoice(vrOptionsScreen, rows++, Texts[5].choice, Texts[5].action, Texts[5].help, vrgraphics::TrackerKey, false);
         // Two pages from the settings menu, which is long enough without them. The rows open them as the one for the controllers does.
         for (const size_t text : { SticksText, AutosaveText }) {
-            addPageRow(vrOptionsScreen, row++, Texts[text]);
+            addPageRow(vrOptionsScreen, rows++, Texts[text]);
         }
-        shortenPage(vrOptionsScreen, OriginalRows, row);
+        shortenPage(vrOptionsScreen, OriginalRows, rows);
 
         vrControlsScreen = createScreen("MenuScreenVRControls", "Controllers");
         addEnumChoice(vrControlsScreen, 0, Texts[ShownText].choice, Texts[ShownText].action, Texts[ShownText].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
