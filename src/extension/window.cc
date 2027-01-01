@@ -1723,7 +1723,7 @@ namespace dx::extension {
     {
         static const Name conversationName("ConWindowActive");
         for (UWindow* child = rootWindow->lastChild(); child; child = child->prevSibling()) {
-            if (child->visible() && cast<UModalWindow>(child) && (state().choosingAnswer || !child->cls || child->cls->name != conversationName)) {
+            if (child->visible() && cast<UModalWindow>(child) && (state().choosingAnswer || !child->cls || !child->isA(conversationName))) {
                 return true;
             }
         }
@@ -2209,7 +2209,7 @@ namespace dx::extension {
             state().choosingAnswer = false;
             state().cutscene = false;
             for (UWindow* window = rootWindow->firstChild(); window; window = window->nextSibling()) {
-                if (window->destroyed || !window->visible() || !window->cls || window->cls->name != conversationName) {
+                if (window->destroyed || !window->visible() || !window->isA(conversationName)) {
                     continue;
                 }
                 UWindow* bar = nullptr;
