@@ -83,6 +83,8 @@ namespace dx::deusex {
         size_t yOffset = button->findProperty(Name("Y"))->offset;
         size_t invokeOffset = button->findProperty(Name("Invoke"))->offset;
         bool names = menu->cls->findProperty(Name("ButtonNames")) != nullptr;
+        // Before the copies below, which make the first two rows the same for a button in second place.
+        int gap = *reinterpret_cast<int32_t*>(menu->propertyAddress(Name("buttonDefaults"), 1) + yOffset) - *reinterpret_cast<int32_t*>(menu->propertyAddress(Name("buttonDefaults"), 0) + yOffset);
         for (int i = 9; i > index; i--) {
             button->copyValue(menu->propertyAddress(Name("buttonDefaults"), i), menu->propertyAddress(Name("buttonDefaults"), i - 1));
             if (names) {
@@ -96,7 +98,6 @@ namespace dx::deusex {
             *reinterpret_cast<std::string*>(menu->propertyAddress(Name("buttonDefaults"), index) + button->findProperty(Name("Text"))->offset) = label;
         }
         *reinterpret_cast<UObject**>(menu->propertyAddress(Name("buttonDefaults"), index) + invokeOffset) = invoke;
-        int gap = *reinterpret_cast<int32_t*>(menu->propertyAddress(Name("buttonDefaults"), 1) + yOffset) - *reinterpret_cast<int32_t*>(menu->propertyAddress(Name("buttonDefaults"), 0) + yOffset);
         for (int i = index; i < 10; i++) {
             *reinterpret_cast<int32_t*>(menu->propertyAddress(Name("buttonDefaults"), i) + yOffset) += gap;
         }

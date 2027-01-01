@@ -110,6 +110,7 @@ namespace game {
     void VrPlay::applyOptions(dx::RenderOptions& render)
     {
         dx::extension::setLargeInterface(true);
+        render.headset = true;
         vrEnhanced = vrgraphics::enhancements();
         vrTracker = vrgraphics::tracker();
         vrEyeScope = vrgraphics::eyeScope();

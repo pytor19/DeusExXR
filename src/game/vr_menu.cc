@@ -64,6 +64,9 @@ namespace game {
             "MenuChoice_InvertMouse", "MenuChoice_MouseSensitivity", "MenuChoice_ToggleCrouch",
             // The headset sets the pace itself.
             "MenuChoice_VSync", "MenuChoice_FrameRateLimit",
+            // The lenses decide how much is in view, and the rest is always drawn in full quality.
+            "MenuChoice_FullScreen", "MenuChoice_FieldOfView", "MenuChoice_Resolution", "MenuChoice_TextureColorBits",
+            "MenuChoice_WorldTextureDetail", "MenuChoice_ObjectTextureDetail", "MenuChoice_DetailTextures", "MenuChoice_Decals",
         };
 
         int32_t& number(dx::UObject* object, const char* name)
@@ -112,37 +115,6 @@ namespace game {
             for (int i = 0; i < page->findProperty(tiles)->arrayDim; i++) {
                 *reinterpret_cast<dx::UObject**>(defaults->propertyAddress(tiles, i)) = *reinterpret_cast<dx::UObject**>(original->propertyAddress(tiles, i));
             }
-        }
-
-        // Sets the page up for that many rows. Many rows are closer together, so that the page stays within the picture.
-        void fitRows(dx::UClass* page, int rows)
-        {
-            constexpr int roomy = 8;
-            constexpr int button = 21;
-            if (rows <= roomy) {
-                shortenPage(page, OriginalRows, rows);
-                return;
-            }
-            dx::UObject* defaults = page->defaultObject;
-            int32_t& gap = number(defaults, "choiceVerticalGap");
-            int32_t& height = number(defaults, "ClientHeight");
-            const int start = number(defaults, "choiceStartY");
-            const int closer = std::min(gap - gap * roomy / rows, gap - button - 4);
-            const int more = (rows - OriginalRows) * gap;
-            const int end = start + roomy * gap - 4;
-            dx::deusex::spliceMenuBackground(defaults, height, number(defaults, "textureRows") * 256);
-            // The ninth frame is a slider's. Copies of the ones above take its place.
-            dx::deusex::spliceMenuBackground(defaults, end, end + gap);
-            dx::deusex::spliceMenuBackground(defaults, end, end - (rows - roomy) * gap);
-            // The background has a frame around each row. What lies between two of them gets smaller.
-            for (int row = rows - 1; row >= 0; row--) {
-                const int below = start + row * gap + button + 2;
-                dx::deusex::spliceMenuBackground(defaults, below, below + closer);
-            }
-            const int change = more - rows * closer;
-            height += change;
-            number(defaults, "helpPosY") += change;
-            gap -= closer;
         }
 
         // A row that opens another page, like the one for the controllers.
@@ -242,23 +214,37 @@ namespace game {
         setDefault("MenuChoice_Multisampling", 1);
         setDefault("MenuChoice_DetailDistance", 1);
 
-        vrOptionsScreen = createScreen("MenuScreenVROptions", "VR Options");
-        addSwitchChoice(vrOptionsScreen, 0, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::LeftHandedKey, false);
-        addSwitchChoice(vrOptionsScreen, 1, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, true);
-        addSwitchChoice(vrOptionsScreen, 2, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, true);
-        addSwitchChoice(vrOptionsScreen, 3, Texts[4].choice, Texts[4].action, Texts[4].help, vrgraphics::EnhancementsKey, true);
-        addSwitchChoice(vrOptionsScreen, 4, Texts[5].choice, Texts[5].action, Texts[5].help, vrgraphics::TrackerKey, false);
-        addEnumChoice(vrOptionsScreen, 5, Texts[6].choice, Texts[6].action, Texts[6].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
+        if (dx::UClass* display = dx::objects::findClass("DeusEx.MenuScreenDisplay")) {
 #ifdef __ANDROID__
-        // Players choose these in the PC headset software.
-        addEnumChoice(vrOptionsScreen, 6, Texts[7].choice, Texts[7].action, Texts[7].help, "VRFoveation", { "Off", "Low", "Medium", "High" }, vrgraphics::StandardFoveation);
-        addEnumChoice(vrOptionsScreen, 7, Texts[8].choice, Texts[8].action, Texts[8].help, "VRRefreshRate", { "72 Hz", "80 Hz", "90 Hz", "120 Hz" }, 0);
+            constexpr int added = 4;
+#else
+            constexpr int added = 2;
 #endif
+            hideRows(display, added);
+            int row = 0;
+            while (choiceAt(display, row)) {
+                row++;
+            }
+            addEnumChoice(display, row++, Texts[6].choice, Texts[6].action, Texts[6].help, "VRResolution", { "80%", "90%", "100%", "110%", "120%", "130%" }, vrgraphics::VrResolution);
+#ifdef __ANDROID__
+            // Players choose these in the PC headset software.
+            addEnumChoice(display, row++, Texts[7].choice, Texts[7].action, Texts[7].help, "VRFoveation", { "Off", "Low", "Medium", "High" }, vrgraphics::StandardFoveation);
+            addEnumChoice(display, row++, Texts[8].choice, Texts[8].action, Texts[8].help, "VRRefreshRate", { "72 Hz", "80 Hz", "90 Hz", "120 Hz" }, 0);
+#endif
+            addSwitchChoice(display, row, Texts[4].choice, Texts[4].action, Texts[4].help, vrgraphics::EnhancementsKey, true);
+        }
+
+        vrOptionsScreen = createScreen("MenuScreenVROptions", "VR Options");
+        int row = 0;
+        addSwitchChoice(vrOptionsScreen, row++, Texts[1].choice, Texts[1].action, Texts[1].help, vrgraphics::LeftHandedKey, false);
+        addSwitchChoice(vrOptionsScreen, row++, Texts[2].choice, Texts[2].action, Texts[2].help, vrgraphics::EyeScopeKey, true);
+        addSwitchChoice(vrOptionsScreen, row++, Texts[3].choice, Texts[3].action, Texts[3].help, vrgraphics::TwoHandedKey, true);
+        addSwitchChoice(vrOptionsScreen, row++, Texts[5].choice, Texts[5].action, Texts[5].help, vrgraphics::TrackerKey, false);
         // Two pages from the settings menu, which is long enough without them. The rows open them as the one for the controllers does.
         for (const size_t text : { SticksText, AutosaveText }) {
-            addPageRow(vrOptionsScreen, static_cast<int>(text) - 1, Texts[text]);
+            addPageRow(vrOptionsScreen, row++, Texts[text]);
         }
-        fitRows(vrOptionsScreen, static_cast<int>(AutosaveText));
+        shortenPage(vrOptionsScreen, OriginalRows, row);
 
         vrControlsScreen = createScreen("MenuScreenVRControls", "Controllers");
         addEnumChoice(vrControlsScreen, 0, Texts[ShownText].choice, Texts[ShownText].action, Texts[ShownText].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
