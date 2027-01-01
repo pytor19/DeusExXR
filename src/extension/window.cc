@@ -1829,6 +1829,26 @@ namespace dx::extension {
         return true;
     }
 
+    // DXController's windows over the whole screen stay there, and two of them only draw while they are open. They must not
+    // catch the clicks for what is below them.
+    static bool letsClicksThrough(UWindow* window)
+    {
+        if (!window->cls) {
+            return false;
+        }
+        const Name& kind = window->cls->name;
+        static const Name passive[] = { Name("MenuFocusOverlay"), Name("ControllerHintOverlay"), Name("AutoSaveToastWindow") };
+        static const Name opening[] = { Name("OnScreenKeyboardWindow"), Name("RadialMenuWindow") };
+        if (std::find(std::begin(passive), std::end(passive), kind) != std::end(passive)) {
+            return true;
+        }
+        if (std::find(std::begin(opening), std::end(opening), kind) == std::end(opening)) {
+            return false;
+        }
+        const uint8_t* open = window->propertyAddress(Name("bOpen"));
+        return open && !*reinterpret_cast<const uint32_t*>(open);
+    }
+
     UWindow* URootWindow::cursorFocus(float& relativeX, float& relativeY)
     {
         UWindow* grabbed = windowOf(rootwindow::grabbedWindow(this));
@@ -1847,7 +1867,7 @@ namespace dx::extension {
         while (true) {
             UWindow* found = nullptr;
             for (UWindow* child = current->lastChild(); child; child = child->prevSibling()) {
-                if (!child->visible() || child->usedY > py || child->usedY + child->height() <= py) {
+                if (!child->visible() || letsClicksThrough(child) || child->usedY > py || child->usedY + child->height() <= py) {
                     continue;
                 }
                 if (spansSafeArea(child, originX + child->usedX) || (child->usedX <= px && child->usedX + child->width() > px)) {
@@ -2953,7 +2973,7 @@ namespace dx::extension {
                 while (true) {
                     UWindow* hit = nullptr;
                     for (UWindow* child = current->lastChild(); child; child = child->prevSibling()) {
-                        if (child->visible() && child->usedX <= x && child->usedY <= y && child->usedX + child->width() > x && child->usedY + child->height() > y) {
+                        if (child->visible() && !letsClicksThrough(child) && child->usedX <= x && child->usedY <= y && child->usedX + child->width() > x && child->usedY + child->height() > y) {
                             hit = child;
                             break;
                         }
