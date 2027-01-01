@@ -1,157 +1,433 @@
-# OpenDE
+# DeusExXR
 
-An open-source reimplementation of the Deus Ex engine and UnrealEd. It runs
-the original game's UnrealScript bytecode from the shipped `.u` packages on a
-new C++ engine built on SDL2 and OpenGL 3.3.
+*Deus Ex* (2000) in virtual reality, running directly on a Meta Quest 3 or Android XR glasses, or on a PC with a PC VR headset.
 
-The original game data is required and is not included.
+DeusExXR is a VR version of [OpenDE](https://github.com/jarmitage99/OpenDE), an open-source engine for *Deus Ex*.
 
-## Features
+> [!IMPORTANT]
+> **You need your own copy of *Deus Ex: Game of the Year Edition*** (Steam or GOG). The game's maps, textures, sounds and music are not included.
 
-- Runs natively on Linux, Windows, macOS and in the browser
-- Widescreen support with Hor+ field of view
-- imgui-based editor
-- Anisotropic filtering, trilinear filtering
-- MSAA and FXAA
-- Smooth lighting: bicubic filtering of lightmaps
-- Detail textures visible at longer distances
+- [Overview](#overview)
+- [Installation](#installation)
+- [Android XR](#android-xr)
+- [PC VR](#pc-vr)
+- [Help](#help)
+- [Build](#build)
+- [Credits and licences](#credits-and-licences)
 
-## Requirements
+---
 
-Debian/Ubuntu with:
+## Overview
 
-    $ sudo apt install build-essential cmake pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libgl-dev libegl-dev libasound2-dev libpulse-dev libwayland-dev wayland-protocols libdecor-0-dev libssl-dev
+This is an early alpha. On the Quest, the first level has been played through in VR, but not the whole game yet, so keep several saves.
 
-Every other library dependency is vendored in `vendor/` and built with the project.
+### What it does
 
-## Game data
+| Area | In VR |
+| :--- | :--- |
+| **View** | Full stereo 3D with head tracking. You can lean around corners with your body. |
+| **Aiming** | Weapons and tools follow your right hand. Bullet trails, empty cases and muzzle light start at the gun. |
+| **Crosshair** | The game's own crosshair floats at the target. It still tightens as your aim settles, and changes colour over friends and enemies. |
+| **Scopes and binoculars** | A magnified view in front of you, instead of zooming your whole sight. |
+| **Wheels** | Hold a grip to choose an item or augmentation from a wheel. The game pauses while you choose. |
+| **Menus and HUD** | Large floating panels. Point with a controller and pull a trigger to select. |
+| **Subtitles** | Outlined text that stays in view. |
+| **Vibration** | Weapons and tools vibrate mainly the right controller. Damage, landings, explosions and heavy footsteps vibrate both. |
+| **Comfort** | The view does not bob as you walk, or shake when something heavy steps nearby. |
 
-Copy the contents of an installed Deus Ex (GOTY 1112fm) into `game-data/`, so
-that `game-data/System`, `game-data/Maps`, `game-data/Textures`,
-`game-data/Sounds` and `game-data/Music` exist. Another location can be given
-at configure time with `-DDEUSEX_GAME_DATA=/path/to/deusex`.
+Tech goggles, Vision Enhancement and the haze from drink fill the whole view instead of a box on a screen. Drink also makes your hand sway, but never your view. The game [pauses while you use another window](#using-a-browser-or-another-window-while-you-play). All of this is always on in VR.
 
-The Deus Ex demo (version 1002f) works too, for example
-`DEUSEX_GAME_DATA=demo-data build/bin/deusex`.
+**VR Visual Enhancements** adds things that the original game did not have. It is on by default in VR, and one switch in **Settings > VR Options** turns it all off:
 
-At runtime the game and the editor look for the data in this order: the
-`DEUSEX_GAME_DATA` environment variable, a `game-data` directory next to the
-executable (next to the AppImage file for AppImage builds), the Steam install
-of Deus Ex (`steamapps/common/Deus Ex` in the default Steam directories and
-their library folders), and finally the path given at configure time.
+- a faint laser beam from the gun to its dot
+- silencers, lasers and scopes that you can see on modded guns
+- your hand and held item shimmer while you are cloaked
+- ripples when a shield or a hazmat suit absorbs damage
+- a glow on the hand for healing, medkits and bioelectric cells
+- sparks at the tip of a lockpick or multitool at work
+- a stream of bubbles from the rebreather
+- speed streaks with the speed augmentation
 
-## Building
+### Completion Tracker
 
-    $ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-    $ cmake --build build -j"$(nproc)"
+For players who want to find everything. It covers the current mission, and is off at first.
 
-Options:
+1. Turn on **Completion Tracker** in **Settings > VR Options**.
+2. Press **Y** for the Goals screen. The tracker is the page to the right of it.
+3. Select a type, such as **Data cubes**, to list what is left in this level and how far away it is.
+4. To be shown the way, choose which **Rays** you want, and tick the types they should point to.
 
-- `-DSKIP_QA=ON` skips clang-format during the build.
-- `-DSKIP_UT=ON` skips building the unit tests.
+| Rays | Points to |
+| :--- | :--- |
+| **Off** | Nothing |
+| **Nearest** | The nearest thing of the ticked types, within 100 metres |
+| **Nearest 3** | The nearest three, within 100 metres |
+| **Tracked** | Only what you selected in the lists, at any distance in this level. Select it again to remove it |
 
-`scripts/check-debian.sh` builds the project in clean Debian 12 and Debian 13
-containers with Docker.
+| Type | Ray | What counts |
+| :--- | :--- | :--- |
+| **Experience** | Blue | Places, goals and conversations that give skill points |
+| **Upgrades** | Gold | Augmentation canisters, augmentation upgrades and weapon mods |
+| **Data cubes** | Green | Data cubes that add a note |
+| **Nanokeys** | Purple | Keys for the nanokey ring |
+| **Weapon types** | Red | Weapons you are not carrying, the nearest of each type |
+| **Supplies** | White | Ammunition, armour, medkits, tools, food and drink within 25 metres. If ticked, all of them get a ray |
 
-### Windows
+Rays start around your waist, show the distance in metres, and go through walls. They turn off for things 2.3 metres away or closer. Some experience comes from events, so it is listed without a distance or a ray.
 
-Windows builds are cross-compiled with MinGW:
+While the tracker is on, the label of a body also says whether it has credits or items on it. What you have found is kept in your saved games.
 
-    $ cmake -S . -B build-mingw -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-toolchain.cmake
-    $ cmake --build build-mingw -j"$(nproc)"
+### Controls
 
-## Browser builds
+| Control | Action |
+| :--- | :--- |
+| Left stick | Walk |
+| Left stick, click | Crouch |
+| Left trigger | Turn the selected augmentation on or off |
+| Left trigger, hold | Scope or binoculars on or off |
+| Left grip, hold | Augmentation wheel |
+| X | Inventory |
+| X, hold | Quick load. The game asks first |
+| Y | Goals and notes |
+| Y, hold | Quick save |
+| Left thumb rest, double tap | Previous item on the belt |
+| Left menu button | Game menu. On a PC, press X and Y together |
+| Right stick, left or right | Turn |
+| Right stick, push fully up | Change ammunition |
+| Right stick, hold fully down | Drop the held item |
+| Right stick, click | Switch between walking and running |
+| Right stick, hold click | Laser on or off |
+| Right trigger | Fire, or use the held item. With empty hands, the same as tapping A. Throws a box or other object that you carry |
+| Right grip, tap | Reload |
+| Right grip, hold | Item wheel |
+| A | Use, open, talk. Sets down a box or body that you carry |
+| A, hold | Put the held item away, with nothing highlighted |
+| B | Jump |
+| Right thumb rest, double tap | Next item on the belt |
 
-Requires Emscripten and WebGL 2. The game data given at configure time is
-packaged into `index.data`, without the Windows binaries:
+On a ladder, push the left stick towards it. Look or point up to climb, and look or point down to go down. Up wins. Swimming works the same way: look or point where you want to go, and push the stick.
 
-    $ emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DSKIP_UT=ON -DDEUSEX_GAME_DATA="$PWD/demo-data"
-    $ cmake --build build-web --target deusex -j"$(nproc)"
-    $ python3 -m http.server -d build-web/bin 8000
+**Settings > Controls > Controllers** shows all of this on a picture of the controllers.
 
-Then open `http://localhost:8000/`. The game data is LZ4 compressed
-and cached in IndexedDB after the first download, together with settings
-and saved games.
+### Playing with a game controller
 
-## Running
+The right stick aims, and your head looks around freely.
 
-    $ build/bin/deusex
+| Control | Action |
+| :--- | :--- |
+| Left stick | Walk. Click to crouch |
+| Right stick | Turn, and move the crosshair up and down. Click to walk or run, hold the click for the laser |
+| Right trigger | Fire, or use the held item. Throws what you carry |
+| Left trigger, hold | Scope. On weapons without one, the laser |
+| LB, hold | Item wheel |
+| RB, hold | Augmentation wheel |
+| A | Jump |
+| B | Reload |
+| X | Use, pick up, talk. Puts the held item away, or sets down what you carry |
+| Y | Change ammunition |
+| D-pad | Items 1 to 4 |
+| Back | Inventory and goals. Hold for quick save |
+| Start | Game menu. Hold for quick load |
 
-This starts at the title screen with the main menu. You can also specify a
-map to be loaded `build/bin/deusex 01_NYC_UNATCOIsland`, or a path
-to a `.dx` file.
+### More VR options
 
-Controls, settings and saves live in `~/.local/share/deusex` (`%APPDATA%\deusex`
-on Windows): `DeusEx.ini` and `User.ini` are read from there when present
-and otherwise from the game `System` directory, changed settings are
-written there, and saved games are in `Save/`. The game data directory is
-never written to. Key bindings are the original ones from `User.ini`, for
-example keypad `+` for QuickSave and keypad `/` for QuickLoad.
+**Settings > VR Options** has more:
 
-## Multiplayer
+- **Left-Handed** puts weapons in the left hand and exchanges what the two controllers do.
+- **Scope at the Eye** lets you hold a weapon with a scope, or the binoculars, at eye level in front of you to look through it. With Two-Handed Aiming on, steady the gun first. On by default.
+- **Two-Handed Aiming** steadies a gun with your free hand: hold that hand along the barrel, beside the other hand or behind it, and squeeze its grip. Away from the gun, the grip still opens the augmentation wheel. On by default.
 
-To host, open Multiplayer in the main menu, pick LAN Game or Internet Game,
-then Host Game. To join, type the host's address (`192.168.1.20` or
-`192.168.1.20:7790`) into the IP Address field and press Join Game. The LAN
-screen lists games on the local network.
+To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.
 
-Wont work with the original clients, OpenDE uses a new protocol. There is no
-master server either so the Internet list stays empty.
+**Saving:** there is one quick save, and each new one replaces it. The game cannot save during a radio message, and tells you so. It also saves by itself every five minutes and keeps the last three of these saves. You can change or turn off the autosave in the game's settings. Use the game menu for saves that you want to keep.
 
-From the CLI:
+To keep a browser open beside the game, turn on **Seamless Multitasking** in the headset's experimental settings. See [below](#using-a-browser-or-another-window-while-you-play).
 
-    $ build/bin/deusex "DXMP_Smuggler?game=DeusEx.DeathMatchGame?listen?Bots=4?Speed=150"
-    $ build/bin/deusex 192.168.1.20:7790
+In menus and conversations:
 
-Dedicated server:
+| Control | Action |
+| :--- | :--- |
+| Either trigger | Select what you point at, or go to the next line |
+| A or B | Next line of a conversation, or skip a cutscene |
+| Right stick, up or down | Scroll a list |
+| Right grip | Right-click |
+| X, Y, B or left menu button | Close the menu |
+| X or left menu button | Leave a conversation or cutscene, where the game allows it |
 
-    $ build/bin/deusex --server "DXMP_Smuggler?game=DeusEx.DeathMatchGame"
+A keyboard opens when you select a text field, such as your character's name, a saved game or a computer login. Point at a key and pull a trigger. X erases, B or a pull beside the keyboard closes it, and `^` switches between capitals and small letters. Select the field again to bring the keyboard back.
 
-Servers use UDP port 7790, or `Port` in the `[URL]` section of `DeusEx.ini`,
-or `--port`. LAN discovery uses UDP port 8777 and the port after the game
-port.
+### Using a browser or another window while you play
 
-## Editor
+This section is about the Quest version. On a PC, the game pauses while the SteamVR menu is open and goes on when you close it.
 
-    $ build/bin/deused 01_NYC_UNATCOIsland
+You can read hints without leaving the game. Press the Meta button on the right controller and open the browser. The game pauses, with its sound, as soon as the menu or a window has the controllers. There are two ways back.
 
-The editor is currently a work in progress. But it works!
+**With Seamless Multitasking (recommended).** The window stays open while you play, and you can switch between it and the game. This is an experimental setting of the headset, and it is off by default:
 
-## UnrealScript compiler
+1. In the headset, open **Settings > Experimental** and turn on **Seamless Multitasking**.
+2. Restart the headset, so that the setting takes effect.
+3. Open a window over the game as above, then select the game to play on.
 
-`ucc` exports and compiles UnrealScript, like the UCC that shipped with the
-original Deus Ex SDK. Sources and compiled packages live in
-`~/.local/share/deusex` and packages in `~/.local/share/deusex/System`
-are loaded in place of the shipped ones with the same name.
+Meta can change or remove experimental settings. This was tested on a Quest 3 with Horizon OS 210.
 
-To export the sources of a package:
+**Without it.** **Look up at the "Game paused" sign** above you for about a second, until its bar fills. The headset puts the window away and the game goes on.
 
-    $ build/bin/ucc batchexport DeusEx.u class uc ~/.local/share/deusex/DeusEx/Classes
+The sign is always above the way you face. If you lean back, look straight ahead first, then up.
 
-Compile:
+Without the setting, an open window keeps the controllers, so pressing the Meta button again only opens and closes the headset's menu. A button that you still hold when you return does nothing until you let go of it.
 
-    $ build/bin/ucc make
+### Known limits
 
-## Tests
+- The Quest version was tested on a Quest 3 only. The Quest 3S should work, but has not been tried. Older headsets are not supported.
+- On Android XR it was tested on an Xreal Aura only, and only for a short time.
+- The PC version was tested with a Quest 3 over Steam Link only.
+- Mod support will be added when OpenDE fully supports mods. For now, play the original game without them.
+- The game's hands are the original models. They do not follow your fingers.
 
-    $ build/bin/unit-tests
+### Planned
 
-Unit tests that need the game data are tagged `[data]`. You can run the ones
-that dont need game data with:
+Better hands and weapons, in steps:
 
-    $ build/bin/unit-tests "~[data]"
+1. Separate hands, made from the game's own models, with the second hand shown on the weapon.
+2. Weapons that look complete from every side.
+3. New weapon and hand models made for VR, with moving parts and their own reload animations.
 
-The `[net]` tests run a dedicated server and two `--headless` clients as
-separate processes, driven over stdin with `--control`. `DX_NET_LOSS`
-(percent) and `DX_NET_LAG` (milliseconds) simulate a bad link.
+---
 
-## Thanks
+## Installation
 
-This project would not be possible without the incredible work from these
-legends:
+### You need
 
-- gildor
-- dpJudas
-- jmarshall
-- AnthraX
-- Marco888
+- a Meta Quest 3 or 3S, with [developer mode](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/) turned on
+- your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG
+- about 1 GB of free space on the headset
+- a computer with [SideQuest](https://sidequestvr.com/) or `adb`, for step 1 only
+
+### The easy way: SideQuest
+
+With the SideQuest app on your computer and the headset connected, open [DeusExXR on SideQuest](https://sidequestvr.com/app/66811) and press **Sideload**. It installs the app and can copy the game files from your Steam version. Then open **DeusExXR** under **Unknown Sources** on the headset, and allow access to files.
+
+To install it by hand, or with the GOG version, follow these steps instead.
+
+### 1. Install the app
+
+Download the latest `DeusExXR-*-arm64-v8a.apk` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page.
+
+Connect the headset to the computer. Then either install the file with SideQuest, or run:
+
+```bash
+adb install -r DeusExXR-<version>-arm64-v8a.apk
+```
+
+### 2. Open it on the headset
+
+In the headset's app library, choose **Unknown Sources**, then **DeusExXR**. When it asks for access to files, allow it, because the game is kept in a normal folder. The app makes that folder, called `OpenDE`, in the headset's main storage.
+
+### 3. Copy your game
+
+Copy the `System`, `Maps`, `Textures`, `Sounds` and `Music` folders from your *Deus Ex* folder into the `OpenDE` folder on the headset, over USB. On Windows, the Steam version is usually in `C:\Program Files (x86)\Steam\steamapps\common\Deus Ex`. If you have the GOG version, install it on the computer first.
+
+### 4. Play
+
+Choose **Start**, or open **DeusExXR** again. From now on it goes straight into the game.
+
+### Updating
+
+A short message in the game tells you when there is a newer version on the [Releases](https://github.com/pytor19/DeusExXR/releases) page. Install it over the old one, as in step 1. Your saves and settings stay.
+
+Saves are in `OpenDE/DeusExXR/Save` on the headset, next to your game files. They stay there when you remove the app, and a new installation finds them again. Copy that folder to take your saves to another headset. Settings are deleted with the app.
+
+### If something is wrong
+
+- **It keeps asking you to copy the game:** check that `OpenDE` contains all five folders themselves, not another folder around them.
+- **The game disappears behind "Finding position in room":** the headset cannot see enough. Turn on a light.
+- **You prefer the original look:** turn off **VR Visual Enhancements** in **Settings > VR Options**.
+
+---
+
+## Android XR
+
+The same app as on the Quest also runs on Android XR. It was tested on an [Xreal Aura](https://www.xreal.com/) with an Xbox Wireless Controller. Other Android XR devices have not been tried.
+
+### You need
+
+- an Android XR device, and a game controller. Without one you can only point and pinch in menus
+- your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG
+- about 1 GB of free space on the device
+- a computer with [`adb`](https://developer.android.com/tools/releases/platform-tools) and a USB cable
+
+### 1. Allow USB debugging
+
+On the device, open **Settings**, find the **Build number** and select it seven times. Then turn on **USB debugging** in **Developer options**. Connect the device to the computer, on the Aura the puck, and allow the computer when it asks.
+
+### 2. Install the app
+
+Download the latest `DeusExXR-*-arm64-v8a.apk` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page and run:
+
+```bash
+adb install -r DeusExXR-<version>-arm64-v8a.apk
+```
+
+If you prefer no commands, use **Sideload APK** in Google's [Android XR Engine Hub](https://developer.android.com/develop/xr/engine-hub/manage-devices) instead.
+
+### 3. Copy your game
+
+Open **DeusExXR** on the device once and allow access to files. Then, in your *Deus Ex* folder on the computer, run:
+
+```bash
+adb push System Maps Textures Sounds Music /sdcard/OpenDE/
+```
+
+### 4. Play
+
+Pair the game controller in the device's Bluetooth settings, then open **DeusExXR** again. The buttons are listed under [Playing with a game controller](#playing-with-a-game-controller).
+
+Updates, saves and most of [If something is wrong](#if-something-is-wrong) work as on the Quest.
+
+---
+
+## PC VR
+
+The PC version is the same game with the same VR features and controls.
+
+### You need
+
+- 64-bit Windows 10 or 11
+- a headset that works with SteamVR or another OpenXR runtime, and controllers with thumbsticks
+- your own copy of *Deus Ex: Game of the Year Edition* from Steam or GOG, installed on the PC. DeusExXR only reads it and never changes it
+
+### Install
+
+Download the latest `DeusExXR-*-PCVR-Setup.exe` from the [Releases](https://github.com/pytor19/DeusExXR/releases) page and run it. Leave **Show DeusExXR in the SteamVR library** ticked to start the game from inside the headset. DeusExXR gets a folder of its own, and your *Deus Ex* folder stays as it is.
+
+Windows may warn that it does not know the program, because it is not signed. **More info**, then **Run anyway** starts it.
+
+A short message in the game tells you when there is a newer version. To update, run the newer installer. Your saves and settings stay, also when you uninstall DeusExXR.
+
+If you prefer no installer, unpack `DeusExXR-*-PCVR.zip` to a folder of its own instead.
+
+### Play
+
+Start your headset's software or SteamVR, then `DeusExXR.exe`. The game starts straight in VR, and a window on the monitor shows what you see. It finds the Steam and GOG versions by itself, and asks for the folder if it finds neither.
+
+**In the SteamVR library:** the installer adds DeusExXR for you. With the zip, run `Add to SteamVR.bat` once. DeusExXR then has its own icon in SteamVR, so you can start it from inside the headset. Run it again if you move the folder. `Remove from SteamVR.bat` takes the icon out.
+
+**Controllers:** Touch controllers and Index controllers have their own layouts. On Index controllers, the left A and B are X and Y, and the touchpad is the thumb rest. SteamVR translates the Touch layout for others, and you can change it in SteamVR's controller settings. SteamVR keeps the left menu button for itself, so **X and Y together** open the game menu.
+
+**Saves and settings** are in `%APPDATA%\DeusExXR`, with a log in `DeusExXR.log`. They are separate from the Quest's.
+
+| Option | Effect |
+| :--- | :--- |
+| `--game <folder>` | Uses this Deus Ex folder |
+| `--no-vr` | Plays on the monitor |
+| `--steamvr add`, `--steamvr remove` | Adds or removes the SteamVR icon |
+
+---
+
+## Help
+
+Ask questions in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
+
+### Reporting a problem
+
+**Controllers, aiming, wheels, menus in VR, the headset picture, speed, installation or crashes:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions) right away.
+
+**The game itself, such as a wrong animation, wrong text, a person or a mission that does the wrong thing:** this can come from the engine, OpenDE. If you have a Windows PC, please check it there first:
+
+1. Save the game in DeusExXR, just before the problem.
+2. Download [OpenDE](https://github.com/jarmitage99/OpenDE/releases) for Windows and set it up as its page says. If the newest release has no files, take the one before it.
+3. Copy your saves into `%APPDATA%\deusex\Save`. DeusExXR keeps them in `OpenDE/DeusExXR/Save` on the headset, or in `%APPDATA%\DeusExXR\Save` on a PC. If OpenDE already has saves of its own, move those away first.
+4. Load the save in OpenDE and try the same thing.
+
+- **It happens in OpenDE too:** report it to [OpenDE](https://github.com/jarmitage99/OpenDE/issues), in your own words.
+- **It does not happen there, or you cannot check:** post it in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
+
+Always say which version, headset and level it was, what you did, and what you saw in OpenDE. Add the save if you can. On PC, add the log `DeusExXR.log` too, after checking it for anything private, such as folder names.
+
+---
+
+## Build
+
+### You need for the Quest and Android XR version
+
+| Tool | Version |
+| :--- | :--- |
+| JDK | 17 |
+| Android SDK platform | 34 |
+| Android NDK | `26.3.11579264` |
+| CMake, from the Android SDK | `3.30.5` |
+
+Gradle downloads OpenXR. The C and C++ libraries are in `vendor/`.
+
+### Get the source
+
+VR development happens on the `master` branch:
+
+```bash
+git clone https://github.com/pytor19/DeusExXR.git
+cd DeusExXR
+```
+
+### Build the Quest and Android XR version
+
+Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to the Android SDK, then:
+
+```bash
+cd android
+./gradlew assembleRelease
+```
+
+On Windows, use `gradlew.bat`. The result is `android/app/build/outputs/apk/release/deusexxr-release-unsigned.apk`.
+
+### Sign and install it
+
+Android only installs signed apps. With your own key, and the tools from the SDK's `build-tools` folder:
+
+```bash
+zipalign -p 4 deusexxr-release-unsigned.apk deusexxr.apk
+apksigner sign --ks my-key.jks deusexxr.apk
+adb install -r deusexxr.apk
+```
+
+An app signed with a different key cannot replace one that is already installed. Uninstall the old one first. Your saves stay, but not your settings.
+
+### Build the PC version
+
+You need Visual Studio 2022 with **Desktop development with C++**, and CMake 3.25 or newer. Everything else is in the repository.
+
+```powershell
+.\build-pcvr.ps1
+```
+
+The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved. `-Package` also makes a zip of it. For an installer, open `DeusExXR-PCVR-Installer\DeusExXR.iss` in [Inno Setup](https://jrsoftware.org/isinfo.php) 6 afterwards.
+
+### Where the VR code is
+
+| Path | Contents |
+| :--- | :--- |
+| `src/vr/` | The OpenXR session, controllers and VR maths, shared by both versions |
+| `src/vr/android/`, `src/vr/windows/` | What only the Android or only the PC version needs |
+| `src/game/vr_play.*`, `src/game/vr_view.cc`, `src/game/vr_controls.cc`, `src/game/vr_gamepad.cc`, `src/game/vr_hud.cc` | The VR view, hands, input, wheels and panels |
+| `src/game/vr_effects.*`, `src/game/vr_gun.*` | VR Visual Enhancements and gun parts |
+| `src/game/vr_completion.*`, `src/game/vr_tracker*` | The Completion Tracker |
+| `src/game/vr_update.*` | The message about a newer version |
+| `src/game/vr_graphics.*` | VR graphics settings |
+| `android/` | The Android app |
+| `DeusExXR-PCVR-Installer/` | The PC installer and the SteamVR icon |
+
+---
+
+## Credits and licences
+
+- **[OpenDE](https://github.com/jarmitage99/OpenDE)** by jarmitage99 is the engine (MIT).
+- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port that DeusExXR started from.
+- **[Deus Ex VR](https://github.com/gholtorf/deus-ex-vr)**, the PC mod, inspired the VR design and gave some of the VR maths (MIT, see `src/vr/LICENSE-deus-ex-vr.txt`).
+- **[DXController](https://github.com/dsgls/DXController)** by dsgls gives the wheels and controller menus (GPLv3 or later; source in `dxcontroller-src/`).
+- [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls and the way this repository is laid out. None of their code is used.
+- Other libraries: SDL3, OpenXR, miniaudio, glad and stb.
+
+The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.
+
+What was changed or found here that matters to OpenDE, OpenDE-Android and DXController is listed in [UPSTREAM.md](UPSTREAM.md).
+
+This project was made with the help of AI tools.
