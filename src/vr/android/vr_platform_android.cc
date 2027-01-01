@@ -205,8 +205,15 @@ namespace vr::platform {
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, unused);
     }
 
+    // When Android brings the app back from a pause, SDL swaps the context of its own window in or leaves none.
+    // Everything drawn after that would be lost, and the headset would keep showing the last pictures.
     void keepContext()
     {
+        if (eglGame == EGL_NO_CONTEXT || eglGetCurrentContext() == eglGame) {
+            return;
+        }
+        const bool kept = eglMakeCurrent(eglScreen, eglDummy, eglDummy, eglGame) == EGL_TRUE;
+        SDL_Log("DeusExXR_VR: the drawing context was taken away, %s", kept ? "taken back" : "and could not be taken back");
     }
 
     void mirror(GLuint, int, int)
