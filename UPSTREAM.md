@@ -5,10 +5,9 @@ DeusExXR is built from the work of others. This page is for their developers. It
 | Project | Version in this branch |
 | :--- | :--- |
 | [OpenDE](https://github.com/jarmitage99/OpenDE) | 1.0.7 (`1587467`) and its branch `mod-supportv1` (`b28b8e2`) |
-| [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android) | `f73c8ab`, 5 commits after v0.7.1.1-beta |
 | [DXController](https://github.com/dsgls/DXController) | the source in `dxcontroller-src/`, unchanged |
 
-DeusExXR is made with the help of AI tools, and OpenDE and OpenDE-Android do not accept contributions made that way. So nothing here is sent to them. Each entry says what goes wrong and why, so that you can fix it in your own way, or leave it.
+DeusExXR is made with the help of AI tools, and OpenDE does not accept contributions made that way. So nothing here is sent to them. Each entry says what goes wrong and why, so that you can fix it in your own way, or leave it.
 
 "Seen" means that the problem showed up in play. "From the code" means that it follows from reading the original source. None of them was reproduced in a build of the original project, unless it says so.
 
@@ -18,7 +17,6 @@ Since this page was added, commits end with a line that names the project they m
 
 ```
 git log --grep="Affects: OpenDE$"
-git log --grep="Affects: OpenDE-Android"
 git log --grep="Affects: DXController"
 git log --grep="Affects: VR only"
 ```
@@ -29,7 +27,6 @@ To see everything that differs in one file, compare it with the original:
 
 ```
 git diff 1587467 mods -- src/engine/physics.cc
-git diff f73c8ab mods -- src/engine/world.cc
 ```
 
 ---
@@ -69,42 +66,6 @@ Seen on Windows with the mods named here.
 - **The Nameless Mod misses native functions 3054 and 3055**, a text search with regular expressions that its in-game terminal uses. Here: `src/deusex/natives_nameless.cc`, commit `13ca0a3`.
 
 No problems with the scripts, and all levels start: GMDX, Shifter, Lay D Denton, Machine God. Two levels cannot be started directly, because they have no usable place for the player: `24_HongKong_MilitaryBaseUnderground` in Machine God and `TNMMenu` in The Nameless Mod.
-
----
-
-## OpenDE-Android
-
-The entries under OpenDE are in OpenDE-Android too, except the first one, which is only about Windows.
-
-### Lasers and electric beams disappear for good
-
-- **What happens:** walk away from a laser or an electric arc and come back. It is gone until the level is loaded again. Seen on a Quest 3.
-- **Why:** on Android, `World::tick` sets `DistanceFromPlayer` for all actors only in the first frame. Later it is updated only for actors with a tick of their own. The scripts of these beams read it from another actor that has none, find it far away and stop.
-- **Here:** in `src/engine/world.cc`, the other actors take turns, an eighth of them in each frame. Commit `bc9e83b`.
-
-### Saves are deleted together with the app
-
-- **What happens:** removing the app also removes all saves.
-- **Why:** they are in the app's own external folder, which Android deletes with it.
-- **Here:** `saveDirectory()` in `src/core/config.cc` keeps them in the game folder, and copies older ones there once. Commit `52b1c8b`.
-
-### Distant surfaces seen through narrow gaps pop in
-
-- **What happens:** parts of a wall or floor behind a narrow opening are missing until you come closer. Seen in a headset, not checked on a phone.
-- **Why:** on Android, the grid that finds hidden surfaces is limited to 256 x 128, which is too coarse for narrow gaps in a large picture.
-- **Here:** a finer grid, only for headsets, in `src/render/scene_renderer.cc`. Commit `c356483`.
-
-### Only builds for Android
-
-- **What happens:** the desktop build stops with unknown names. Seen here.
-- **Why:** `src/engine/world.h` declares seven switches, such as `skipUnreferencedScrub`, only for Android, but `world.cc` uses them everywhere.
-- **Here:** they are declared everywhere. Commit `8f7ee6c`.
-
-### A mod's own settings menu loses its buttons
-
-- **What happens:** in Revision, the settings menu shows the buttons of the normal game instead of its own. Seen here.
-- **Why:** `src/deusex/menus.cc` replaces `InitWindow` of `MenuSettings` for every class built on it.
-- **Here:** a mod's class runs its own. Commit `d0ed298`.
 
 ---
 

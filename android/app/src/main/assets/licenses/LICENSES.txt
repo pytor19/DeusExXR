@@ -5,7 +5,7 @@ Deus Ex belongs to its owners. None of its files are included.
 
 
 ==============================================================================
-OpenDE and OpenDE-Android
+OpenDE
 ==============================================================================
 
 Copyright 2025 jarmitage99
