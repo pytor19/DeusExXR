@@ -1,5 +1,6 @@
 #include "deusex/script_changes.h"
 
+#include "core/config.h"
 #include "core/objects.h"
 #include "core/vm.h"
 #include "deusex/script_additions.h"
@@ -298,6 +299,25 @@ namespace dx::additions {
             return pushed > 0 ? std::max(speed * pushed, SlowestSpeed) : speed;
         }
 
+        // A shadow whose owner has not moved keeps its place: the game's own function finds that out after a
+        // script call for each of some fifty shadows in every frame. The check here is the first one the script
+        // makes. [DeusExXR.Speed] QuickShadows=0 in DeusEx.ini always runs the script.
+        void shadowTick(UObject* self, Frame& stack, void* result)
+        {
+            static const bool wanted = config::system().get("DeusExXR.Speed", "QuickShadows").value_or("1") != "0";
+            static const Name nameHasDecal("bHasDecal");
+            static const Name nameLastLocation("lastLocation");
+            UObject* owner = actor::Owner(self);
+            if (wanted && owner && !owner->destroyed) {
+                const uint32_t* hasDecal = reinterpret_cast<const uint32_t*>(self->propertyAddress(nameHasDecal));
+                const Vector* last = reinterpret_cast<const Vector*>(self->propertyAddress(nameLastLocation));
+                if (hasDecal && *hasDecal && last && (actor::Location(owner) - *last).size() < 0.1f) {
+                    return;
+                }
+            }
+            runOwn(self, stack, result);
+        }
+
         void preTravel(UObject* self, Frame& stack, void* result)
         {
             // The wheels hold on to augmentations that are about to go.
@@ -587,6 +607,7 @@ namespace dx::additions {
 
         constexpr Change Changes[] = {
             { "DeusEx.DeusExPlayer", nullptr, "PreTravel", preTravel },
+            { "DeusEx.Shadow", nullptr, "Tick", shadowTick },
             { "DeusEx.DeusExPlayer", nullptr, "HandleWalking", handleWalking },
             { "DeusEx.DeusExPlayer", nullptr, "ViewFlash", viewFlash },
             { "DeusEx.DeusExPlayer", "PlayerSwimming", "BeginState", enterWater },
