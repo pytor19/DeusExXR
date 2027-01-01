@@ -127,11 +127,12 @@ namespace dx::deusex {
     namespace {
         constexpr int32_t kMenuButtonStartY = 13;
         constexpr int32_t kMenuButtonStride = 36;
-        // Bottom "Previous Menu" slot after inserting 4 upper rows (144 px) before Y=193
-        // preserves the divider notch at Y=367..409 and bottom panel at Y=410..451.
-        constexpr int32_t kControllerMenuExtraHeight = 144;
-        constexpr int32_t kControllerMenuPrevButtonY = 266 + kControllerMenuExtraHeight;
-        constexpr int32_t kControllerMenuClientHeight = 308 + kControllerMenuExtraHeight;
+        // More upper rows go in before Y=193, which keeps the divider notch and the bottom panel with "Previous Menu" below them.
+        // In the headset, the gamepad and autosave pages are in the VR options, so there are two rows fewer.
+        constexpr size_t kVrUpperRows = 8;
+        constexpr int32_t kOriginalUpperRows = 6;
+        constexpr int32_t kOriginalPrevButtonY = 266;
+        constexpr int32_t kOriginalClientHeight = 308;
         constexpr uint8_t kMenuActionScreen = 1;
         constexpr uint8_t kMenuActionPrevious = 2;
 
@@ -184,9 +185,10 @@ namespace dx::deusex {
             UFunction* enumSaveSetting = nullptr;
             UFunction* enumSetValue = nullptr;
             std::function<void(std::string_view)> onLanguageChanged;
-            std::function<void()> onOpenTouchEditor;
+            std::function<void(UObject* choice)> onOpenTouchEditor;
             bool refreshingLanguage = false;
             std::string previousLabel = "Previous Menu";
+            int upperRows = kOriginalUpperRows;
         };
 
         ControllerMenuState& controllerMenuState()
@@ -260,7 +262,7 @@ namespace dx::deusex {
             }
             vm::Call(prevButton, Name("SetButtonText")).s(state.previousLabel).run();
             prevButton->x() = static_cast<float>(*reinterpret_cast<int32_t*>(xAddr));
-            prevButton->y() = static_cast<float>(kControllerMenuPrevButtonY);
+            prevButton->y() = static_cast<float>(kOriginalPrevButtonY + (state.upperRows - kOriginalUpperRows) * kMenuButtonStride);
             prevButton->setWidth(static_cast<float>(*reinterpret_cast<int32_t*>(wAddr)));
         }
 
@@ -400,7 +402,7 @@ namespace dx::deusex {
                             }
                         }
                         if (state.touchEditorChoiceClass && p->isA(state.touchEditorChoiceClass) && state.onOpenTouchEditor) {
-                            state.onOpenTouchEditor();
+                            state.onOpenTouchEditor(p);
                             vm::retBool(result, true);
                             return;
                         }
@@ -918,7 +920,7 @@ namespace dx::deusex {
                 if (newValue != 0) {
                     NativeFlagGuard guard(state.enumSetValue);
                     vm::Call(object, state.enumSetValue).i(0).run();
-                    state.onOpenTouchEditor();
+                    state.onOpenTouchEditor(object);
                 }
             }
         }
@@ -932,13 +934,24 @@ namespace dx::deusex {
             return value;
         }
 
+        void setSettingsRows(UObject* menu, int rows)
+        {
+            ControllerMenuState& state = controllerMenuState();
+            constexpr int cut = 193;
+            spliceMenuBackground(menu, cut, cut - (rows - state.upperRows) * kMenuButtonStride);
+            state.upperRows = rows;
+            if (uint8_t* height = menu->propertyAddress(Name("ClientHeight"))) {
+                *reinterpret_cast<int32_t*>(height) = kOriginalClientHeight + (rows - kOriginalUpperRows) * kMenuButtonStride;
+            }
+        }
+
         void applyControllerSettingsLabels(UObject* menu, UClass* extraGameplay, UClass* extraGraphics)
         {
             ControllerMenuState& state = controllerMenuState();
             const bool pt = iequals(config::language(), "ptb");
             state.previousLabel = localizeOrFallback("MenuSettings", "ButtonNames[6]", "DeusEx", pt ? "Menu anterior" : "Previous Menu");
 
-            const std::array<std::string, 10> labels {{
+            std::vector<std::string> labels {
                 state.vrPageClass ? "VR" : localizeOrFallback("MenuSettings", "ButtonNames[0]", "DeusEx", pt ? "Teclado/Mouse" : "Keyboard/Mouse"),
                 localizeOrFallback("MenuSettings", "ButtonNames[1]", "DeusEx", pt ? "Controles" : "Controls"),
                 localizeOrFallback("MenuSettings", "ButtonNames[2]", "DeusEx", pt ? "Op\xe7\xf5" "es de jogo" : "Game Options"),
@@ -949,10 +962,13 @@ namespace dx::deusex {
                 localizeOrFallback("MenuSettings", "ButtonNames[5]", "DeusEx", pt ? "Som" : "Sound"),
                 localizeOrFallback("MenuScreenController", "Title", "DXController", pt ? "Controle" : "Controller"),
                 pt ? "Salv. Autom\xe1" "tico" : localizeOrFallback("MenuScreenAutoSave", "Title", "DXController", "Autosave"),
-            }};
+            };
+            if (state.vrPageClass) {
+                labels.resize(kVrUpperRows);
+            }
             for (int i = 0; i < 10; ++i) {
                 if (uint8_t* addr = menu->propertyAddress(Name("ButtonNames"), i)) {
-                    *reinterpret_cast<std::string*>(addr) = labels[static_cast<size_t>(i)];
+                    *reinterpret_cast<std::string*>(addr) = static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : std::string();
                 }
             }
             (void)extraGameplay;
@@ -1136,7 +1152,7 @@ namespace dx::deusex {
         }
     }
 
-    void configureTouchEditorChoice(UClass* choiceClass, const std::function<void()>& onOpen)
+    void configureTouchEditorChoice(UClass* choiceClass, const std::function<void(UObject* choice)>& onOpen)
     {
         ControllerMenuState& state = controllerMenuState();
         state.touchEditorChoiceClass = choiceClass;
@@ -1335,7 +1351,7 @@ namespace dx::deusex {
         state.optionsNavClass = optionsNavClass;
         objects::flushLoads();
 
-        const std::array<UClass*, 10> invokes {{
+        std::vector<UClass*> invokes {
             vrPage ? vrPage : customizeKeys,
             controls,
             gameOptions,
@@ -1346,23 +1362,22 @@ namespace dx::deusex {
             sound,
             controller,
             autosave,
-        }};
+        };
+        if (vrPage) {
+            invokes.resize(kVrUpperRows);
+        }
 
         for (int i = 0; i < 10; ++i) {
+            const bool used = static_cast<size_t>(i) < invokes.size();
             uint8_t* entry = menu->propertyAddress(Name("buttonDefaults"), i);
             *reinterpret_cast<int32_t*>(entry + yProp->offset) = kMenuButtonStartY + i * kMenuButtonStride;
             *(entry + actionProp->offset) = kMenuActionScreen;
-            *reinterpret_cast<UObject**>(entry + invokeProp->offset) = invokes[static_cast<size_t>(i)];
+            *reinterpret_cast<UObject**>(entry + invokeProp->offset) = used ? invokes[static_cast<size_t>(i)] : nullptr;
             *reinterpret_cast<std::string*>(entry + keyProp->offset) = "";
         }
         applyControllerSettingsLabels(menu, extraGameplay, extraGraphics);
 
-        // MenuOptionsBackground starts with 6 upper slots (0..5); insert 4 slots (144 px)
-        // before Y=193 so the divider and Previous Menu slot shift down cleanly to Y=410.
-        spliceMenuBackground(menu, 193, 49);
-        if (uint8_t* heightAddr = menu->propertyAddress(Name("ClientHeight"))) {
-            *reinterpret_cast<int32_t*>(heightAddr) = kControllerMenuClientHeight;
-        }
+        setSettingsRows(menu, static_cast<int>(invokes.size()));
 
         UFunction* settingsInit = state.settingsClass->findFunction(Name("InitWindow"));
         state.superInitWindow = menuUiMenuClass ? menuUiMenuClass->findFunction(Name("InitWindow")) : nullptr;

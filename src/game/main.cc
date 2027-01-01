@@ -733,7 +733,7 @@ namespace {
             if (touchEditorChoiceClass && touchEditorChoiceClass->defaultObject) {
                 *reinterpret_cast<int32_t*>(touchEditorChoiceClass->defaultObject->propertyAddress(dx::Name("defaultInfoWidth"))) = 140;
             }
-            dx::deusex::configureTouchEditorChoice(touchEditorChoiceClass, [this]() {
+            dx::deusex::configureTouchEditorChoice(touchEditorChoiceClass, [this](dx::UObject*) {
                 touchOverlay.openEditor();
             });
             dx::UClass* compassTouchChoice = addChoice(

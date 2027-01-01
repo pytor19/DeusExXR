@@ -625,13 +625,12 @@ namespace game::vrlayout {
         }
     }
 
-    void open(dx::UClass* page, Device shown)
+    void openPage(dx::UClass* page)
     {
         dx::UObject* root = dx::extension::rootWindow();
         if (!page || !root || root->destroyed) {
             return;
         }
-        dx::config::system().set(dx::config::system().get("Engine.Engine", "ViewportManager").value_or("WinDrv.WindowsClient"), ShownKey, std::to_string(static_cast<int>(shown)));
         // Lets a game controller move around on the page, as on the other ones.
         dx::UClass* moves = dx::objects::findClass("DXController.OptionsNavController");
         dx::vm::Call known(root, dx::Name("FindNavIndex"));
@@ -646,6 +645,12 @@ namespace game::vrlayout {
         if (invoke.valid()) {
             invoke.obj(page).run();
         }
+    }
+
+    void open(dx::UClass* page, Device shown)
+    {
+        dx::config::system().set(dx::config::system().get("Engine.Engine", "ViewportManager").value_or("WinDrv.WindowsClient"), ShownKey, std::to_string(static_cast<int>(shown)));
+        openPage(page);
     }
 
     void follow(Device used, bool pressed)

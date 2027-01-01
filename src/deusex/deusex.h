@@ -22,7 +22,7 @@ namespace dx {
         void configureControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics, UClass* vrPage = nullptr);
         void refreshControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics);
         void configureLanguageChoice(UClass* choiceClass, const std::function<void(std::string_view newLanguage)>& onChanged);
-        void configureTouchEditorChoice(UClass* choiceClass, const std::function<void()>& onOpen);
+        void configureTouchEditorChoice(UClass* choiceClass, const std::function<void(UObject* choice)>& onOpen);
         void refreshOpenMenus();
         void registerUiTextTranslator();
         std::string utf8ToCp1252(std::string_view utf8);
