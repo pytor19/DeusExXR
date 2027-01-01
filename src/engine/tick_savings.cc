@@ -1,3 +1,4 @@
+// PERF:skip-empty-ticks
 #include "engine/tick_savings.h"
 
 #include "core/config.h"

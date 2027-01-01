@@ -25,6 +25,7 @@ namespace dx {
         bool full() const;
         bool rectVisible(int32_t x0, int32_t y0, int32_t x1, int32_t y1) const;
         bool polygonVisible(const ScreenPoint* points, int32_t count, std::vector<ScreenSpan>* visible) const;
+        // PERF:wall-depth
         void occlude(const ScreenPoint* points, int32_t count, WallDepth* depth = nullptr, const WallPlane* wall = nullptr);
 
     private:

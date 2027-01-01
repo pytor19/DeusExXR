@@ -514,6 +514,7 @@ void main()
         bothEyes = !bothEyes;
     }
 
+    // PERF:one-pass-eyes
     bool UberShader::setBothEyes(bool on)
     {
         if (on == bothEyes) {
@@ -817,6 +818,7 @@ void main()
         glActiveTexture(GL_TEXTURE0);
     }
 
+    // PERF:stream-buffer
     int32_t UberShader::stream(const std::vector<GLVertex>& vertices)
     {
         size_t bytes = vertices.size() * sizeof(GLVertex);
@@ -858,6 +860,7 @@ void main()
 
     void UberShader::nextPicture()
     {
+        // PERF:stream-buffer
         ring.nextPicture();
         indexRing.nextPicture();
     }
@@ -906,6 +909,7 @@ void main()
 #ifdef __ANDROID__
         // OpenGL ES has no call for several ranges, so a list of vertex numbers makes them one draw.
         if (StreamRing::supported()) {
+            // PERF:joined-draws
             indices.clear();
             for (int32_t range = 0; range < ranges; range++) {
                 for (int32_t i = 0; i < counts[range]; i++) {

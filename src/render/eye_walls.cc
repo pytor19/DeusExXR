@@ -1,3 +1,4 @@
+// PERF:eye-walls
 // Which walls an eye of a headset can see. This is OpenDE's SceneRenderer::occludeView with a coarser grid, a span
 // buffer for each eye and the depth of the walls kept for the model check. scene_renderer.cc hands views of a
 // headset over in one line and keeps OpenDE's own function for the flat picture.

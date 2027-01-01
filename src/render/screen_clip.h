@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:screen-clip
+
 #include "engine/resources.h"
 #include "render/span_buffer.h"
 

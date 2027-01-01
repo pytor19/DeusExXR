@@ -1,3 +1,4 @@
+// PERF:screen-clip
 #include "render/screen_clip.h"
 
 #include "render/wall_depth.h"

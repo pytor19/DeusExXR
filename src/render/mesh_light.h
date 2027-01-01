@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:kept-light light-helpers
+
 #include "engine/resources.h"
 #include "render/lighting.h"
 

@@ -529,6 +529,7 @@ namespace dx {
     void SceneRenderer::occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight)
     {
         if (eyeView) {
+            // PERF:eye-walls
             occludeEye(view, open, openRight);
             return;
         }
@@ -2315,6 +2316,7 @@ namespace dx {
                     || !pixelPlace(eyeView->eyes[1], actor::Location(light), static_cast<float>(width), static_cast<float>(height), rightX, rightY)) {
                     continue;
                 }
+                // PERF:one-pass-eyes
                 device->shiftRightEye(rightX - screenX, rightY - screenY);
             } else if (eyeView) {
                 screenX = (delta3.dot(view.axes.yAxis) / depth - eyeView->tanLeft) / (eyeView->tanRight - eyeView->tanLeft) * static_cast<float>(width);
@@ -2747,6 +2749,7 @@ namespace dx {
         const std::vector<Vector>& meshWorld = cache.world;
         const std::vector<Vector>& meshNormals = cache.worldNormals;
 
+        // PERF:light-helpers
         if (!lightsChosenAhead(cache.kept)) {
             selectActorLights(lightActor);
         }
@@ -2821,6 +2824,7 @@ namespace dx {
         lit.resize(meshWorld.size());
         litDone.assign(meshWorld.size(), 0);
         viewEye = &view.location;
+        // PERF:kept-light
         const bool keptLight = useKeptLight(cache.kept, lightActor, ambient, scaleGlow, unlitActor, lit, litDone);
         std::vector<Vector>& fogAt = scratchFogLit;
         if (fogged) {
@@ -2903,6 +2907,7 @@ namespace dx {
             }
         }
         if (!keptLight) {
+            // PERF:kept-light
             keepLight(cache.kept, lightActor, ambient, scaleGlow, unlitActor, lit, litDone);
         }
         cache.cacheable = cacheable;
@@ -3622,12 +3627,14 @@ namespace dx {
             candidates.push_back(actor);
         }
         if (occlude && eyeView) {
+            // PERF:wall-depth
             cullBehindWalls(candidates, view);
         } else if (occlude) {
             cullOccluded(candidates, view);
         }
         std::vector<UObject*>& decals = scratchDecals;
         decals.clear();
+        // PERF:pose-helpers
         shapeAhead(candidates, view);
         for (UObject* actor : candidates) {
             if (actor->isA(nameDecal)) {

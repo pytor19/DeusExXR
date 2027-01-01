@@ -1,3 +1,4 @@
+// PERF:wall-depth
 #include "render/wall_depth.h"
 
 #include <algorithm>

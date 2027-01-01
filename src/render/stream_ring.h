@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:stream-buffer
+
 #include <cstddef>
 #include <cstdint>
 #include <vector>

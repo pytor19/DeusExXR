@@ -1,3 +1,4 @@
+// PERF:pose-helpers light-helpers
 // Works out the poses of moving and animated models on helper cores. The drawing itself still goes through the
 // models one by one on the drawing thread; it then finds each pose already done, exactly as if the model had not
 // changed, and only lights it and hands over the triangles.

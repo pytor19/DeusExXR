@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:pose-helpers
+
 #include "engine/mesh.h"
 #include "engine/resources.h"
 

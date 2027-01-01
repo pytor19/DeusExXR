@@ -1201,6 +1201,7 @@ namespace dx {
                     return true;
                 }
                 static const Name nameTick("Tick");
+                // PERF:skip-empty-ticks
                 vm::Call tick(a, ticksavings::tickOf(a, nameTick));
                 if (tick.valid()) {
                     tick.f(deltaSeconds).run();

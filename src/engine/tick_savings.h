@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:skip-empty-ticks
+
 #include "core/object.h"
 
 // Savings in the game's update loop that leave what the game does unchanged. Settings are under

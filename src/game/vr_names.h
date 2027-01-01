@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:class-names
+
 #include "core/objects.h"
 
 #include <string>

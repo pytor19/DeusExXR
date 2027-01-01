@@ -105,6 +105,7 @@ namespace dx {
         UObject* outer = nullptr;
         uint32_t flags = 0;
         uint32_t handle = 0;
+        // PERF:collision-slot
         uint32_t collisionSlot = 0; // one more than its place in the world's collision hash, 0 for none
         uint8_t* data = nullptr;
         Linker* linker = nullptr;
@@ -288,4 +289,5 @@ namespace dx {
     };
 }
 
+// PERF:cast-cache
 #include "core/cast.h"

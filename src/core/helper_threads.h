@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:fast-helpers
+
 #include <atomic>
 #include <mutex>
 #include <vector>

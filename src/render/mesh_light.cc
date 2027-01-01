@@ -1,3 +1,4 @@
+// PERF:kept-light light-helpers
 // Keeps the light on a model's corners between frames. A model that walks or moves gets a new pose in every
 // frame, but how bright each corner is changes far more slowly than a headset draws. So the light is worked out
 // again a fixed number of times a second, whatever the frame rate, and at once when a light near the model

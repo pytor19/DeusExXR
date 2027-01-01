@@ -1,3 +1,4 @@
+// PERF:stream-buffer
 #include "render/stream_ring.h"
 
 #ifdef __ANDROID__

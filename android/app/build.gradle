@@ -22,6 +22,7 @@ android {
                 // The Quest 3 and 3S have the same chip. The headset reports no SVE, so nothing newer than this.
                 // A recording of the game on the headset. The compiler tunes the game for what ran most often. Parts that
                 // have changed since are built as usual.
+                // PERF:compile-profile
                 def profile = file("../pgo/deusexxr.profdata")
                 def tuned = profile.exists() ? " -fprofile-use=" + profile.absolutePath.replace('\\', '/') + " -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" : ""
                 cppFlags "-O3 -DNDEBUG -ffast-math -flto=thin -march=armv8.2-a+fp16+dotprod+rcpc+crypto -mtune=cortex-a78c" + tuned

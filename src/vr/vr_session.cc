@@ -512,6 +512,7 @@ namespace vr {
         return true;
     }
 
+    // PERF:foveation
     void Session::Impl::applyFoveation() const
     {
         if (!canFoveate) {
@@ -995,6 +996,7 @@ void main()
                     s.applyRefreshRate();
                     platform::markGameThread(s.instance, s.session);
                     if (s.active && s.performanceSettings) {
+                        // PERF:performance-level
                         PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel = nullptr;
                         if (XR_SUCCEEDED(xrGetInstanceProcAddr(s.instance, "xrPerfSettingsSetPerformanceLevelEXT", reinterpret_cast<PFN_xrVoidFunction*>(&setLevel)))) {
                             setLevel(s.session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
@@ -1024,6 +1026,7 @@ void main()
 
     // Helper threads that started since the last look are named to the headset's software. [DeusExXR.Speed]
     // FastHelpers=0 in DeusEx.ini leaves them where the system puts them.
+    // PERF:fast-helpers
     void Session::markHelpers()
     {
         Impl& s = *impl;
@@ -1040,6 +1043,7 @@ void main()
     }
 
     // Shows the sheet as it was drawn last, without drawing it again.
+    // PERF:hud-rate
     bool Session::keepSheet()
     {
         impl->sheetReady = impl->sheetDrawnOnce;

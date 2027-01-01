@@ -323,6 +323,7 @@ namespace game {
     // The sheet with the game's own display changes slowly, so while nothing on it needs the hand's pointer it is
     // drawn afresh a fixed number of times a second and shown as it was in between. [DeusExXR.Speed] HudRate in
     // DeusEx.ini, 0 for every frame.
+    // PERF:hud-rate
     bool VrPlay::vrSheetStays()
     {
         static const double gap = [] {
@@ -341,6 +342,7 @@ namespace game {
 
     void VrPlay::drawVrSheet(dx::UObject* player, dx::UObject* canvasActor)
     {
+        // PERF:hud-rate
         if (vrSheetStays()) {
             vr::Panel panel;
             panel.sheetWidth = vr::Session::SheetWidth;

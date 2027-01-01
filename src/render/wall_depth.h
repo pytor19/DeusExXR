@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:wall-depth
+
 #include "render/screen_clip.h"
 
 #include <cstdint>

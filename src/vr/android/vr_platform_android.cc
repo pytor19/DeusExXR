@@ -137,6 +137,7 @@ namespace vr::platform {
         check(mark(session, XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR, self), "marking the drawing thread");
     }
 
+    // PERF:fast-helpers
     void markHelperThread(XrInstance instance, XrSession session, int thread)
     {
         PFN_xrSetAndroidApplicationThreadKHR mark = nullptr;

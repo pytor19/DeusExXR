@@ -58,6 +58,7 @@ namespace dx {
         return static_cast<int32_t>(std::clamp(cell, -1000000.0f, 1000000.0f));
     }
 
+    // PERF:collision-slot
     bool CollisionHash::knows(const UObject* actor) const
     {
         // The number can be from an earlier world.

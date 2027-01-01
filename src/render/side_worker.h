@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:second-eye-core
+
 #include "core/helper_threads.h"
 
 #include <condition_variable>
@@ -52,6 +54,7 @@ namespace dx {
         void loop()
         {
 #ifdef __ANDROID__
+            // PERF:fast-helpers
             helpers::announce(static_cast<int>(gettid()));
 #endif
             std::unique_lock lock(mutex);

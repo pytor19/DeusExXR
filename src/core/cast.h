@@ -1,5 +1,7 @@
 #pragma once
 
+// PERF:cast-cache
+
 #include <atomic>
 #include <typeinfo>
 

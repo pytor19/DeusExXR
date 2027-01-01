@@ -1,3 +1,4 @@
+// PERF:one-pass-eyes
 // Draws both eyes of a headset in one pass. The scene is gathered once, for a view from the middle of the head, and
 // the graphics card draws every triangle into both pictures. What each eye can see is still worked out for that eye.
 

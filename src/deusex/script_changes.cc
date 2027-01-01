@@ -302,6 +302,7 @@ namespace dx::additions {
         // A shadow whose owner has not moved keeps its place: the game's own function finds that out after a
         // script call for each of some fifty shadows in every frame. The check here is the first one the script
         // makes. [DeusExXR.Speed] QuickShadows=0 in DeusEx.ini always runs the script.
+        // PERF:quick-shadows
         void shadowTick(UObject* self, Frame& stack, void* result)
         {
             static const bool wanted = config::system().get("DeusExXR.Speed", "QuickShadows").value_or("1") != "0";
@@ -607,6 +608,7 @@ namespace dx::additions {
 
         constexpr Change Changes[] = {
             { "DeusEx.DeusExPlayer", nullptr, "PreTravel", preTravel },
+            // PERF:quick-shadows
             { "DeusEx.Shadow", nullptr, "Tick", shadowTick },
             { "DeusEx.DeusExPlayer", nullptr, "HandleWalking", handleWalking },
             { "DeusEx.DeusExPlayer", nullptr, "ViewFlash", viewFlash },
