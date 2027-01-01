@@ -438,17 +438,16 @@ namespace dx {
             if (reg.table.empty()) {
                 reg.table.push_back(nullptr);
             }
-            const char* folders[] = { "System", "Textures", "Sounds", "Music", "Maps" };
             const char* extensions[] = { ".u", ".utx", ".uax", ".umx", ".dx", ".unr" };
-            std::vector<std::filesystem::path> directories;
-            for (const char* folder : folders) {
-                directories.push_back(gameRoot / folder);
+            std::vector<std::pair<std::filesystem::path, std::string>> directories;
+            for (const mods::SearchDirectory& search : mods::searchDirectories(gameRoot, config::modLayout(), config::system().getAll("Core.System", "Paths"))) {
+                directories.emplace_back(search.directory, search.extension);
             }
             std::filesystem::path user = config::userDirectory();
             for (const char* folder : { "System", "Textures", "Sounds", "Music" }) {
-                directories.push_back(user / folder);
+                directories.emplace_back(user / folder, "");
             }
-            for (const std::filesystem::path& directory : directories) {
+            for (const auto& [directory, filter] : directories) {
                 if (!std::filesystem::is_directory(directory)) {
                     continue;
                 }
@@ -456,7 +455,7 @@ namespace dx {
                     std::string extension = lower(item.path().extension().string());
                     bool known = false;
                     for (const char* candidate : extensions) {
-                        if (extension == candidate) {
+                        if (extension == candidate && (filter.empty() || filter == extension)) {
                             known = true;
                         }
                     }
@@ -473,6 +472,17 @@ namespace dx {
         const std::filesystem::path& gameRoot()
         {
             return registry().root;
+        }
+
+        std::vector<std::filesystem::path> packageFiles(std::string_view extension)
+        {
+            std::vector<std::filesystem::path> files;
+            for (const auto& [name, path] : registry().paths) {
+                if (lower(path.extension().string()) == extension) {
+                    files.push_back(path);
+                }
+            }
+            return files;
         }
 
         UObject* packageObject(Name packageName)
