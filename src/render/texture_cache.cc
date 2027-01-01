@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstring>
 #include <exception>
 #include <vector>
@@ -58,6 +59,7 @@ namespace dx {
             }
         }
         textures.clear();
+        uploads.held = 0;
         for (auto& [texture, ring] : proceduralRings) {
             for (uint32_t id : ring.ids) {
                 if (id) {
@@ -244,7 +246,15 @@ namespace dx {
         if (!texture->decodable()) {
             return nullptr;
         }
-        return upload(texture, info, texture->masked()) ? &info : nullptr;
+        const auto began = std::chrono::steady_clock::now();
+        const bool done = upload(texture, info, texture->masked());
+        uploads.count++;
+        // With its smaller copies.
+        const uint64_t size = static_cast<uint64_t>(info.width) * info.height * 4 * 4 / 3;
+        uploads.bytes += size;
+        uploads.held += size;
+        uploads.ms += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
+        return done ? &info : nullptr;
     }
 
     const GLTextureInfo* TextureCache::getMasked(UTexture* texture)

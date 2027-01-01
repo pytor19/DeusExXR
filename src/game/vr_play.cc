@@ -5,6 +5,7 @@
 #include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
 #include "engine/spawn_hooks.h"
+#include "render/texture_cache.h"
 
 #ifdef __ANDROID__
 #include <jni.h>
@@ -598,16 +599,25 @@ namespace game {
         vrTickMs += tickMs;
         vrDrawMs += drawMs;
         vrWorstMs = std::max(vrWorstMs, tickMs + drawMs);
+        const int missed = vrSession->takeMissedFrames();
+        vrMissed += missed;
+        if (vrSpeed.on()) {
+            const auto& drawn = renderer->stats();
+            const auto& textures = dx::TextureCache::uploaded();
+            vrSpeed.add({ tickMs, drawMs, missed, drawn.drawCalls, drawn.triangles, textures.count, textures.bytes, textures.ms, textures.held },
+                world ? dx::savegame::mapBaseName(world->url) : std::string(), vrSession->refreshRate());
+        }
         if (++vrFrames < 360) {
             return;
         }
         const auto count = static_cast<float>(vrFrames);
         const auto& st = renderer->stats();
         SDL_Log("DeusExXR_VR: rate=%.0f missed=%d of %d game=%.2fms eyes=%.2fms worst=%.2fms rightEye(lgt=%.2f occ=%.2f sky=%.2f bsp=%.2f act=%.2f) dc=%d tri=%d",
-            static_cast<double>(vrSession->refreshRate()), vrSession->takeMissedFrames(), vrFrames,
+            static_cast<double>(vrSession->refreshRate()), vrMissed, vrFrames,
             static_cast<double>(vrTickMs / count), static_cast<double>(vrDrawMs / count), static_cast<double>(vrWorstMs),
             static_cast<double>(st.lightsMs), static_cast<double>(st.occludeMs), static_cast<double>(st.skyMs),
             static_cast<double>(st.bspMs), static_cast<double>(st.actorsMs), st.drawCalls, st.triangles);
+        vrMissed = 0;
         vrFrames = 0;
         vrTickMs = 0;
         vrDrawMs = 0;

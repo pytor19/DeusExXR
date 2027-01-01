@@ -17,6 +17,15 @@ namespace dx {
         int32_t primeCurrent = 0;
     };
 
+    // All pictures that were sent to the graphics chip since the start, without moving ones.
+    struct TextureUploads {
+        uint64_t count = 0;
+        uint64_t bytes = 0;
+        float ms = 0;
+        // Still there.
+        uint64_t held = 0;
+    };
+
     class TextureCache {
     public:
         static UTexture* advance(UTexture* head, TextureAnimation& animation, double now, float constantRate = 0.0f);
@@ -37,6 +46,8 @@ namespace dx {
         void setFiltering(float newAnisotropy, bool newTrilinear);
         void setConstantRate(float rate);
         bool takeBoundChanged();
+
+        static const TextureUploads& uploaded() { return uploads; }
 
     private:
         bool upload(UTexture* texture, GLTextureInfo& info, bool masked);
@@ -68,6 +79,7 @@ namespace dx {
         float anisotropy = 1;
         float maxAnisotropy = 1;
         bool trilinear = false;
+        static inline TextureUploads uploads;
         bool boundChanged = false;
         float constantRate = 0;
     };

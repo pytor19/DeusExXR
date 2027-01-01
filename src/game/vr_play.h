@@ -22,6 +22,7 @@
 #include "game/vr_game.h"
 #include "game/vr_graphics.h"
 #include "game/vr_gun.h"
+#include "game/vr_speed.h"
 #include "game/vr_tracker.h"
 #include "game/vr_update.h"
 #include "vr/vr_session.h"
@@ -191,6 +192,7 @@ namespace game {
 
         // What the hand holds
         void drawVrHeldActor(dx::UObject* actor, const dx::EyeView& eye);
+        void placeVrFreeHand(dx::UObject* actor, const game::vrgun::FreeHand& free, const vr::EyeCamera& hand);
         void vrMeasureItem(dx::UObject* item);
         void drawVrGunParts(dx::UObject* gun, const dx::EyeView& eye, bool cloaked);
         void drawVrGunPart(dx::UObject* gun, dx::UMesh* mesh, const dx::Vector& place, float scale, const dx::EyeView& eye, bool cloaked);
@@ -464,6 +466,8 @@ namespace game {
         bool vrWalk = false;
         bool vrDuckSet = false;
         bool vrWalkSet = false;
+        game::SpeedLog vrSpeed;
+        int vrMissed = 0;
         int vrFrames = 0;
         float vrTickMs = 0;
         float vrDrawMs = 0;
