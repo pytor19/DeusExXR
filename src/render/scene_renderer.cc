@@ -1250,6 +1250,10 @@ namespace dx {
             device->setBlend(BlendMode::Translucent);
         } else if (polyFlags & PF_Modulated) {
             device->setBlend(BlendMode::Modulated);
+            // Holes in a masked texture stay holes: without this they darken to black (Revision's trooper visor).
+            if (polyFlags & PF_Masked) {
+                flags |= SHADER_AlphaTest;
+            }
         } else if (polyFlags & PF_Masked) {
             device->setBlend(BlendMode::Masked);
             flags |= SHADER_AlphaTest;
