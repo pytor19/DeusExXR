@@ -34,6 +34,7 @@ namespace dx {
     namespace config {
         std::filesystem::path findGameRoot(const std::filesystem::path& fallback);
         std::filesystem::path userDirectory();
+        std::filesystem::path saveDirectory();
         void initialize(const std::filesystem::path& systemDirectory);
         Ini& system();
         Ini& user();

@@ -41,6 +41,9 @@ namespace dx {
         void setWireframe(bool enabled) override;
         void setPolygonOffset(bool enabled, float factor, float units) override;
         void setBlend(BlendMode mode) override;
+        void setLayerAlpha(bool enabled) override;
+        void makeOpaque(int x, int y, int width, int height) override;
+        void setShaderGamma(float exponent) override;
         void setClipPlanes(const float* planes, int32_t count) override;
 
         void useShader() override;
@@ -90,6 +93,7 @@ namespace dx {
         void flushCanvas() override;
 
     private:
+        bool layerAlpha = false;
         std::unique_ptr<UberShader> shader;
         std::unique_ptr<GammaPass> gammaPass;
         std::unique_ptr<ScenePass> scenePass;

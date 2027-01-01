@@ -10,6 +10,7 @@
 #include "render/span_buffer.h"
 #include "render/view_modes.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -42,6 +43,8 @@ namespace dx {
         float detailDistance = 380;
         float textureRate = 0;
         OcclusionQuality ambientOcclusion = OcclusionQuality::Off;
+        // Brightness is part of drawing then, not a pass of its own.
+        bool headset = false;
     };
 
     // One headset eye: an exact camera and the four edges of its picture, which need
@@ -57,6 +60,12 @@ namespace dx {
         float tanDown = -1;
         // Two of these, when both eyes are drawn at once. The place and the axes above are then those of the head.
         const EyeView* eyes = nullptr;
+    };
+
+    // A corner of a glowing triangle in the world. Black does not show.
+    struct GlowPoint {
+        Vector place;
+        Vector color;
     };
 
     class SceneRenderer {
@@ -86,6 +95,27 @@ namespace dx {
         // Where a place in the world is in an eye's picture. False if it is behind.
         static bool pixelPlace(const EyeView& eye, const Vector& place, float width, float height, float& x, float& y);
         void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
+        // For one eye at a time: beginFrame() before the first eye, beginSecondEye() before the second.
+        void beginSecondEye(int width, int height);
+        // Draws a held item into the eye, in the same space as the world.
+        // Mirrored, its mesh is drawn with left and right exchanged.
+        void drawEyeActor(UObject* actor, const EyeView& eye, bool mirrored = false);
+        // A thin glowing line in the world, with soft edges. The world and held items can hide it.
+        void drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye);
+        // Adds light to the picture. The world and held items can hide it.
+        void drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye, bool throughWalls = false);
+        // Colours the whole picture with a texture that stays in front of the head, the way the game's modulated
+        // surfaces do: middle grey changes nothing.
+        void tintEye(UTexture* texture, const EyeView& eye);
+        // The same with one colour, which can make each part of the light up to twice as strong.
+        void tintEye(const Vector& strength);
+        void drawScreenFlash(const Vector& scale, const Vector& fog);
+        // What is drawn next shows through everything drawn before.
+        void clearEyeDepth();
+        // A transparent picture for menus and the HUD, after both eyes.
+        void beginSheet(int width, int height);
+        void endSheet();
+        void setEyeMeshDetail(float detail) { eyeMeshDetail = std::max(detail, 0.1f); }
 
         std::function<bool(UObject* actor, const std::function<void(UObject* item)>& emit)> iteratorHook;
 
@@ -319,7 +349,15 @@ namespace dx {
         void occludeSides(View& view, const std::vector<ScreenSpan>* left, const std::vector<ScreenSpan>* right);
         std::shared_ptr<ViewVisibility> mergeSides(View& view);
         std::shared_ptr<ViewVisibility> freshVisibility() const;
+        void startPicture(int width, int height);
+        void drawFullScreen(float red, float green, float blue, float alpha, BlendMode blend);
+        float meshDetail() const;
         const EyeView* eyeView = nullptr;
+        bool secondEye = false;
+        bool drawingSheet = false;
+        bool mirrorsMesh = false;
+        // Extra model detail in VR, where objects changing shape in the distance stand out.
+        float eyeMeshDetail = 2.0f;
         const UModel* parentModel = nullptr;
         std::vector<int32_t> nodeParent;
 

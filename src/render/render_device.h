@@ -55,6 +55,9 @@ namespace dx {
     constexpr int32_t SHADER_Detail = 32;
     constexpr int32_t SHADER_Fog = 64;
     constexpr int32_t SHADER_Fullbright = 128;
+    // On a transparent sheet, how much a glowing or tinting tile hides of what is behind it.
+    constexpr int32_t SHADER_LayerGlow = 512;
+    constexpr int32_t SHADER_LayerTint = 1024;
     constexpr size_t MaxDynamicLights = 32;
 
     enum class BlendMode : uint8_t {
@@ -119,6 +122,11 @@ namespace dx {
         virtual void setWireframe(bool enabled) = 0;
         virtual void setPolygonOffset(bool enabled, float factor, float units) = 0;
         virtual void setBlend(BlendMode mode) = 0;
+        // For pictures shown over something else: starts transparent and records what is covered.
+        virtual void setLayerAlpha(bool) {}
+        virtual void makeOpaque(int, int, int, int) {}
+        // Brightens while drawing, which spares a headset a pass over the finished picture.
+        virtual void setShaderGamma(float) {}
         virtual void setClipPlanes(const float* planes, int32_t count) = 0;
 
         virtual void useShader() = 0;

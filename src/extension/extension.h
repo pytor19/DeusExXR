@@ -54,9 +54,36 @@ namespace dx {
         bool mouseButton(uint8_t key, bool pressed);
         UObject* rootWindow();
         bool wantsMouse();
+        bool isModalOpen();
+        // The colour of the accuracy marks left out since the last call: green for a friend, red for an enemy.
+        // False if the game drew none, because nothing in range is being aimed at.
+        bool takeAimMarkColor(Color& color);
+        // In a headset the crosshair and accuracy marks belong at the target, not in the middle of the view.
+        // The scope's black screen goes too, since the magnified view is a picture of its own there.
+        void setAimMarksHidden(bool hidden);
+        // Drops the full-screen tint or snapshot behind menus, so only the panels themselves show.
+        void setBackdropHidden(bool hidden);
+        // For headsets: shows conversation text in a box at the top centre instead of a bar across the
+        // bottom, and the cursor only while there is something to click.
+        void setDialogueOnTop(bool onTop);
+        // Leaves the cursor out while the player points at something beside the game's windows.
+        void setCursorHidden(bool hidden);
+        // Moves the text and the skip prompt of cutscenes down, as a share of the height.
+        void setCutsceneDrop(float share);
+        // True while there is something to click: a menu, or a conversation with answers to pick.
+        // The game also counts a conversation without answers as a modal window.
+        bool isPointerNeeded();
+        bool isChoosingAnswer();
+        bool isEditFocused();
+        // The text field that has the focus and takes text, or null.
+        UObject* focusedEdit();
+        // Where the cursor is in a window, in the window's own units, with the window's size.
+        bool cursorInWindow(UObject* window, float& x, float& y, float& width, float& height);
 
         void setViewportSize(float width, float height);
         void setUIScale(float scale);
+        // Small screens and headsets fill the picture with the interface instead of keeping it small.
+        void setLargeInterface(bool large);
         void setFrameCanvas(Canvas2D* canvas);
         void setViewportDrawer(ViewportDrawer drawer);
         void setActorDrawer(ActorDrawer drawer);

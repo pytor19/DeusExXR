@@ -5,6 +5,10 @@
 
 #include <SDL_filesystem.h>
 #include <SDL_stdinc.h>
+#ifdef __ANDROID__
+#include <SDL_system.h>
+#include <unistd.h>
+#endif
 
 #include <cstdlib>
 #include <fstream>
@@ -12,6 +16,11 @@
 #include <memory>
 #include <sstream>
 #include <unordered_map>
+
+// The PC VR version keeps its files apart from those of a flat OpenDE.
+#ifndef OPENDEX_USER_FOLDER
+#define OPENDEX_USER_FOLDER "deusex"
+#endif
 
 namespace dx {
     namespace {
@@ -312,19 +321,35 @@ namespace dx {
         std::filesystem::path userDirectory()
         {
             const char* xdg = std::getenv("XDG_DATA_HOME");
+#ifdef __ANDROID__
+            if (const char* own = xdg ? nullptr : SDL_AndroidGetExternalStoragePath()) {
+                return own;
+            }
+#endif
 #ifdef _WIN32
             if (!xdg) {
-                if (char* pref = SDL_GetPrefPath("", "deusex")) {
+                if (char* pref = SDL_GetPrefPath("", OPENDEX_USER_FOLDER)) {
                     return fromUtf8(pref);
                 }
             }
 #endif
             const char* home = std::getenv("HOME");
             std::filesystem::path base = xdg ? std::filesystem::path(xdg) : (home ? std::filesystem::path(home) / ".local" / "share" : std::filesystem::temp_directory_path());
-            std::filesystem::path directory = base / "deusex";
+            std::filesystem::path directory = base / OPENDEX_USER_FOLDER;
             std::error_code error;
             std::filesystem::create_directories(directory, error);
             return directory;
+        }
+
+        std::filesystem::path saveDirectory()
+        {
+#ifdef __ANDROID__
+            // Android deletes the app's own folder with the app. The game folder stays.
+            if (const std::filesystem::path& root = objects::gameRoot(); !root.empty() && ::access(root.c_str(), W_OK) == 0) {
+                return root / "DeusExXR" / "Save";
+            }
+#endif
+            return userDirectory() / "Save";
         }
 
         void loadPreferred(Ini& ini, const std::filesystem::path& userFile, const std::filesystem::path& gameFile, const std::filesystem::path& fallbackFile)

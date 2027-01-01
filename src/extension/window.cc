@@ -182,10 +182,42 @@ namespace dx::extension {
 
     float virtualScale()
     {
-        if (state().uiScale > 0) {
-            return state().uiScale;
+        if (!state().largeInterface) {
+            if (state().uiScale > 0.0f) {
+                return state().uiScale;
+            }
+            return std::max(std::floor(fittedHeight() / 600.0f), 1.0f);
         }
-        return std::max(std::floor(fittedHeight() / 600.0f), 1.0f);
+        float baseScale = state().uiScale > 0.0f
+            ? state().uiScale
+            : std::max(1.0f, std::floor((fittedHeight() / 480.0f) * 4.0f) / 4.0f);
+        if (URootWindow* rootWin = state().root; rootWin && !rootWin->destroyed) {
+            if (UWindow* modal = rootWin->topModal(); modal && modal != rootWin && !modal->destroyed) {
+                auto maxModalClientHeight = [](auto& self, UWindow* modalWin, int depth) -> int32_t {
+                    if (!modalWin || modalWin->destroyed || !modalWin->visible() || depth > 2) {
+                        return 0;
+                    }
+                    int32_t best = 0;
+                    if (modalWin->cls) {
+                        static const Name nameClientHeight("ClientHeight");
+                        if (UProperty* prop = modalWin->cls->findProperty(nameClientHeight); prop && prop->type == PropType::Int) {
+                            best = std::max(best, *reinterpret_cast<const int32_t*>(modalWin->data + prop->offset));
+                        }
+                    }
+                    for (UWindow* modalChild = modalWin->firstChild(); modalChild; modalChild = modalChild->nextSibling()) {
+                        best = std::max(best, self(self, modalChild, depth + 1));
+                    }
+                    return best;
+                };
+                int32_t clientH = maxModalClientHeight(maxModalClientHeight, modal, 0);
+                if (clientH > 0) {
+                    float neededH = static_cast<float>(clientH) + 96.0f;
+                    float fitScale = std::max(1.0f, std::floor((fittedHeight() / neededH) * 4.0f) / 4.0f);
+                    baseScale = std::min(baseScale, fitScale);
+                }
+            }
+        }
+        return baseScale;
     }
 
     float virtualHeight()
@@ -1320,7 +1352,7 @@ namespace dx::extension {
             return;
         }
         UObject* background = window::Background(this);
-        if (!background) {
+        if (!background || (!parent() && state().backdropHidden)) {
             return;
         }
         float x = 0;
@@ -1648,6 +1680,23 @@ namespace dx::extension {
         UModalWindow::tick(deltaSeconds);
     }
 
+    bool isOutlined(UWindow* window)
+    {
+        static const Name speechName("ConWindowSpeech");
+        return state().dialogueOnTop && window && window->parent() && window->parent()->cls && window->parent()->cls->name == speechName;
+    }
+
+    static bool pointerNeeded(URootWindow* rootWindow)
+    {
+        static const Name conversationName("ConWindowActive");
+        for (UWindow* child = rootWindow->lastChild(); child; child = child->prevSibling()) {
+            if (child->visible() && cast<UModalWindow>(child) && (state().choosingAnswer || !child->cls || child->cls->name != conversationName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool URootWindow::isModalOpen()
     {
         for (UWindow* child = lastChild(); child; child = child->prevSibling()) {
@@ -1685,7 +1734,7 @@ namespace dx::extension {
     void URootWindow::postDrawWindow(UGC* gc)
     {
         UModalWindow::postDrawWindow(gc);
-        if (!isCursorVisible()) {
+        if (!isCursorVisible() || state().cursorHidden || (state().dialogueOnTop && !pointerNeeded(this))) {
             return;
         }
         float relativeX = 0;
@@ -2006,17 +2055,30 @@ namespace dx::extension {
             if (!window->visible() || window->destroyed) {
                 return;
             }
+            static const Name crosshairName("Crosshair");
+            static const Name augmentationName("AugmentationDisplayWindow");
+            static const Name scopeName("DeusExScopeView");
+            const bool hideMarks = state().aimMarksHidden && window->cls;
+            if (hideMarks && (window->cls->name == crosshairName || window->cls->name == scopeName)) {
+                return;
+            }
             UGC* gc = sharedGC();
             offsetX += window->usedX;
             offsetY += window->usedY;
-            bool clipped = window->parent() != nullptr;
+            static const Name hintOverlayName("ControllerHintOverlay");
+            if (state().cutscene && window->cls && window->cls->name == hintOverlayName) {
+                offsetY += std::round(window->height() * state().cutsceneDrop);
+            }
+            bool clipped = window->parent() != nullptr && !isOutlined(window) && !isOutlined(window->firstChild());
             if (clipped && spansSafeArea(window, offsetX)) {
                 gc->pushClip(0, offsetY, state().viewportWidth / virtualScale(), window->height());
             } else if (clipped) {
                 gc->pushClip(offsetX, offsetY, window->width(), window->height());
             }
             gc->resetState(window, offsetX, offsetY);
+            state().hidingCentreMarks = hideMarks && window->cls->name == augmentationName;
             window->drawWindow(gc);
+            state().hidingCentreMarks = false;
             UWindow* child = window->firstChild();
             while (child) {
                 UWindow* following = child->nextSibling();
@@ -2025,10 +2087,79 @@ namespace dx::extension {
             }
             if (!window->destroyed) {
                 gc->resetState(window, offsetX, offsetY);
+                state().hidingCentreMarks = hideMarks && window->cls->name == augmentationName;
                 window->postDrawWindow(gc);
+                state().hidingCentreMarks = false;
             }
             if (clipped) {
                 gc->popClip();
+            }
+        }
+
+        void placeWindow(UWindow* window, float x, float y, float w, float h)
+        {
+            if (window->x() != x || window->y() != y || window->width() != w || window->height() != h) {
+                window->configureChild(x, y, w, h);
+            }
+        }
+
+        // The game plays its cutscenes as conversations that it forces to run.
+        bool isCutscene(UWindow* conversation)
+        {
+            const UProperty* forced = conversation->cls->findProperty(Name("bForcePlay"));
+            return forced && *reinterpret_cast<const uint32_t*>(conversation->data + forced->offset);
+        }
+
+        // The conversation window holds, in this order, the text bar, the bar along the top of the
+        // picture and the list of received items.
+        void raiseDialogue(URootWindow* rootWindow)
+        {
+            static const Name conversationName("ConWindowActive");
+            static const Name receivedName("HUDReceivedDisplay");
+            static const Name choiceName("ConChoiceWindow");
+            state().choosingAnswer = false;
+            state().cutscene = false;
+            for (UWindow* window = rootWindow->firstChild(); window; window = window->nextSibling()) {
+                if (window->destroyed || !window->visible() || !window->cls || window->cls->name != conversationName) {
+                    continue;
+                }
+                UWindow* bar = nullptr;
+                UWindow* upper = nullptr;
+                UWindow* received = nullptr;
+                for (UWindow* child = window->firstChild(); child; child = child->nextSibling()) {
+                    if (child->cls && child->cls->name == receivedName) {
+                        received = child;
+                    } else if (!bar) {
+                        bar = child;
+                    } else if (!upper) {
+                        upper = child;
+                    }
+                }
+                if (!bar || !upper) {
+                    continue;
+                }
+                for (UWindow* child = bar->firstChild(); child; child = child->nextSibling()) {
+                    state().choosingAnswer |= child->cls && child->cls->name == choiceName;
+                }
+                state().cutscene = isCutscene(window);
+                // Level with the top of the HUD, except in cutscenes, which hide the HUD.
+                const float top = std::round(window->height() * (0.01f + (state().cutscene ? state().cutsceneDrop : 0.0f)));
+                float w = 0;
+                float h = 0;
+                if (bar->firstChild()) {
+                    bar->queryPreferredSize(w, h);
+                    w = std::ceil(std::min(w + 2.0f, window->width() * 0.62f));
+                    h = std::ceil(bar->queryPreferredHeight(w));
+                }
+                // The answers are dark blue and need the original black behind them.
+                window::bDrawRawBackground(bar) = state().choosingAnswer ? 1 : 0;
+                window::backgroundStyle(bar) = DSTY_Modulated;
+                placeWindow(bar, std::round((window->width() - w) * 0.5f), top, w, h);
+                placeWindow(upper, 0, 0, 0, 0);
+                if (received && received->visible()) {
+                    placeWindow(received, std::round((window->width() - received->width()) * 0.5f), top + h + 10.0f, received->width(), received->height());
+                }
+                window->updateLayout();
             }
         }
 
@@ -2045,10 +2176,13 @@ namespace dx::extension {
             Canvas2D* previous = s.canvas;
             s.canvas = &canvas;
             rootWindow->updateLayout();
+            if (s.dialogueOnTop) {
+                raiseDialogue(rootWindow);
+            }
             float scale = virtualScale();
             gc->resetClip(0, 0, canvas.width() / scale, canvas.height() / scale);
             UObject* raw = rootwindow::rawBackground(rootWindow);
-            if (raw && !rootwindow::bRender(rootWindow)) {
+            if (raw && !s.backdropHidden && !rootwindow::bRender(rootWindow)) {
                 gc->resetState(rootWindow, 0, 0);
                 gc->setStyle(DSTY_Normal);
                 gc::tileColor(gc) = rootwindow::rawColor(rootWindow);
@@ -3764,10 +3898,99 @@ namespace dx::extension {
         return s.root && !s.root->destroyed && s.root->isCursorVisible();
     }
 
+    bool isModalOpen()
+    {
+        State& s = state();
+        return s.root && !s.root->destroyed && s.root->isModalOpen();
+    }
+
+    bool takeAimMarkColor(Color& color)
+    {
+        color = state().aimMarkColor;
+        const bool seen = state().aimMarkSeen;
+        state().aimMarkSeen = false;
+        return seen;
+    }
+
+    void setAimMarksHidden(bool hidden)
+    {
+        state().aimMarksHidden = hidden;
+    }
+
+    void setBackdropHidden(bool hidden)
+    {
+        state().backdropHidden = hidden;
+    }
+
+    bool isPointerNeeded()
+    {
+        State& s = state();
+        return s.root && !s.root->destroyed && pointerNeeded(s.root);
+    }
+
+    bool isChoosingAnswer()
+    {
+        return state().choosingAnswer;
+    }
+
+    void setCursorHidden(bool hidden)
+    {
+        state().cursorHidden = hidden;
+    }
+
+    void setDialogueOnTop(bool onTop)
+    {
+        state().dialogueOnTop = onTop;
+    }
+
+    void setCutsceneDrop(float share)
+    {
+        state().cutsceneDrop = share;
+    }
+
+    UObject* focusedEdit()
+    {
+        State& s = state();
+        if (!s.root || s.root->destroyed) {
+            return nullptr;
+        }
+        UWindow* focus = s.root->focusWindow();
+        if (!focus || focus->destroyed || !focus->visible()) {
+            return nullptr;
+        }
+        UEditWindow* edit = cast<UEditWindow>(focus);
+        return edit && editwindow::bEditable(edit) != 0 ? edit : nullptr;
+    }
+
+    bool isEditFocused()
+    {
+        return focusedEdit() != nullptr;
+    }
+
+    bool cursorInWindow(UObject* window, float& x, float& y, float& width, float& height)
+    {
+        State& s = state();
+        UWindow* target = cast<UWindow>(window);
+        if (!s.root || s.root->destroyed || !target || target->destroyed) {
+            return false;
+        }
+        target->absolutePosition(x, y);
+        x = s.root->mouseX() + s.root->usedX - x;
+        y = s.root->mouseY() + s.root->usedY - y;
+        width = target->width();
+        height = target->height();
+        return true;
+    }
+
     void setViewportSize(float width, float height)
     {
         state().viewportWidth = width;
         state().viewportHeight = height;
+    }
+
+    void setLargeInterface(bool large)
+    {
+        state().largeInterface = large;
     }
 
     void setUIScale(float scale)

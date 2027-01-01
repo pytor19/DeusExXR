@@ -108,6 +108,9 @@ namespace dx {
         bool initialize();
         bool initializeOffline(uint32_t sampleRate);
         void shutdown();
+        // The headset is off, or shows something else.
+        void suspend();
+        void resume();
         void update(const Vector& listenerLocation, const Rotator& listenerRotation, float deltaSeconds);
         void render(float* stereo, size_t frames);
         int32_t playSound(USound* sound, UObject* actor, int32_t slot, const Vector& location, float volume, float radius, float pitch, bool attenuate, bool noOverride = false);

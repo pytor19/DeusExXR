@@ -2,6 +2,8 @@
 #include "core/random.h"
 #include "core/vm.h"
 #include "engine/actor.h"
+#include "engine/ladder_hooks.h"
+#include "engine/rumble_hooks.h"
 #include "engine/world.h"
 
 #include <algorithm>
@@ -60,6 +62,9 @@ namespace dx {
             float along = delta.dot(forward);
             int32_t pitch = pawn::ViewRotation(a).pitch & 65535;
             float angle = static_cast<float>(pitch > 32768 ? pitch - 65536 : pitch) * Pi / 32768.0f;
+            if (ladderHooks().handAims) {
+                angle = ladderHooks().leadsDown ? -1.3f : 1.3f;
+            }
             Vector climb = delta + forward * (along * (std::cos(angle) - 1.0f)) + Vector { 0, 0, along * 0.5f * std::sin(angle) };
             CheckResult hit;
             move(a, climb, hit);
@@ -1304,6 +1309,9 @@ namespace dx {
             }
         } else if (a->isA(engineClasses().decoration)) {
             decoration::numLandings(a) = 0;
+        }
+        if (isPlayerPawn(a) && playerpawn::Player(a) && rumbleHooks().onPlayerLanded) {
+            rumbleHooks().onPlayerLanded(a, actor::Velocity(a).z);
         }
         vm::Call(a, Name("Landed")).v(hitNormal).run();
         if (a->destroyed) {

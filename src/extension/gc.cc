@@ -494,6 +494,24 @@ namespace dx::extension {
         return gc::bSmoothed(this) != 0;
     }
 
+    namespace {
+        // The accuracy brackets are short, thin boxes at most 82 units from the middle.
+        // Other drawing in the same window is longer or further out.
+        bool centreMark(float x, float y, float width, float height)
+        {
+            if (!state().hidingCentreMarks) {
+                return false;
+            }
+            constexpr float longest = 9.5f;
+            constexpr float reach = 91.0f;
+            const float scale = virtualScale();
+            const float centreX = state().viewportWidth * 0.5f / scale;
+            const float centreY = state().viewportHeight * 0.5f / scale;
+            return width <= longest && height <= longest && std::min(width, height) <= 1.5f
+                && x >= centreX - reach && x + width <= centreX + reach && y >= centreY - reach && y + height <= centreY + reach;
+        }
+    }
+
     void UGC::drawTile(UObject* texture, float destX, float destY, float destWidth, float destHeight, float srcX, float srcY, float srcWidth, float srcHeight, const Color& color, BlendStyle style, bool smooth)
     {
         Canvas2D* canvas = state().canvas;
@@ -691,6 +709,14 @@ namespace dx::extension {
         BlendStyle style = tileStyle();
         float x = offsetX + destX;
         float y = offsetY + destY;
+        if (centreMark(x, y, destWidth, destHeight)) {
+            // The black ones are shadows.
+            if (color.r || color.g || color.b) {
+                state().aimMarkColor = color;
+                state().aimMarkSeen = true;
+            }
+            return;
+        }
         if (!texture) {
             drawRect(x, y, destWidth, thickness, color, style);
             drawRect(x, y + destHeight - thickness, destWidth, thickness, color, style);

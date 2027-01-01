@@ -3,6 +3,7 @@
 #include "core/config.h"
 #include "core/objects.h"
 #include "core/vm.h"
+#include "deusex/script_additions.h"
 #include "engine/reader.h"
 
 #include <algorithm>
@@ -504,6 +505,20 @@ namespace dx {
             properties = parent->properties;
             size = parent->size;
             alignment = parent->alignment;
+        }
+        if (UClass* cls = cast<UClass>(this)) {
+            if (const std::vector<UField*>& added = additions::of(cls); !added.empty()) {
+                UField** end = &children;
+                while (*end) {
+                    // Only a loaded member knows the next one.
+                    objects::ensureLoaded(*end);
+                    end = &(*end)->next;
+                }
+                for (UField* field : added) {
+                    *end = field;
+                    end = &field->next;
+                }
+            }
         }
 
         for (UField* child = children; child; child = child->next) {

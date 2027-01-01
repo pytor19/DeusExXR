@@ -36,3 +36,10 @@ CMakeUserPresets.json
 *.app
 *.dwo
 .env
+
+# The Android and PC headset builds
+/android/.gradle/
+/android/app/.cxx/
+/android/app/build/
+/android/local.properties
+/build-pcvr/

@@ -12,7 +12,11 @@
 #include "engine/resources.h"
 #include "engine/savegame.h"
 #include "engine/world.h"
+#include "engine/rumble_hooks.h"
 #include "extension/extension.h"
+#include "game/gamepad.h"
+#include "game/rumble.h"
+#include "game/vr_game.h"
 #include "render/lighting.h"
 #include "render/scene_renderer.h"
 #ifdef DX_NETWORKING
@@ -181,6 +185,8 @@ namespace {
         bool headless = false;
         bool control = false;
         bool sizeGiven = false;
+        std::string gameDir;
+        game::VrOptions vr;
         std::vector<std::string> commands;
         std::vector<std::pair<int, std::string>> actions;
     };
@@ -204,6 +210,10 @@ namespace {
                 options.port = std::atoi(argv[++i]);
             } else if (arg == "--fps" && i + 1 < argc) {
                 options.fps = std::atoi(argv[++i]);
+            } else if (arg == "--game" && i + 1 < argc) {
+                options.gameDir = argv[++i];
+            } else if (options.vr.parse(argc, argv, i)) {
+                continue;
             } else if (arg == "--headless") {
                 options.headless = true;
             } else if (arg == "--control") {
@@ -680,9 +690,14 @@ namespace {
             dx::deusex::spliceMenuBackground(gameplayDefaults, 91, 343);
             *reinterpret_cast<int32_t*>(gameplayDefaults->propertyAddress(dx::Name("ClientHeight"))) -= 252;
             *reinterpret_cast<int32_t*>(gameplayDefaults->propertyAddress(dx::Name("helpPosY"))) -= 252;
+            dx::UClass* vrPage = vrGame ? vrGame->addMenus(gameplay, screen) : nullptr;
             dx::UObject* settings = dx::objects::findClass("DeusEx.MenuSettings")->defaultObject;
             dx::deusex::insertMenuButton(settings, 3, "Extra Gameplay", gameplay);
             dx::deusex::insertMenuButton(settings, 5, "Extra Graphics", screen);
+            if (vrPage) {
+                vrGame->localizeMenus(false);
+                dx::deusex::insertMenuButton(settings, 1, "VR", vrPage);
+            }
         }
 
         void addBotsChoice()
@@ -777,10 +792,14 @@ namespace {
             render.detailDistance = detailDistances[std::clamp(videoSetting("DetailDistance", 0), 0, 2)];
             render.textureRate = videoSetting("LimitTextureAnimation", 1) != 0 ? 60.0f : 0.0f;
             render.ambientOcclusion = static_cast<dx::OcclusionQuality>(std::clamp(videoSetting("AmbientOcclusion", 0), 0, 3));
+            if (vrGame) {
+                vrGame->applyOptions(render);
+                rumble.setSettings({ static_cast<game::RumbleStrength>(std::clamp(videoSetting("RumbleStrength", 2), 0, 3)) });
+            }
             renderer->setOptions(render);
             float uiScale = static_cast<float>(std::atof(dx::config::system().get(videoSection(), "UIScale").value_or("0").c_str()));
             dx::extension::setUIScale(std::max(uiScale, 0.0f));
-            if (browser || options.frames >= 0) {
+            if (browser || vrGame || options.frames >= 0) {
                 return;
             }
             int vsync = std::clamp(videoSetting("VSync", 1), 0, 2);
@@ -796,7 +815,7 @@ namespace {
         {
             const int limits[] = { 0, 30, 60, 75, 120, 144, 165, 240 };
             int limit = limits[std::clamp(videoSetting("FrameRateLimit", 0), 0, 7)];
-            if (browser || limit == 0 || options.frames >= 0) {
+            if (browser || vrGame || limit == 0 || options.frames >= 0) {
                 return;
             }
             uint64_t frequency = SDL_GetPerformanceFrequency();
@@ -835,9 +854,68 @@ namespace {
             }
         }
 
+        // Puts down what the player carries, or drops what is in the hand.
+        void dropHeld(bool softly)
+        {
+            dx::UObject* player = world ? world->player() : nullptr;
+            if (!player) {
+                return;
+            }
+            dx::UObject* carried = dx::pawn::carriedDecoration(player);
+            if (!carried || carried->destroyed) {
+                dx::console::execute(player, softly ? "DropItem None True" : "DropItem");
+                return;
+            }
+            dx::console::execute(player, "DropItem");
+            if (softly && !carried->destroyed && !dx::pawn::carriedDecoration(player)) {
+                dx::actor::Velocity(carried) = {};
+            }
+        }
+
+        game::VrHost vrHost()
+        {
+            return {
+                renderer, world, rumble, gamepad.device, pendingShot, viewLocation, viewRotation, viewFov, frameWidth, frameHeight,
+                viewportTime, lastInputWasGamepad, inBackground, hudMs,
+                [this](int width, int height) { return canvas(width, height); },
+                [this]() { return scriptConsole(); },
+                [this](uint8_t key, bool pressed) { handleKey(key, pressed); },
+                [this](bool softly) { dropHeld(softly); },
+                saveBmp,
+                [this](const char* name, const char* title) { return createExtraOptionsScreen(name, title); },
+                [this](auto&&... row) { addEnumChoice(row...); },
+                [this](auto&&... row) { addSwitchChoice(row...); },
+            };
+        }
+
+        void startVr(game::VrDisplay& display)
+        {
+            vrGame = game::VrGame::create(display, vrHost());
+        }
+
+        void connectGamepad()
+        {
+            gamepad.onKey = [this](uint8_t key, bool pressed) { handleKey(key, pressed); };
+            gamepad.onAxis = [this](uint8_t key, float value) {
+                if (!consoleKeyEvent(key, dx::IST_Axis, value) && !dx::extension::keyEvent(key, dx::IST_Axis, value)) {
+                    dx::console::key(key, dx::IST_Axis, value);
+                }
+            };
+            gamepad.onRepeat = [this](uint8_t key) {
+                if (!consoleKeyEvent(key, dx::IST_Hold, 0)) {
+                    dx::extension::keyEvent(key, dx::IST_Hold, 0);
+                }
+            };
+            gamepad.taken = [this](uint8_t key, bool pressed) { return vrGame && vrGame->takesPadButton(key, pressed); };
+            gamepad.openFirst();
+        }
+
         bool start()
         {
-            dx::engine::initialize(dx::config::findGameRoot(DEUSEX_GAME_DATA).string());
+            dx::engine::initialize(options.gameDir.empty() ? dx::config::findGameRoot(DEUSEX_GAME_DATA).string() : options.gameDir);
+            if (vrGame) {
+                vrGame->prepareSettings();
+            }
             dx::audio::initialize();
             dx::audio::setLightRandom(dx::lightRandomBase);
             renderer = std::make_unique<dx::SceneRenderer>();
@@ -885,7 +963,7 @@ namespace {
                 pendingShot = file.string();
             };
             dx::console::applyAudioSettings();
-            if (options.frames < 0 && !options.sizeGiven) {
+            if (options.frames < 0 && !options.sizeGiven && !(vrGame && vrGame->mirrorsWindow())) {
                 bool fullscreen = videoSetting("StartupFullscreen", 0) != 0;
                 applyVideoMode(fullscreen, videoSetting(fullscreen ? "FullscreenViewportX" : "WindowedViewportX", options.width), videoSetting(fullscreen ? "FullscreenViewportY" : "WindowedViewportY", options.height));
             }
@@ -926,6 +1004,23 @@ namespace {
                 int height = static_cast<int>(std::lround(request.height));
                 renderer->drawSceneRect(world->level, world->actors, request.location, request.rotation, request.fov, hidden, x, y, width, height);
             });
+            dx::rumbleHooks().onPlayerLanded = [this](dx::UObject* player, float speed) {
+                dx::UObject* system = *reinterpret_cast<dx::UObject**>(player->propertyAddress(dx::Name("AugmentationSystem")));
+                dx::vm::Call level(system, dx::Name("GetClassLevel"));
+                int32_t speedLevel = -1;
+                if (system && level.valid()) {
+                    level.obj(dx::objects::findClass("DeusEx.AugSpeed")).run();
+                    speedLevel = *reinterpret_cast<const int32_t*>(level.returnValue());
+                }
+                rumble.playLanding(speed, speedLevel >= 0);
+            };
+            dx::rumbleHooks().onHearSound = [this](std::string_view sound, float distance, float radius, bool own) {
+                rumble.onHearSound(sound, distance, radius, own);
+            };
+            if (vrGame) {
+                vrGame->attachHooks();
+            }
+            connectGamepad();
             loadDeusExClasses();
             addFieldOfViewChoice();
             addExtraOptions();
@@ -1060,6 +1155,8 @@ namespace {
             if ((loading || world) && netMode == dx::NM_Standalone) {
                 dx::savegame::selectLevel(target);
             }
+            rumble.stopAll();
+            rumble.resetPlayerTracking();
             dx::extension::reset();
             renderer->flushLevel();
             std::vector<std::pair<std::string, std::string>> previousTravelInfo;
@@ -1092,6 +1189,9 @@ namespace {
             world->inputHook = [](dx::UObject* player, float delta) {
                 dx::console::readInput(player, delta);
             };
+            if (vrGame) {
+                vrGame->attachWorld(*world);
+            }
             if (!world->loadMap(target)) {
                 return false;
             }
@@ -1163,6 +1263,10 @@ namespace {
             }
             uint8_t action = pressed ? dx::IST_Press : dx::IST_Release;
             if (consoleKeyEvent(key, action, 0)) {
+                if (!pressed) {
+                    dx::extension::keyEvent(key, action, 0);
+                    dx::console::key(key, action, 0);
+                }
                 return;
             }
             if (dx::extension::keyEvent(key, action, 0)) {
@@ -1178,9 +1282,27 @@ namespace {
         {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
+                if (vrGame && vrGame->ignores(event)) {
+                    continue;
+                }
+                gamepad.handleEvent(event);
                 switch (event.type) {
                 case SDL_QUIT:
                     running = false;
+                    break;
+                case SDL_APP_WILLENTERBACKGROUND:
+                    inBackground = true;
+                    rumble.stopAll();
+                    dx::audio::suspend();
+                    dx::config::system().save();
+                    dx::config::user().save();
+                    break;
+                case SDL_APP_DIDENTERFOREGROUND:
+                    inBackground = false;
+                    last = SDL_GetPerformanceCounter();
+                    if (!(vrGame && vrGame->away())) {
+                        dx::audio::resume();
+                    }
                     break;
                 case SDL_KEYDOWN:
                     if (!event.key.repeat) {
@@ -1316,19 +1438,35 @@ namespace {
             int frameW = 0;
             int frameH = 0;
             SDL_GL_GetDrawableSize(window, &frameW, &frameH);
+            if (vrGame) {
+                vrGame->canvasSize(frameW, frameH);
+                if (frameW <= 0 || frameH <= 0 || !vrGame->beginPicture(frameW, frameH)) {
+                    return {};
+                }
+            }
             renderer->beginFrame(frameW, frameH);
             dx::UObject* player = world->player();
             dx::UObject* viewActor = nullptr;
             if (player && !dx::pawn::bBehindView(player)) {
                 viewActor = dx::playerpawn::ViewTarget(player) ? dx::playerpawn::ViewTarget(player) : player;
             }
-            renderer->drawScene(world->level, world->actors, location, rotation, displayFov(fov, frameW, frameH), viewActor);
+            if (vrGame) {
+                vrGame->drawPicture(location, rotation, frameW, frameH, viewActor);
+            } else {
+                renderer->drawScene(world->level, world->actors, location, rotation, displayFov(fov, frameW, frameH), viewActor);
+            }
             renderer->endFrame();
             renderer->applyBrightness(static_cast<float>(std::atof(dx::config::system().get(videoSection(), "Brightness").value_or("0.5").c_str())));
             std::vector<uint8_t> pixels;
             int shotWidth = 0;
             int shotHeight = 0;
             renderer->readPixels(pixels, shotWidth, shotHeight);
+            if (vrGame) {
+                vrGame->endPicture();
+            }
+            if (shotWidth <= 0 || shotHeight <= 0) {
+                return {};
+            }
             int cropWidth = std::min(shotWidth, shotHeight * width / height);
             int cropHeight = std::min(shotHeight, shotWidth * height / width);
             int left = (shotWidth - cropWidth) / 2;
@@ -1372,6 +1510,8 @@ namespace {
                 } else {
                     handleKey(key, verb == "press");
                 }
+            } else if (game::VrGame::testCommand(vrGame.get(), vrHost(), verb, rest)) {
+                return;
             } else if (verb == "cursor") {
                 float x = 0;
                 float y = 0;
@@ -1433,8 +1573,31 @@ namespace {
         void step()
         {
             processEvents();
-            bool gui = dx::extension::wantsMouse();
-            if (gui != guiMode) {
+            if (vrGame && !vrGame->beginFrame(running)) {
+                last = SDL_GetPerformanceCounter();
+                return;
+            }
+            uint64_t now = SDL_GetPerformanceCounter();
+            float delta = static_cast<float>(now - last) / static_cast<float>(SDL_GetPerformanceFrequency());
+            last = now;
+            if (options.frames >= 0) {
+                delta = 1.0f / 30.0f;
+            }
+            if (vrGame) {
+                delta = vrGame->frameDelta();
+            }
+            bool modal = dx::extension::isModalOpen();
+            lastInputWasGamepad = gamepad.poll(delta, modal) || lastInputWasGamepad;
+            if (vrGame) {
+                vrGame->pollInput(delta);
+                modal = dx::extension::isModalOpen();
+                if (modal && !wasModal) {
+                    dx::console::releaseAllKeys();
+                }
+                wasModal = modal;
+            }
+            bool gui = dx::extension::wantsMouse() || (vrGame && modal);
+            if (gui != guiMode && !(vrGame && vrGame->mirrorsWindow())) {
                 guiMode = gui;
                 SDL_SetRelativeMouseMode(gui ? SDL_FALSE : SDL_TRUE);
                 float cursorX = 0;
@@ -1451,36 +1614,56 @@ namespace {
                     }
                 }
             }
-            uint64_t now = SDL_GetPerformanceCounter();
-            float delta = static_cast<float>(now - last) / static_cast<float>(SDL_GetPerformanceFrequency());
-            last = now;
-            if (options.frames >= 0) {
-                delta = 1.0f / 30.0f;
-            }
             viewportTime += static_cast<double>(delta);
             applyPlayerSpeed();
             dx::deusex::applyVanillaFixes();
             applyRenderOptions();
-            if (world) {
+            const bool away = vrGame && vrGame->away();
+            const bool frozen = vrGame && vrGame->frozen();
+            const uint64_t tickStart = SDL_GetPerformanceCounter();
+            if (world && !frozen) {
                 world->tick(delta);
             }
             pollNetwork(delta);
-            dx::extension::tick(delta);
+            if (!away) {
+                dx::extension::tick(delta);
+            }
             dx::UObject* console = scriptConsole();
-            if (console) {
+            if (console && !away) {
                 dx::vm::Call(console, dx::Name("Tick")).f(delta).run();
                 int height = 0;
                 SDL_GL_GetDrawableSize(window, nullptr, &height);
+                if (vrGame) {
+                    int width = 0;
+                    vrGame->canvasSize(width, height);
+                }
                 dx::console::ConsoleLines(console) = static_cast<int32_t>(std::min(dx::console::ConsolePos(console) * static_cast<float>(height), static_cast<float>(height)));
             }
             handleTravel();
+            if (vrGame) {
+                const bool still = gui || inBackground || frozen || !world || world->paused;
+                rumble.samplePlayerState(world ? world->player() : nullptr, delta, !still);
+                rumble.update(delta, still);
+            }
+            const uint64_t drawStart = SDL_GetPerformanceCounter();
             int width = 0;
             int height = 0;
             SDL_GL_GetDrawableSize(window, &width, &height);
-            render(width, height);
+            if (vrGame) {
+                vrGame->render();
+            } else {
+                render(width, height);
+            }
             renderer->applyBrightness(static_cast<float>(std::atof(dx::config::system().get(videoSection(), "Brightness").value_or("0.5").c_str())));
-            dx::audio::update(viewLocation, viewRotation, delta);
-            if (!pendingShot.empty()) {
+            dx::Vector earLocation = viewLocation;
+            dx::Rotator earRotation = viewRotation;
+            if (vrGame) {
+                const double perMs = static_cast<double>(SDL_GetPerformanceFrequency()) / 1000.0;
+                vrGame->logFrame(static_cast<double>(drawStart - tickStart) / perMs, static_cast<double>(SDL_GetPerformanceCounter() - drawStart) / perMs);
+                vrGame->placeEars(earLocation, earRotation);
+            }
+            dx::audio::update(earLocation, earRotation, away ? 0.0f : delta);
+            if (!vrGame && !pendingShot.empty()) {
                 std::vector<uint8_t> pixels;
                 int shotWidth = 0;
                 int shotHeight = 0;
@@ -1511,7 +1694,9 @@ namespace {
                 }
                 running = false;
             }
-            SDL_GL_SwapWindow(window);
+            if (!vrGame) {
+                SDL_GL_SwapWindow(window);
+            }
             limitFrameRate();
             if (options.fps > 0) {
                 SDL_Delay(static_cast<uint32_t>(1000 / options.fps));
@@ -1526,6 +1711,14 @@ namespace {
     private:
         SDL_Window* window;
         Options options;
+        // Only while playing in a headset.
+        std::unique_ptr<game::VrGame> vrGame;
+        game::Gamepad gamepad;
+        game::RumbleEngine rumble;
+        bool lastInputWasGamepad = false;
+        bool inBackground = false;
+        bool wasModal = false;
+        float hudMs = 0;
         std::unique_ptr<dx::SceneRenderer> renderer;
         std::unique_ptr<dx::World> world;
         std::unique_ptr<dx::net::Transport> transport;
@@ -1665,11 +1858,16 @@ int main(int argc, char** argv)
     if (options.dedicated || options.headless) {
         return runHeadless(options);
     }
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+    game::VrDisplay::beforeStart(options.vr);
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
-#ifdef __EMSCRIPTEN__
+    if (const std::optional<int> done = game::VrDisplay::prepare(options.vr, options.gameDir)) {
+        SDL_Quit();
+        return *done;
+    }
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
@@ -1680,13 +1878,21 @@ int main(int argc, char** argv)
 #endif
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_Window* window = SDL_CreateWindow("Deus Ex", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, options.width, options.height, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    const Uint32 windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+    std::unique_ptr<game::VrDisplay> vrDisplay;
+    if (options.vr.on) {
+        vrDisplay = game::VrDisplay::open(options.width, options.height, windowFlags);
+        if (!vrDisplay) {
+            return 1;
+        }
+    }
+    SDL_Window* window = vrDisplay ? vrDisplay->window() : SDL_CreateWindow("Deus Ex", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, options.width, options.height, windowFlags);
     if (!window) {
         std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_GLContext context = SDL_GL_CreateContext(window);
-    if (!context) {
+    SDL_GLContext context = vrDisplay ? nullptr : SDL_GL_CreateContext(window);
+    if (!context && !vrDisplay) {
         std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
         return 1;
     }
@@ -1694,8 +1900,12 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "failed to load OpenGL\n");
         return 1;
     }
-    SDL_GL_SetSwapInterval(options.frames >= 0 ? 0 : 1);
+    if (context) {
+        SDL_GL_SetSwapInterval(options.frames >= 0 ? 0 : 1);
+    }
+#ifndef __ANDROID__
     SDL_StartTextInput();
+#endif
     SDL_ShowCursor(SDL_DISABLE);
     dx::vm::setCriticalHandler([window](const std::string& message) {
         std::fprintf(stderr, "Critical Error: %s\n", message.c_str());
@@ -1739,6 +1949,9 @@ int main(int argc, char** argv)
     int result = 0;
     try {
         Game game(window, options);
+        if (vrDisplay) {
+            game.startVr(*vrDisplay);
+        }
         if (!game.start()) {
             std::fprintf(stderr, "failed to start game\n");
             result = 1;
@@ -1751,7 +1964,10 @@ int main(int argc, char** argv)
         result = 1;
     }
     dx::audio::shutdown();
-    SDL_GL_DeleteContext(context);
+    vrDisplay.reset();
+    if (context) {
+        SDL_GL_DeleteContext(context);
+    }
     SDL_DestroyWindow(window);
     SDL_Quit();
     return result;

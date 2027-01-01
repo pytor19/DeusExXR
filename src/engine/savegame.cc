@@ -47,7 +47,7 @@ namespace dx {
 
             std::filesystem::path defaultRoot()
             {
-                return config::userDirectory() / "Save";
+                return config::saveDirectory();
             }
 
             bool classNamed(const UClass* cls, std::initializer_list<const char*> names)

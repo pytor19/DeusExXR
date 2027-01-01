@@ -1018,6 +1018,22 @@ namespace dx::audio {
         return true;
     }
 
+    void suspend()
+    {
+        State& s = state();
+        if (s.active && !s.offline) {
+            ma_device_stop(&s.device);
+        }
+    }
+
+    void resume()
+    {
+        State& s = state();
+        if (s.active && !s.offline) {
+            ma_device_start(&s.device);
+        }
+    }
+
     void shutdown()
     {
         State& s = state();

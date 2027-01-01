@@ -2,8 +2,10 @@
 #include "core/config.h"
 #include "core/natives.h"
 #include "core/objects.h"
+#include "deusex/script_additions.h"
 #include "engine/actor.h"
 #include "engine/console.h"
+#include "engine/gamepad_input.h"
 #include "engine/ipdrv.h"
 #include "engine/mesh.h"
 #include "engine/props_consys.h"
@@ -34,6 +36,7 @@ namespace dx::engine {
         extension::registerNatives();
         registerDeusExNatives();
         registerIpDrvNatives();
+        additions::registerNatives();
         objects::initialize(root);
     }
 
@@ -49,6 +52,7 @@ namespace dx::engine {
         for (const char* package : packages) {
             objects::loadPackage(Name(package));
         }
+        console::startDxController();
         bindProps_engine();
         bindProps_fire();
         bindProps_extension();

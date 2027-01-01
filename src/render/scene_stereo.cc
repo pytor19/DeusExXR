@@ -1,6 +1,7 @@
 // Draws both eyes of a headset in one pass. The scene is gathered once, for a view from the middle of the head, and
 // the graphics card draws every triangle into both pictures. What each eye can see is still worked out for that eye.
 
+#include "engine/props_engine.h"
 #include "render/gl_math.h"
 #include "render/scene_renderer.h"
 
@@ -10,6 +11,10 @@
 #include <limits>
 
 namespace dx {
+    namespace {
+        constexpr float eyeNearPlane = 4.0f;
+    }
+
     bool SceneRenderer::setBothEyes(bool on)
     {
         return device->setBothEyes(on);
@@ -273,5 +278,207 @@ namespace dx {
         x = (seen.y / seen.x - eye.tanLeft) / (eye.tanRight - eye.tanLeft) * width;
         y = (eye.tanUp - seen.z / seen.x) / (eye.tanUp - eye.tanDown) * height;
         return true;
+    }
+
+    // Animated lights and textures already advanced for the first picture of the frame.
+    void SceneRenderer::startPicture(int width, int height)
+    {
+        lightDelta = 0;
+        frameWidth = std::max(width, 1);
+        frameHeight = std::max(height, 1);
+        viewAspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
+        device->setViewport(0, 0, frameWidth, frameHeight);
+        device->setDepthWrite(true);
+        device->clear(true, true, 1.0f);
+        device->beginCanvas(frameWidth, frameHeight);
+    }
+
+    void SceneRenderer::beginSecondEye(int width, int height)
+    {
+        secondEye = true;
+        startPicture(width, height);
+    }
+
+    void SceneRenderer::beginSheet(int width, int height)
+    {
+        secondEye = false;
+        device->setLayerAlpha(true);
+        drawingSheet = true;
+        startPicture(width, height);
+    }
+
+    void SceneRenderer::endSheet()
+    {
+        device->flushCanvas();
+        device->setLayerAlpha(false);
+        drawingSheet = false;
+        device->setBlend(BlendMode::Opaque);
+    }
+
+    float SceneRenderer::meshDetail() const
+    {
+        const float detail = static_cast<float>(static_cast<double>(frameWidth) * 0.00109375 + 0.3);
+        return eyeView ? detail * eyeMeshDetail : detail;
+    }
+
+    void SceneRenderer::drawEyeActor(UObject* actor, const EyeView& eye, bool mirrored)
+    {
+        eyeView = &eye;
+        mirrorsMesh = mirrored;
+        drawActorOverlay(actor, eye.location, Rotator {}, 90.0f, false);
+        mirrorsMesh = false;
+        eyeView = nullptr;
+    }
+
+    void SceneRenderer::drawEyeBeam(const Vector& from, const Vector& to, const Vector& color, const EyeView& eye)
+    {
+        const Vector along = to - from;
+        const float length = along.size();
+        if (length < 1.0f || frameWidth <= 0) {
+            return;
+        }
+        // Never thinner than about a pixel to each side, so that it does not break up far away.
+        const float pixel = (eye.tanRight - eye.tanLeft) / static_cast<float>(frameWidth);
+        constexpr int steps = 24;
+        Vector middle[steps + 1];
+        Vector side[steps + 1];
+        for (int i = 0; i <= steps; i++) {
+            // Shorter pieces near the gun, where the width changes fastest.
+            const float part = static_cast<float>(i) / static_cast<float>(steps);
+            middle[i] = from + along * (part * part);
+            const Vector toEye = eye.location - middle[i];
+            const Vector across { along.y * toEye.z - along.z * toEye.y, along.z * toEye.x - along.x * toEye.z, along.x * toEye.y - along.y * toEye.x };
+            const float size = across.size();
+            const float half = std::max(0.08f, toEye.size() * pixel * 1.25f);
+            side[i] = size > 0.001f ? across * (half / size) : Vector {};
+        }
+        std::vector<GlowPoint> triangles;
+        triangles.reserve(steps * 12);
+        auto add = [&](int i, float edge) {
+            triangles.push_back({ middle[i] + side[i] * edge, edge == 0.0f ? color : Vector {} });
+        };
+        for (int i = 0; i < steps; i++) {
+            for (const float edge : { -1.0f, 1.0f }) {
+                add(i, 0);
+                add(i, edge);
+                add(i + 1, edge);
+                add(i, 0);
+                add(i + 1, edge);
+                add(i + 1, 0);
+            }
+        }
+        drawEyeGlow(triangles, eye);
+    }
+
+    void SceneRenderer::drawEyeGlow(const std::vector<GlowPoint>& triangles, const EyeView& eye, bool throughWalls)
+    {
+        if (triangles.empty() || frameWidth <= 0) {
+            return;
+        }
+        device->flushCanvas();
+        eyeView = &eye;
+        const View view = makeView(eye.location, eye.axes, 90.0f, eyeNearPlane);
+        eyeView = nullptr;
+        std::vector<GLVertex> vertices(triangles.size());
+        for (size_t i = 0; i < triangles.size(); i++) {
+            const GlowPoint& point = triangles[i];
+            vertices[i].x = point.place.x;
+            vertices[i].y = point.place.y;
+            vertices[i].z = point.place.z;
+            vertices[i].r = point.color.x;
+            vertices[i].g = point.color.y;
+            vertices[i].b = point.color.z;
+        }
+        device->setViewport(0, 0, frameWidth, frameHeight);
+        device->useShader();
+        device->setViewProj(view.viewProj, view.viewProj2);
+        device->setPan(0, 0);
+        device->setScale(1, 1);
+        device->setTint(1, 1, 1, 1);
+        device->setClipPlanes(nullptr, 0);
+        device->setCulling(false);
+        device->setDepthTest(!throughWalls);
+        device->setDepthFunc(DepthFunc::LessEqual);
+        device->setFlags(0);
+        device->setBlend(BlendMode::Translucent);
+        device->draw(vertices, Primitive::Triangles);
+        device->setBlend(BlendMode::Opaque);
+        device->setDepthTest(false);
+    }
+
+    void SceneRenderer::tintEye(UTexture* texture, const EyeView& eye)
+    {
+        if (!texture || !texture->data) {
+            return;
+        }
+        // The same directions get the same part of the texture in both eyes, so it seems far away.
+        constexpr float reach = 1.4f;
+        const float width = static_cast<float>(bitmap::USize(texture)) / (2.0f * reach);
+        const float height = static_cast<float>(bitmap::VSize(texture)) / (2.0f * reach);
+        device->flushCanvas();
+        const EyeView& first = eye.eyes ? eye.eyes[0] : eye;
+        const EyeView& second = eye.eyes ? eye.eyes[1] : eye;
+        // Both pictures get the same tile, which reaches over what either of them shows.
+        const float left = std::min(first.tanLeft, second.tanLeft);
+        const float right = std::max(first.tanRight, second.tanRight);
+        const float up = std::max(first.tanUp, second.tanUp);
+        const float down = std::min(first.tanDown, second.tanDown);
+        const float across = static_cast<float>(frameWidth) / (first.tanRight - first.tanLeft);
+        const float along = static_cast<float>(frameHeight) / (first.tanUp - first.tanDown);
+        device->shiftRightEye((first.tanLeft - second.tanLeft) * across, (second.tanUp - first.tanUp) * along);
+        device->canvas().drawTile(texture, (left - first.tanLeft) * across, (first.tanUp - up) * along, (right - left) * across, (up - down) * along,
+            (left + reach) * width, (reach - up) * height, (right - left) * width, (up - down) * height, {}, BlendStyle::Modulated, true);
+        device->shiftRightEye(0, 0);
+    }
+
+    void SceneRenderer::tintEye(const Vector& strength)
+    {
+        // The canvas leaves out colours when it modulates.
+        drawFullScreen(strength.x * 0.5f, strength.y * 0.5f, strength.z * 0.5f, 1.0f, BlendMode::Modulated);
+    }
+
+    void SceneRenderer::clearEyeDepth()
+    {
+        device->flushCanvas();
+        device->setDepthWrite(true);
+        device->clear(false, true, 1.0f);
+    }
+
+    // Damage and pickups colour the whole view: a share of it stays, and light is added.
+    void SceneRenderer::drawScreenFlash(const Vector& scale, const Vector& fog)
+    {
+        const float cover = 1.0f - std::clamp(scale.x, 0.0f, 1.0f);
+        const Vector light { std::clamp(fog.x, 0.0f, 1.0f), std::clamp(fog.y, 0.0f, 1.0f), std::clamp(fog.z, 0.0f, 1.0f) };
+        if (cover > 0.001f || light.x > 0.001f || light.y > 0.001f || light.z > 0.001f) {
+            drawFullScreen(light.x, light.y, light.z, cover, BlendMode::Highlight);
+        }
+    }
+
+    void SceneRenderer::drawFullScreen(float red, float green, float blue, float alpha, BlendMode blend)
+    {
+        device->flushCanvas();
+        device->setViewport(0, 0, frameWidth, frameHeight);
+        device->useShader();
+        device->setViewProj(orthoMatrix(static_cast<float>(frameWidth), static_cast<float>(frameHeight)));
+        device->setPan(0, 0);
+        device->setScale(1, 1);
+        device->setTint(1, 1, 1, 1);
+        device->setClipPlanes(nullptr, 0);
+        device->setDepthTest(false);
+        device->setCulling(false);
+        device->setFlags(0);
+        device->setBlend(blend);
+        std::vector<GLVertex> corners(6);
+        for (size_t i = 0; i < corners.size(); i++) {
+            GLVertex& corner = corners[i];
+            corner.x = i == 1 || i == 2 || i == 4 ? static_cast<float>(frameWidth) : 0.0f;
+            corner.y = i == 2 || i == 4 || i == 5 ? static_cast<float>(frameHeight) : 0.0f;
+            corner.r = red;
+            corner.g = green;
+            corner.b = blue;
+            corner.a = alpha;
+        }
+        device->draw(corners, Primitive::Triangles);
+        device->setBlend(BlendMode::Opaque);
     }
 }

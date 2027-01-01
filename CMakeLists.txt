@@ -30,8 +30,20 @@ ProcessorCount(CPU_COUNT)
 
 # Project options
 option(SKIP_QA "Skip clang-tidy and clang-format for faster builds" OFF)
+option(DEUSEXXR_PCVR "Build DeusExXR for PC headsets (Windows, Visual Studio)" OFF)
+set(DEUSEXXR_VERSION "0.3.0-alpha")
 option(SKIP_UT "Skip unit tests faster builds" OFF)
 set(DEUSEX_GAME_DATA "${CMAKE_SOURCE_DIR}/game-data" CACHE PATH "Path to the original Deus Ex game data")
+
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc> /utf-8 /MP)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    # Keeps the folder it was built in out of the program.
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/" DEUSEX_SOURCE_PREFIX)
+    add_compile_options("/d1trimfile:${DEUSEX_SOURCE_PREFIX}")
+    # No extra Visual C++ files have to be installed with the game.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 # Dependencies
 set(BUILD_SHARED_LIBS OFF)
@@ -51,6 +63,9 @@ endif()
 if(EMSCRIPTEN)
     add_library(glad INTERFACE)
     target_include_directories(glad SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/cmake/emscripten)
+elseif(ANDROID)
+    add_library(glad INTERFACE)
+    target_include_directories(glad SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/cmake/android)
 else()
     add_library(glad STATIC ${CMAKE_SOURCE_DIR}/vendor/glad-gl33/src/gl.c)
     target_include_directories(glad SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/vendor/glad-gl33/include)
@@ -61,8 +76,9 @@ add_library(miniaudio STATIC ${CMAKE_SOURCE_DIR}/vendor/miniaudio/miniaudio.c)
 target_include_directories(miniaudio SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/vendor/miniaudio)
 target_compile_definitions(miniaudio PUBLIC MA_NO_ENCODING MA_NO_GENERATION)
 find_package(Threads REQUIRED)
-target_link_libraries(miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS} m)
+target_link_libraries(miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS} $<$<NOT:$<BOOL:${MSVC}>>:m>)
 
+if(NOT ANDROID AND NOT DEUSEXXR_PCVR)
 # Dear ImGui
 add_library(imgui STATIC
     ${CMAKE_SOURCE_DIR}/vendor/imgui/imgui.cpp
@@ -85,6 +101,7 @@ endif()
 add_library(imguizmo STATIC ${CMAKE_SOURCE_DIR}/vendor/imguizmo/ImGuizmo.cpp)
 target_include_directories(imguizmo SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/vendor/imguizmo)
 target_link_libraries(imguizmo PUBLIC imgui)
+endif()
 
 # stb_image
 add_library(stb_image STATIC ${CMAKE_SOURCE_DIR}/vendor/stb/stb_image.c)
@@ -92,7 +109,7 @@ target_include_directories(stb_image SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/vendor/st
 
 # GameNetworkingSockets
 set(DX_NETWORKING OFF)
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT DEUSEXXR_PCVR)
     set(DX_NETWORKING ON)
 
     if(WIN32)
@@ -112,9 +129,11 @@ if(NOT EMSCRIPTEN)
     add_subdirectory(${CMAKE_SOURCE_DIR}/vendor/GameNetworkingSockets SYSTEM)
 endif()
 
+if(NOT SKIP_UT)
 # Catch
 add_library(Catch2 STATIC ${CMAKE_SOURCE_DIR}/vendor/catch-3.16.0/catch_amalgamated.cpp)
 target_include_directories(Catch2 SYSTEM PUBLIC ${CMAKE_SOURCE_DIR}/vendor/catch-3.16.0)
+endif()
 
 # Add targets
 add_subdirectory(src)

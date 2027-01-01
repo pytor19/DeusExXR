@@ -85,6 +85,13 @@ namespace dx {
             }
             break;
         }
+        if (shader.usesLayerAlpha()) {
+            if (mode == BlendMode::Translucent) {
+                flags |= SHADER_LayerGlow;
+            } else if (mode == BlendMode::Modulated) {
+                flags |= SHADER_LayerTint;
+            }
+        }
         shader.setFlags(flags);
         shader.setBlend(mode);
         shader.bindTexture(currentTexture);

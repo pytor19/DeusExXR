@@ -13,6 +13,7 @@ namespace dx {
         bool key(uint8_t key, uint8_t action, float delta);
         void readInput(UObject* player, float deltaSeconds);
         void resetInput(UObject* player);
+        void releaseAllKeys();
         std::string binding(uint8_t key);
         std::string keyName(uint8_t key);
         uint8_t keyFromName(const std::string& name);

@@ -7,6 +7,7 @@
 #include "core/url.h"
 #include "core/vm.h"
 #include "deusex/deusex.h"
+#include "deusex/script_changes.h"
 #include "engine/ai.h"
 #include "engine/actor.h"
 #include "engine/anim.h"
@@ -15,6 +16,7 @@
 #include "engine/net.h"
 #include "engine/props_deusex.h"
 #include "engine/resources.h"
+#include "engine/rumble_hooks.h"
 #include "engine/savegame.h"
 
 #include <algorithm>
@@ -27,7 +29,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#ifndef _MSC_VER
 #include <unistd.h>
+#endif
 
 namespace dx {
     World* World::current = nullptr;
@@ -492,6 +496,7 @@ namespace dx {
                 }
             }
         }
+        additions::applyChanges();
         deusex::levelLoaded(*this);
         if (restored) {
             savegame::levelRestored(*this);
@@ -1260,6 +1265,13 @@ namespace dx {
 
         if (isPawn(a)) {
             if (pawn::bIsPlayer(a) && role >= ROLE_AutonomousProxy) {
+                const auto& heavyStep = rumbleHooks().onHeavyStep;
+                if (heavyStep && a == localPlayer && a->cls->findProperty(Name("JoltMagnitude")) && deusexplayer::JoltMagnitude(a) != 0) {
+                    if (actor::Physics(a) == PHYS_Walking) {
+                        heavyStep(std::fabs(deusexplayer::JoltMagnitude(a)));
+                    }
+                    deusexplayer::JoltMagnitude(a) = 0;
+                }
                 static const Name nameUpdateEyeHeight("UpdateEyeHeight");
                 vm::Call eyeHeight(a, nameUpdateEyeHeight);
                 if (eyeHeight.valid()) {

@@ -10,6 +10,7 @@
 #include "engine/net.h"
 #include "engine/resources.h"
 #include "engine/world.h"
+#include "engine/spawn_hooks.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,7 +107,8 @@ namespace dx {
             Rotator rotation = vm::getOpt<Rotator>(stack, actor::Rotation(self));
             vm::finish(stack);
             UObject* spawned = nullptr;
-            if (cls && World::current) {
+            const bool wanted = !cls || !spawnHooks().place || spawnHooks().place(self, cls, location, rotation);
+            if (cls && wanted && World::current) {
                 spawned = world().spawn(cls, owner, Name(), location, rotation, nullptr, false, actor::Instigator(self));
             }
             if (spawned) {

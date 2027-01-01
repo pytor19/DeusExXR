@@ -92,6 +92,7 @@ uniform sampler2D uLightmap;
 uniform int uFlags;
 uniform vec4 uTint;
 uniform int uLightCount;
+uniform float uGamma;
 uniform vec4 uLightPosition[32];
 uniform vec4 uLightColor[32];
 uniform vec4 uLightDirection[32];
@@ -199,7 +200,20 @@ void main()
     {
         color.rgb += texel.rgb * uTint.rgb * dynamic * 2.0;
     }
-    fragColor = vec4(clamp(color.rgb + vFog, 0.0, 1.0), color.a);
+    vec3 finished = clamp(color.rgb + vFog, 0.0, 1.0);
+    if (uGamma != 1.0)
+    {
+        finished = pow(max(finished, vec3(1e-5)), vec3(uGamma));
+    }
+    if ((uFlags & 512) != 0)
+    {
+        color.a = dot(finished, vec3(1.0 / 3.0));
+    }
+    else if ((uFlags & 1024) != 0)
+    {
+        color.a = 1.0 - min(dot(finished, vec3(2.0 / 3.0)), 1.0);
+    }
+    fragColor = vec4(finished, color.a);
 }
 )";
 
@@ -482,6 +496,7 @@ void main()
             location.clipPlanes = glGetUniformLocation(program, "uClipPlanes");
             location.clipCount = glGetUniformLocation(program, "uClipCount");
             location.occlusion = glGetUniformLocation(program, "uOcclusion");
+            location.gamma = glGetUniformLocation(program, "uGamma");
             glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "uTexture"), 0);
             glUniform1i(glGetUniformLocation(program, "uLightmap"), 1);
@@ -599,6 +614,22 @@ void main()
         glUniform4fv(location.clipPlanes, 8, state.clipPlanes);
         glUniform1i(location.clipCount, state.clipCount);
         glUniform1f(location.occlusion, state.occlusion);
+        sendGamma();
+    }
+
+    // What darkens or lightens the picture behind it is not a colour itself.
+    void UberShader::sendGamma() const
+    {
+        glUniform1f(locations[current].gamma, state.modulated ? 1.0f : state.gamma);
+    }
+
+    void UberShader::setGamma(float exponent)
+    {
+        if (state.gamma != exponent) {
+            state.gamma = exponent;
+            stale[1 - current] = true;
+            sendGamma();
+        }
     }
 
     void UberShader::sendViewProj() const
@@ -694,6 +725,13 @@ void main()
 
     void UberShader::setBlend(BlendMode mode)
     {
+        if (const bool modulated = mode == BlendMode::Modulated; modulated != state.modulated) {
+            state.modulated = modulated;
+            if (state.gamma != 1.0f) {
+                stale[1 - current] = true;
+                sendGamma();
+            }
+        }
         switch (mode) {
         case BlendMode::Opaque:
         case BlendMode::Masked:
@@ -703,16 +741,27 @@ void main()
         case BlendMode::Translucent:
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+            if (layerAlpha) {
+                glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDepthMask(GL_FALSE);
             break;
         case BlendMode::Modulated:
             glEnable(GL_BLEND);
-            glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);
+            // Textures keep their first palette colour at zero opacity. Leave the opacity of the picture alone,
+            // or the corners of a shadow become holes in it.
+            glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ZERO, GL_ONE);
+            if (layerAlpha) {
+                glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDepthMask(GL_FALSE);
             break;
         case BlendMode::Alpha:
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            if (layerAlpha) {
+                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
             glDepthMask(GL_FALSE);
             break;
         case BlendMode::Highlight:

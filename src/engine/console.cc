@@ -6,6 +6,7 @@
 #include "core/url.h"
 #include "core/vm.h"
 #include "engine/actor.h"
+#include "engine/gamepad_input.h"
 #include "engine/input.h"
 #include "engine/net.h"
 #include "engine/resources.h"
@@ -18,7 +19,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <optional>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace dx {
@@ -43,10 +46,18 @@ namespace dx {
                 std::vector<Alias> aliases;
                 std::array<std::string, 256> keyNames;
                 uint8_t action = IST_None;
+                uint8_t key = IK_None;
                 float delta = 0;
+                // A stick says how far it is pushed, and not how far it has moved like a mouse.
+                std::map<float*, float> sticks;
                 bool inAlias = false;
                 bool loaded = false;
             };
+
+            bool isStick(uint8_t key)
+            {
+                return key == IK_JoyX || key == IK_JoyY || key == IK_JoyZ || key == IK_JoyR || key == IK_JoyU || key == IK_JoyV;
+            }
 
             InputState& input()
             {
@@ -95,6 +106,12 @@ namespace dx {
                         text = text.substr(3);
                     }
                     state.keyNames[i] = text;
+                }
+                const std::pair<uint8_t, const char*> pad[] = { { IK_JoyPovUp, "JoyPovUp" }, { IK_JoyPovDown, "JoyPovDown" }, { IK_JoyPovLeft, "JoyPovLeft" }, { IK_JoyPovRight, "JoyPovRight" } };
+                for (const auto& [code, name] : pad) {
+                    if (state.keyNames[code].empty() || state.keyNames[code].rfind("Unknown", 0) == 0) {
+                        state.keyNames[code] = name;
+                    }
                 }
             }
 
@@ -178,7 +195,9 @@ namespace dx {
                         float speed = 1.0f;
                         parseFloatOption(variableRest, "Speed=", speed);
                         float& axis = *reinterpret_cast<float*>(address);
-                        if (state.action == IST_Axis) {
+                        if (state.action == IST_Axis && isStick(state.key)) {
+                            state.sticks[&axis] += 0.01f * state.delta * speed;
+                        } else if (state.action == IST_Axis) {
                             axis += 0.01f * state.delta * speed;
                         } else if (state.action == IST_Hold) {
                             axis += state.delta * speed;
@@ -303,6 +322,9 @@ namespace dx {
             std::string word = firstToken(command, rest);
             if (word.empty()) {
                 return {};
+            }
+            if (const std::optional<std::string> answer = gamepadCommand(word, rest)) {
+                return *answer;
             }
             World* world = World::current;
             if (iequals(word, "servertravel") && world && world->netMode != NM_Standalone) {
@@ -669,6 +691,15 @@ namespace dx {
                     state.bindings[code] = value;
                 }
             }
+            // DXController gives the buttons their meaning itself.
+            const bool dxController = objects::findClass("DXController.ControllerConsole") != nullptr;
+            for (size_t code = 0; code < state.bindings.size(); code++) {
+                const char* command = gamepadBinding(static_cast<uint8_t>(code));
+                if (command && (dxController || state.bindings[code].empty())) {
+                    state.bindings[code] = command;
+                }
+            }
+            reloadGamepadSettings();
             state.loaded = true;
         }
 
@@ -691,11 +722,14 @@ namespace dx {
             }
             uint8_t savedAction = state.action;
             float savedDelta = state.delta;
+            uint8_t savedKey = state.key;
+            state.key = code;
             state.action = action;
             state.delta = delta;
             execInputCommands(state.bindings[code]);
             state.action = savedAction;
             state.delta = savedDelta;
+            state.key = savedKey;
             return true;
         }
 
@@ -715,14 +749,30 @@ namespace dx {
             float scale = deltaSeconds != -1.0f ? 20.0f / deltaSeconds : 0.0f;
             for (UProperty* property : player->cls->properties) {
                 if ((property->propertyFlags & CPF_Input) && property->type == PropType::Float) {
-                    *reinterpret_cast<float*>(player->data + property->offset) *= scale;
+                    float& value = *reinterpret_cast<float*>(player->data + property->offset);
+                    value *= scale;
+                    if (const auto stick = state.sticks.find(&value); stick != state.sticks.end() && deltaSeconds != -1.0f) {
+                        value += stick->second * 300.0f;
+                    }
                 }
             }
+            state.sticks.clear();
+        }
+
+        void releaseAllKeys()
+        {
+            for (size_t i = 0; i < 256; i++) {
+                if (input().down[i]) {
+                    key(static_cast<uint8_t>(i), IST_Release, 0.0f);
+                }
+            }
+            resetInput(currentPlayer());
         }
 
         void resetInput(UObject* player)
         {
             InputState& state = input();
+            state.sticks.clear();
             state.down.fill(false);
             if (!player || !player->cls) {
                 return;

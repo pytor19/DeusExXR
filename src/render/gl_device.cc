@@ -113,7 +113,7 @@ namespace dx {
         }
         GLbitfield mask = 0;
         if (color) {
-            glClearColor(0, 0, 0, 1);
+            glClearColor(0, 0, 0, layerAlpha ? 0.0f : 1.0f);
             mask |= GL_COLOR_BUFFER_BIT;
         }
         if (depth) {
@@ -231,6 +231,29 @@ namespace dx {
     void GLRenderDevice::setViewProj(const Mat4& left, const Mat4& right)
     {
         shader->setViewProj(left, right);
+    }
+
+    void GLRenderDevice::setLayerAlpha(bool enabled)
+    {
+        layerAlpha = enabled;
+        shader->setLayerAlpha(enabled);
+    }
+
+    void GLRenderDevice::makeOpaque(int x, int y, int width, int height)
+    {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x, y, width, height);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        setColorWrite(true);
+        glDisable(GL_SCISSOR_TEST);
+    }
+
+    void GLRenderDevice::setShaderGamma(float exponent)
+    {
+        canvasImpl->flush();
+        shader->setGamma(exponent);
     }
 
     bool GLRenderDevice::setBothEyes(bool on)

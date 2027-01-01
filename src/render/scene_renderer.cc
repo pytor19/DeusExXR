@@ -318,6 +318,7 @@ namespace dx {
             time = now - startTime;
         }
         currentTime = viewportTime >= 0 ? viewportTime : time;
+        secondEye = false;
         lightDelta = lastFrameTime < 0 ? 0 : std::clamp(static_cast<int32_t>((currentTime - lastFrameTime) * 768.0), 0, 255);
         lastFrameTime = currentTime;
         lightFrameCount++;
@@ -326,7 +327,7 @@ namespace dx {
         frameHeight = std::max(height, 1);
         viewAspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
         device->beginTextureFrame(currentTime);
-        offscreen = device->drawingToWindow() && std::abs(gammaExponent - 1.0f) >= 0.0001f;
+        offscreen = !options.headset && device->drawingToWindow() && std::abs(gammaExponent - 1.0f) >= 0.0001f;
         if (offscreen) {
             device->bindGammaTarget(frameWidth, frameHeight);
         }
@@ -347,6 +348,10 @@ namespace dx {
         float exponent = 1.0f / (2.5f * std::max(brightness, 0.01f));
         gammaExponent = exponent;
         device->flushCanvas();
+        if (options.headset) {
+            device->setShaderGamma(exponent);
+            return;
+        }
         if (offscreen) {
             offscreen = false;
             device->resolveGamma(frameWidth, frameHeight, exponent);
@@ -526,8 +531,8 @@ namespace dx {
             occludeSides(view, open, openRight);
             return;
         }
-        SpanBuffer& spans = view.rightSide ? rightSpans : this->spans;
-        std::vector<ScreenSpan>& scratchSpans = view.rightSide ? rightScratchSpans : this->scratchSpans;
+        SpanBuffer& sideSpans = view.rightSide ? rightSpans : spans;
+        std::vector<ScreenSpan>& sideScratch = view.rightSide ? rightScratchSpans : scratchSpans;
         std::shared_ptr<ViewVisibility> visibility = freshVisibility();
         view.visibility = visibility;
         UModel* model = levelData.model;
@@ -542,9 +547,9 @@ namespace dx {
         const int gridWidth = std::max(viewportWidth / step, 1);
         const int gridHeight = std::max(viewportHeight / step, 1);
         if (open) {
-            spans.reset(gridWidth, gridHeight, *open);
+            sideSpans.reset(gridWidth, gridHeight, *open);
         } else {
-            spans.reset(gridWidth, gridHeight);
+            sideSpans.reset(gridWidth, gridHeight);
         }
         const Vector& eye = view.location;
         const Coords& axes = view.axes;
@@ -598,7 +603,7 @@ namespace dx {
             float bottom = std::numeric_limits<float>::lowest();
             for (const Vector& corner : corners) {
                 if ((corner - eye).dot(axes.xAxis) < sceneNearPlane) {
-                    return spans.rectVisible(0, 0, gridWidth, gridHeight);
+                    return sideSpans.rectVisible(0, 0, gridWidth, gridHeight);
                 }
                 ScreenPoint point = project(corner);
                 left = std::min(left, point.x);
@@ -610,7 +615,7 @@ namespace dx {
             right = std::clamp(right, -1.0f, static_cast<float>(gridWidth) + 1.0f);
             top = std::clamp(top, -1.0f, static_cast<float>(gridHeight) + 1.0f);
             bottom = std::clamp(bottom, -1.0f, static_cast<float>(gridHeight) + 1.0f);
-            return spans.rectVisible(static_cast<int32_t>(std::floor(left)) - 1, static_cast<int32_t>(std::floor(top)) - 1, static_cast<int32_t>(std::ceil(right)) + 1, static_cast<int32_t>(std::ceil(bottom)) + 1);
+            return sideSpans.rectVisible(static_cast<int32_t>(std::floor(left)) - 1, static_cast<int32_t>(std::floor(top)) - 1, static_cast<int32_t>(std::ceil(right)) + 1, static_cast<int32_t>(std::ceil(bottom)) + 1);
         };
         bool mirrorsActive = view.recursion < MaxFrameRecursion - 1;
         const std::vector<BspNode>& nodes = model->nodes;
@@ -673,17 +678,17 @@ namespace dx {
             }
             int32_t mirror = mirrorsActive && (flags & PF_Mirrored) ? levelData.nodeMirror[static_cast<size_t>(index)] : -1;
             bool backdrop = (flags & PF_FakeBackdrop) && levelData.hasBackdrop;
-            scratchSpans.clear();
-            if (!spans.polygonVisible(screen, count, (mirror >= 0 || backdrop) ? &scratchSpans : nullptr)) {
+            sideScratch.clear();
+            if (!sideSpans.polygonVisible(screen, count, (mirror >= 0 || backdrop) ? &sideScratch : nullptr)) {
                 return;
             }
             visibility->nodes.push_back(index);
             visibility->nodeSequence.push_back(sequence++);
             if (mirror >= 0) {
                 std::vector<ScreenSpan>& target = visibility->mirrorSpans[static_cast<size_t>(mirror)];
-                target.insert(target.end(), scratchSpans.begin(), scratchSpans.end());
+                target.insert(target.end(), sideScratch.begin(), sideScratch.end());
             } else if (backdrop) {
-                visibility->backdropSpans.insert(visibility->backdropSpans.end(), scratchSpans.begin(), scratchSpans.end());
+                visibility->backdropSpans.insert(visibility->backdropSpans.end(), sideScratch.begin(), sideScratch.end());
             }
             bool occluder = mirror >= 0 || backdrop || !(flags & (PF_Masked | PF_Translucent | PF_Modulated | PF_Invisible | PF_Portal));
             if (occluder && (side > 0 || twoSided)) {
@@ -699,7 +704,7 @@ namespace dx {
         };
         std::vector<std::pair<int32_t, int32_t>> stack;
         stack.emplace_back(0, 0);
-        while (!stack.empty() && !spans.full()) {
+        while (!stack.empty() && !sideSpans.full()) {
             auto [index, stage] = stack.back();
             stack.pop_back();
             const BspNode& node = nodes[static_cast<size_t>(index)];
@@ -731,7 +736,7 @@ namespace dx {
             }
             size_t offset = 0;
             for (int32_t count : pendingCounts) {
-                spans.occlude(pendingPoints.data() + offset, count);
+                sideSpans.occlude(pendingPoints.data() + offset, count);
                 offset += static_cast<size_t>(count);
             }
             int32_t farChild = front ? node.back : node.front;
@@ -2570,7 +2575,7 @@ namespace dx {
         MeshTransform transform;
         transform.origin = actor::Location(actor) + actor::PrePivot(actor);
         transform.x = rotation.xAxis * drawScale;
-        transform.y = rotation.yAxis * drawScale;
+        transform.y = rotation.yAxis * (mirrorsMesh ? -drawScale : drawScale);
         transform.z = rotation.zAxis * drawScale;
         std::vector<Vector> world;
         drawMeshWith(actor, actor, mesh, animSource, transform, view, &world);
@@ -2645,7 +2650,7 @@ namespace dx {
             doMorph = lodMesh->lodMorph > 0.0f;
             float fovBias = static_cast<float>(std::tan(static_cast<double>(view.fov) * 0.008726646259971648));
             float meshVertLod = static_cast<float>(lodMesh->modelVerts) * 0.003f + 0.25f;
-            float resFactor = static_cast<float>(static_cast<double>(frameWidth) * 0.00109375 + 0.3);
+            float resFactor = meshDetail();
             float z = (actor::Location(actor) - view.location).dot(view.axes.xAxis);
             float dist = std::max(z - lodMesh->lodZDisplace, 1.0f);
             float den = 0.25f * lodMesh->lodStrength * dist * meshVertLod * fovBias;
@@ -3641,7 +3646,10 @@ namespace dx {
             buildLevel(level, actors);
         }
         bool fullFrame = x == 0 && y == 0 && width == frameWidth && height == frameHeight;
-        sceneFrame++;
+        // Both eyes show the same moment, so the second reuses the actors prepared for the first.
+        if (!secondEye) {
+            sceneFrame++;
+        }
         collectLights(actors);
         collectDynamicLights(eyeView ? eyeView->headLocation : location);
         int bottom = frameHeight - y - height;
@@ -3696,6 +3704,9 @@ namespace dx {
         }
         device->setCulling(false);
         device->setDepthTest(false);
+        if (drawingSheet) {
+            device->makeOpaque(x, bottom, width, height);
+        }
         if (!fullFrame) {
             device->disableScissor();
             device->setViewport(0, 0, frameWidth, frameHeight);
@@ -3714,7 +3725,8 @@ namespace dx {
             device->setDepthWrite(true);
             device->clear(false, true, 1.0f);
         }
-        View view = makeView(viewLocation, viewRotation, fov, clearZ ? overlayNearPlane : sceneNearPlane);
+        const float nearPlane = clearZ ? overlayNearPlane : sceneNearPlane;
+        View view = eyeView ? makeView(viewLocation, eyeView->axes, fov, nearPlane) : makeView(viewLocation, viewRotation, fov, nearPlane);
         device->useShader();
         device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);

@@ -29,6 +29,9 @@ namespace dx {
         void setClipPlanes(const float* planes, int32_t count);
         void setOcclusion(float weight);
         void setBlend(BlendMode mode);
+        void setGamma(float exponent);
+        void setLayerAlpha(bool enabled) { layerAlpha = enabled; }
+        bool usesLayerAlpha() const { return layerAlpha; }
         void setDynamicLights(const std::vector<DynamicLight>& lights);
         void bindTexture(uint32_t texture);
         void bindLightmap(uint32_t texture);
@@ -56,6 +59,7 @@ namespace dx {
             int32_t clipPlanes = -1;
             int32_t clipCount = -1;
             int32_t occlusion = -1;
+            int32_t gamma = -1;
         };
 
         struct State {
@@ -73,6 +77,8 @@ namespace dx {
             float clipPlanes[32] = {};
             int32_t clipCount = 0;
             float occlusion = 0;
+            float gamma = 1;
+            bool modulated = false;
         };
 
         void setupAttributes();
@@ -81,6 +87,7 @@ namespace dx {
         void sendState();
         void buildPrograms();
         void sendViewProj() const;
+        void sendGamma() const;
         void swapPrograms();
 
         uint32_t programs[2] = {};
@@ -90,6 +97,7 @@ namespace dx {
         uint32_t restingPrograms[2] = {};
         Locations restingLocations[2];
         bool bothEyes = false;
+        bool layerAlpha = false;
         bool smoothLightmaps = false;
         float detailReach = 380.0f;
         int32_t current = 0;

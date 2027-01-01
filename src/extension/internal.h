@@ -50,6 +50,17 @@ namespace dx::extension {
         Canvas2D* frameCanvas = nullptr;
         std::array<bool, 256> keys {};
         int32_t keyboardGrabs = 0;
+        bool largeInterface = false;
+        bool aimMarksHidden = false;
+        bool backdropHidden = false;
+        bool dialogueOnTop = false;
+        bool cursorHidden = false;
+        float cutsceneDrop = 0;
+        bool cutscene = false;
+        bool choosingAnswer = false;
+        bool hidingCentreMarks = false;
+        bool aimMarkSeen = false;
+        Color aimMarkColor {};
         double time = 0;
         ViewportDrawer viewportDrawer;
         ActorDrawer actorDrawer;
@@ -58,6 +69,9 @@ namespace dx::extension {
     };
 
     State& state();
+
+    // Conversation text in a headset has an outline instead of a background.
+    bool isOutlined(UWindow* window);
 
     float virtualScale();
     float virtualHeight();
