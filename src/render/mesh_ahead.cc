@@ -273,6 +273,8 @@ namespace dx {
             cache.blendFrames[slot] = job.anim.blendFrames[slot];
         }
         cache.lodTarget = targetSubset;
+        // The triangles kept from before belong to the old shape.
+        cache.cacheable = false;
         cache.world.swap(world);
         cache.worldNormals.swap(worldNormals);
         cache.lodTriangles = triangleSource == &lodTriangles;
