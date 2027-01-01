@@ -428,6 +428,6 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 
 The OpenDE code and the VR code are under the [MIT licence](LICENSE). The app carries [all licence texts](android/app/src/main/assets/licenses/LICENSES.txt) with it.
 
-What was changed or found here that matters to OpenDE, OpenDE-Android and DXController is listed in [UPSTREAM.md](UPSTREAM.md).
+What was changed or found here that matters to OpenDE and DXController is listed in [UPSTREAM.md](UPSTREAM.md).
 
 This project was made with the help of AI tools.

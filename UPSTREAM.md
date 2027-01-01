@@ -5,10 +5,9 @@ DeusExXR is built from the work of others. This page is for their developers. It
 | Project | Version in this branch |
 | :--- | :--- |
 | [OpenDE](https://github.com/jarmitage99/OpenDE) | 1.0.7 (`1587467`) |
-| [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android) | `f73c8ab`, 5 commits after v0.7.1.1-beta |
 | [DXController](https://github.com/dsgls/DXController) | the source in `dxcontroller-src/`, unchanged |
 
-DeusExXR is made with the help of AI tools, and OpenDE and OpenDE-Android do not accept contributions made that way. So nothing here is sent to them. Each entry says what goes wrong and why, so that you can fix it in your own way, or leave it.
+DeusExXR is made with the help of AI tools, and OpenDE does not accept contributions made that way. So nothing here is sent to them. Each entry says what goes wrong and why, so that you can fix it in your own way, or leave it.
 
 "Seen" means that the problem showed up in play. "From the code" means that it follows from reading the original source. None of them was reproduced in a build of the original project, unless it says so.
 
@@ -18,7 +17,6 @@ Since this page was added, commits end with a line that names the project they m
 
 ```
 git log --grep="Affects: OpenDE$"
-git log --grep="Affects: OpenDE-Android"
 git log --grep="Affects: DXController"
 git log --grep="Affects: VR only"
 ```
@@ -29,7 +27,6 @@ To see everything that differs in one file, compare it with the original:
 
 ```
 git diff 1587467 master -- src/engine/physics.cc
-git diff f73c8ab master -- src/engine/world.cc
 ```
 
 ---
@@ -59,36 +56,6 @@ git diff f73c8ab master -- src/engine/world.cc
 - **What happens:** nothing in a normal window. It shows once the picture is drawn over something else.
 - **Why:** `BlendMode::Modulated` also multiplies the alpha channel, and these textures have zero alpha at their edges.
 - **Here:** `glBlendFuncSeparate` in `src/render/gl_shader.cc` leaves alpha alone. Commit `8f7ee6c`.
-
----
-
-## OpenDE-Android
-
-The entries under OpenDE are in OpenDE-Android too, except the first one, which is only about Windows.
-
-### Lasers and electric beams disappear for good
-
-- **What happens:** walk away from a laser or an electric arc and come back. It is gone until the level is loaded again. Seen on a Quest 3.
-- **Why:** on Android, `World::tick` sets `DistanceFromPlayer` for all actors only in the first frame. Later it is updated only for actors with a tick of their own. The scripts of these beams read it from another actor that has none, find it far away and stop.
-- **Here:** in `src/engine/world.cc`, the other actors take turns, an eighth of them in each frame. Commit `bc9e83b`.
-
-### Saves are deleted together with the app
-
-- **What happens:** removing the app also removes all saves.
-- **Why:** they are in the app's own external folder, which Android deletes with it.
-- **Here:** `saveDirectory()` in `src/core/config.cc` keeps them in the game folder, and copies older ones there once. Commit `52b1c8b`.
-
-### Distant surfaces seen through narrow gaps pop in
-
-- **What happens:** parts of a wall or floor behind a narrow opening are missing until you come closer. Seen in a headset, not checked on a phone.
-- **Why:** on Android, the grid that finds hidden surfaces is limited to 256 x 128, which is too coarse for narrow gaps in a large picture.
-- **Here:** a finer grid, only for headsets, in `src/render/scene_renderer.cc`. Commit `c356483`.
-
-### Only builds for Android
-
-- **What happens:** the desktop build stops with unknown names. Seen here.
-- **Why:** `src/engine/world.h` declares seven switches, such as `skipUnreferencedScrub`, only for Android, but `world.cc` uses them everywhere.
-- **Here:** they are declared everywhere. Commit `8f7ee6c`.
 
 ---
 

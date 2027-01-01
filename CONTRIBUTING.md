@@ -10,7 +10,6 @@ End every commit message with one of these lines, or with several:
 
 ```
 Affects: OpenDE
-Affects: OpenDE-Android
 Affects: DXController
 Affects: VR only
 ```
@@ -21,4 +20,4 @@ If you fix a problem that one of the other projects has too, also describe it in
 
 DeusExXR is made with the help of AI tools, and you may use them too. Please say so in your pull request, and check and test the result yourself.
 
-DeusExXR is based on [OpenDE](https://github.com/jarmitage99/OpenDE) and [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android). Neither accepts contributions made with AI, so do not send AI-made changes from here to them.
+DeusExXR is based on [OpenDE](https://github.com/jarmitage99/OpenDE). It does not accept contributions made with AI, so do not send AI-made changes from here to it.
