@@ -1353,6 +1353,7 @@ namespace dx {
 
     void World::cleanupDestroyed()
     {
+        spentEffects.release();
         if (!pendingCleanup) {
             return;
         }
@@ -1365,6 +1366,9 @@ namespace dx {
             }
             if (manager) {
                 manager->destroyActor(a);
+            }
+            if (a && a->handle >= runtimeStart && !objects::editorMode()) {
+                spentEffects.add(a);
             }
         }
         destroyedActors.clear();
