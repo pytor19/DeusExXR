@@ -1,11 +1,24 @@
-# How to Contribute
+# How to contribute
 
-Just send a PR, but make sure you test with real game data.
+Send a pull request to the `master` branch, and test it with real game data first. Say what you tested it on: Quest, PC VR or both.
 
-# AI Contributions Policy
+Not sure whether something fits? Ask in [Discussions](https://github.com/pytor19/DeusExXR/discussions).
 
-We do not accept contributions that had Artificial Intelligence, specifically Large Language Models or Image Diffusion Models involved in any step. We ask contributors to refrain from contributing code made with such tools.
+## Name the project a change matters to
 
-This includes, but isn't limited to GitHub Copilot, Zed AI, Cursor.dev's AI features and other "Coding Assistants", as well as full-on code generation through the likes of GitHub Copilot, ChatGPT and others.
+End every commit message with one of these lines, or with several:
 
-This system works based on trust. We trust that you do not lie to us about your usage. We will ask about the usage of AI tools if we see the need, and we will deny pull requests that have Generative AI use in them.
+```
+Affects: OpenDE
+Affects: OpenDE-Android
+Affects: DXController
+Affects: VR only
+```
+
+If you fix a problem that one of the other projects has too, also describe it in [UPSTREAM.md](UPSTREAM.md): what goes wrong, why, and which commit fixes it here. Keep such a fix in a commit of its own.
+
+## AI tools
+
+DeusExXR is made with the help of AI tools, and you may use them too. Please say so in your pull request, and check and test the result yourself.
+
+DeusExXR is based on [OpenDE](https://github.com/jarmitage99/OpenDE) and [OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android). Neither accepts contributions made with AI, so do not send AI-made changes from here to them.
