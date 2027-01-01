@@ -2220,7 +2220,13 @@ namespace dx {
         if (world->lineCheck(hit, origin, actor::Location(light), {}, nullptr, TRACE_Level | TRACE_Movers)) {
             return;
         }
-        if (world->lineCheck(hit, origin, actor::Location(light), {}, nullptr, TRACE_Pawns | TRACE_Others) && hit.actor != viewportActor) {
+        if (eyeView) {
+            // In the original, things that cannot be seen hide a glow too, such as the triggers near some lamps.
+            const std::vector<CheckResult> hits = world->multiLineCheck(origin, actor::Location(light), {}, nullptr, TRACE_Pawns | TRACE_Others);
+            if (std::any_of(hits.begin(), hits.end(), [&](const CheckResult& h) { return h.actor && h.actor != viewportActor && !actor::bHidden(h.actor); })) {
+                return;
+            }
+        } else if (world->lineCheck(hit, origin, actor::Location(light), {}, nullptr, TRACE_Pawns | TRACE_Others) && hit.actor != viewportActor) {
             return;
         }
         for (CoronaLight& corona : coronas) {
