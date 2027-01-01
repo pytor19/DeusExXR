@@ -33,6 +33,16 @@ public class VrActivity extends SDLActivity {
         activity.startActivity(intent);
     }
 
+    /** Starts the game again. StartActivity has a process of its own, and waits there until this one has ended. */
+    public static void startAgain() {
+        Activity activity = getContext() instanceof Activity ? (Activity) getContext() : null;
+        if (activity != null) {
+            activity.startActivity(new Intent(activity, StartActivity.class)
+                .putExtra(StartActivity.EXTRA_WAIT, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        }
+    }
+
     /** The headset may start this directly, without the icon's checks. */
     @Override
     protected void onCreate(Bundle savedInstanceState) {

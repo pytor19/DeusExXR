@@ -3089,7 +3089,18 @@ namespace {
             ModReport report = reportMods(dataRoot, modPaths(dataRoot, {}));
             std::fputs(report.text.c_str(), stderr);
             if (vrGame) {
-                vrGame->say(report.fatal ? "These mods can't be used together" : "Restart the game to change the mods");
+                if (report.fatal) {
+                    vrGame->say("These mods can't be used together");
+                    return;
+                }
+                // Turning a mod on and off again changes nothing.
+                std::vector<std::filesystem::path> wanted = modPaths(dataRoot, {});
+                std::vector<std::filesystem::path> running = dx::config::modDirectories();
+                std::sort(wanted.begin(), wanted.end());
+                std::sort(running.begin(), running.end());
+                if (wanted != running) {
+                    vrGame->askRestart();
+                }
                 return;
             }
             if (report.text.empty()) {
@@ -3379,6 +3390,11 @@ namespace {
             }
 #endif
             limitFrameRate();
+        }
+
+        bool restarts() const
+        {
+            return vrGame && vrGame->restarts();
         }
 
         bool isRunning() const
@@ -3678,6 +3694,7 @@ int main(int argc, char** argv)
     return 0;
 #else
     int result = 0;
+    bool startAgain = false;
     try {
         Game game(window, options);
         if (vrDisplay) {
@@ -3689,6 +3706,7 @@ int main(int argc, char** argv)
             result = 1;
         } else {
             result = game.run();
+            startAgain = game.restarts();
         }
     } catch (const std::exception& error) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "error: %s", error.what());
@@ -3710,6 +3728,9 @@ int main(int argc, char** argv)
 #ifdef OPENDE_PGO_GEN
     __llvm_profile_write_file();
 #endif
+    if (startAgain) {
+        game::VrDisplay::startAgain();
+    }
     SDL_Quit();
     return result;
 #endif

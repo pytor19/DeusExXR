@@ -143,6 +143,7 @@ The right stick aims, and your head looks around freely.
 - **Left-Handed** puts weapons in the left hand and exchanges what the two controllers do.
 - **Scope at the Eye** lets you hold a weapon with a scope, or the binoculars, at eye level in front of you to look through it. With Two-Handed Aiming on, steady the gun first. On by default.
 - **Two-Handed Aiming** steadies a gun with your free hand: hold that hand along the barrel, beside the other hand or behind it, and squeeze its grip. Away from the gun, the grip still opens the augmentation wheel. On by default.
+- **Controller** and **Autosave** open their own pages: the sticks of a game controller, and how often the game saves by itself.
 
 To face forward again, hold the Meta button on the right controller. On a PC, use the recentre function of SteamVR or your headset.
 

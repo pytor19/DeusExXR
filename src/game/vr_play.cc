@@ -10,6 +10,10 @@
 #include <jni.h>
 #endif
 
+#ifndef __ANDROID__
+#include "vr/vr_platform.h"
+#endif
+
 #include <filesystem>
 
 namespace game {
@@ -135,9 +139,22 @@ namespace game {
         render.ambientOcclusion = dx::OcclusionQuality::Off;
     }
 
+    void VrDisplay::startAgain()
+    {
+#ifdef __ANDROID__
+        callActivity("startAgain");
+#else
+        vr::platform::startAgain();
+#endif
+    }
+
     bool VrPlay::beginFrame(bool& running)
     {
         if (!vrSession->poll()) {
+            running = false;
+            return false;
+        }
+        if (vrRestarts) {
             running = false;
             return false;
         }

@@ -57,6 +57,8 @@ namespace game {
         dx::UClass* addMenus(dx::UClass* gameplay, dx::UClass* graphics) override;
         void addModsPage(dx::UClass* page) override;
         void say(const std::string& words) override;
+        void askRestart() override;
+        bool restarts() const override { return vrRestarts; }
         void localizeMenus(bool portuguese) override;
         void attachHooks() override;
         void attachWorld(dx::World& entered) override;
@@ -231,6 +233,7 @@ namespace game {
         std::string* vrNameBody(dx::UObject* player, std::string& old);
         void drawVrSheet(dx::UObject* player, dx::UObject* canvasActor);
         void drawVrNotice();
+        void drawVrMods();
 
         // Trying things out
         bool vrTestCommand(const std::string& verb, const std::string& rest);
@@ -241,7 +244,7 @@ namespace game {
         vr::Session* vrSession;
         dx::UClass* vrOptionsScreen = nullptr;
         dx::UClass* vrControlsScreen = nullptr;
-        dx::UClass* vrModsScreen = nullptr;
+        bool vrRestarts = false;
         vr::Anchor vrAnchor;
         // Two metres away. Menus are 62 degrees wide, like the PC mod.
         static constexpr float VrPanelDistance = 2.0f;

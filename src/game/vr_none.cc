@@ -6,6 +6,7 @@ namespace game {
     void VrDisplay::beforeStart(const VrOptions&) {}
     std::optional<int> VrDisplay::prepare(const VrOptions&, std::string&) { return std::nullopt; }
     std::unique_ptr<VrDisplay> VrDisplay::open(int, int, SDL_WindowFlags) { return nullptr; }
+    void VrDisplay::startAgain() {}
     std::unique_ptr<VrGame> VrGame::create(VrDisplay&, const VrHost&) { return nullptr; }
     bool VrGame::testCommand(VrGame*, const VrHost&, const std::string&, const std::string&) { return false; }
 }

@@ -42,13 +42,20 @@ namespace game {
                 "How often the headset shows a new picture. If the game cannot keep up with a higher rate, 72 Hz is smoother.",
                 "Quantas vezes por segundo o visor mostra uma nova imagem. Se o jogo não acompanhar uma taxa maior, 72 Hz é mais suave." },
 #endif
+            { "MenuChoice_VRGamepad", "|&Controller", "Co|&ntrole",
+                "Dead zones, curves and sensitivity of a game controller's sticks. The headset's own controllers do not need it.",
+                "Zonas mortas, curvas e sensibilidade dos analógicos de um controle de jogo. Os controles do visor não precisam disso." },
+            { "MenuChoice_VRAutosave", "|&Autosave", "Salvamento A|&utomático",
+                "Saves the game by itself every few minutes.",
+                "Salva o jogo sozinho a cada poucos minutos." },
             { "MenuChoice_VRControlsShown", "Show |&Buttons of", "Mostrar |&Botões de",
                 "You can play with either one. The game follows the one that you used last.",
                 "Você pode jogar com qualquer um. O jogo segue o que você usou por último." },
         };
 
         constexpr size_t ShownText = std::size(Texts) - 1;
-        constexpr const char* ModsChoice = "MenuChoice_VRMods";
+        constexpr size_t AutosaveText = ShownText - 1;
+        constexpr size_t SticksText = ShownText - 2;
 
         // Made for a phone or a monitor.
         constexpr const char* Hidden[] = {
@@ -109,6 +116,46 @@ namespace game {
             for (int i = 0; i < page->findProperty(tiles)->arrayDim; i++) {
                 *reinterpret_cast<dx::UObject**>(defaults->propertyAddress(tiles, i)) = *reinterpret_cast<dx::UObject**>(original->propertyAddress(tiles, i));
             }
+        }
+
+        // Sets the page up for that many rows. Many rows are closer together, so that the page stays within the picture.
+        void fitRows(dx::UClass* page, int rows)
+        {
+            constexpr int roomy = 8;
+            constexpr int button = 21;
+            if (rows <= roomy) {
+                shortenPage(page, OriginalRows, rows);
+                return;
+            }
+            dx::UObject* defaults = page->defaultObject;
+            int32_t& gap = number(defaults, "choiceVerticalGap");
+            int32_t& height = number(defaults, "ClientHeight");
+            const int start = number(defaults, "choiceStartY");
+            const int closer = std::min(gap - gap * roomy / rows, gap - button - 4);
+            const int more = (rows - OriginalRows) * gap;
+            const int end = start + roomy * gap - 4;
+            dx::deusex::spliceMenuBackground(defaults, height, number(defaults, "textureRows") * 256);
+            // The ninth frame is a slider's. Copies of the ones above take its place.
+            dx::deusex::spliceMenuBackground(defaults, end, end + gap);
+            dx::deusex::spliceMenuBackground(defaults, end, end - (rows - roomy) * gap);
+            // The background has a frame around each row. What lies between two of them gets smaller.
+            for (int row = rows - 1; row >= 0; row--) {
+                const int below = start + row * gap + button + 2;
+                dx::deusex::spliceMenuBackground(defaults, below, below + closer);
+            }
+            const int change = more - rows * closer;
+            height += change;
+            number(defaults, "helpPosY") += change;
+            gap -= closer;
+        }
+
+        // A row that opens another page, like the one for the controllers.
+        void addPageRow(dx::UClass* page, int row, const Text& text)
+        {
+            dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(text.choice));
+            setText(choice->defaultObject, "actionText", text.action);
+            setText(choice->defaultObject, "helpText", text.help);
+            choiceAt(page, row) = choice;
         }
 
         // Takes the rows out that make no sense in a headset, and closes the gaps. Leaves room for the rows that are added below.
@@ -210,7 +257,11 @@ namespace game {
         addEnumChoice(vrOptionsScreen, 6, Texts[7].choice, Texts[7].action, Texts[7].help, "VRFoveation", { "Off", "Low", "Medium", "High" }, vrgraphics::StandardFoveation);
         addEnumChoice(vrOptionsScreen, 7, Texts[8].choice, Texts[8].action, Texts[8].help, "VRRefreshRate", { "72 Hz", "80 Hz", "90 Hz", "120 Hz" }, 0);
 #endif
-        shortenPage(vrOptionsScreen, OriginalRows, static_cast<int>(ShownText) - 1);
+        // Two pages from the settings menu, which is long enough without them. The rows open them as the one for the controllers does.
+        for (const size_t text : { SticksText, AutosaveText }) {
+            addPageRow(vrOptionsScreen, static_cast<int>(text) - 1, Texts[text]);
+        }
+        fitRows(vrOptionsScreen, static_cast<int>(AutosaveText));
 
         vrControlsScreen = createScreen("MenuScreenVRControls", "Controllers");
         addEnumChoice(vrControlsScreen, 0, Texts[ShownText].choice, Texts[ShownText].action, Texts[ShownText].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
@@ -219,9 +270,11 @@ namespace game {
         vrwheel::prepare();
         // OpenDE-Android has a row that opens its editor for touch buttons. That one is hidden here, so this row can work the same way.
         dx::deusex::configureTouchEditorChoice(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), [this](dx::UObject* choice) {
-            if (choice->cls->name == dx::Name(ModsChoice)) {
-                vrlayout::openPage(vrModsScreen);
-                return;
+            for (const auto& [row, page] : { std::pair(SticksText, "DXController.MenuScreenController"), std::pair(AutosaveText, "DXController.MenuScreenAutoSave") }) {
+                if (choice->cls->name == dx::Name(Texts[row].choice)) {
+                    vrlayout::openPage(dx::objects::findClass(page));
+                    return;
+                }
             }
             vrlayout::open(vrControlsScreen, vrPadUsed ? vrlayout::Gamepad : vrlayout::Motion);
         });
@@ -229,8 +282,8 @@ namespace game {
         return vrOptionsScreen;
     }
 
-    // Some mods bring a settings menu of their own. It gets the VR page in place of the keyboard's, as in the game's own, and one for gamepads.
-    static void extendModMenus(dx::UClass* vrPage)
+    // Some mods bring a settings menu of their own. It gets the VR page in place of the keyboard's, as in the game's own, and the list of mods.
+    static void extendModMenus(dx::UClass* vrPage, dx::UClass* modsPage)
     {
         const dx::UClass* own = dx::objects::findClass("DeusEx.MenuSettings");
         std::vector<dx::UClass*> menus;
@@ -253,28 +306,17 @@ namespace game {
             while (count < most + 1 && !label(count).empty()) {
                 count++;
             }
-            dx::UClass* sticks = dx::objects::findClass("DXController.MenuScreenController");
-            if (sticks && count > 1 && count <= most) {
-                dx::deusex::insertMenuButton(menu, count - 1, "Controller", sticks);
+            if (count > 1 && count <= most) {
+                dx::deusex::insertMenuButton(menu, count - 1, "Mods", modsPage);
             }
         }
     }
 
-    // The settings menu is full, so the mods are the last row of the VR options.
+    // The list of mods is the last page of the settings menu.
     void VrPlay::addModsPage(dx::UClass* page)
     {
-        vrModsScreen = page;
-        int row = 0;
-        while (choiceAt(vrOptionsScreen, row)) {
-            row++;
-        }
-        dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(ModsChoice));
-        setText(choice->defaultObject, "actionText", "|&Mods");
-        setText(choice->defaultObject, "helpText", "Lists the mods that were found, and turns them on and off.");
-        choiceAt(vrOptionsScreen, row) = choice;
-        restorePage(vrOptionsScreen);
-        shortenPage(vrOptionsScreen, OriginalRows, row + 1);
-        extendModMenus(vrOptionsScreen);
+        dx::deusex::addModsToSettings(page);
+        extendModMenus(vrOptionsScreen, page);
         // Machine God would enlarge its pages to the height of the picture, and they would not fit on the panel. Its own setting still can.
         dx::UClass* root = dx::objects::findClass("DXGCore.ModernRootWindow");
         if (root && root->findProperty(dx::Name("Scale"))) {
@@ -291,6 +333,50 @@ namespace game {
     void VrPlay::say(const std::string& words)
     {
         vrupdate::say(words);
+    }
+
+    // The question's own answer goes to this program. Every other box answers as the game wants.
+    static bool* restartChosen = nullptr;
+    static dx::UObject* restartBox = nullptr;
+    static dx::UFunction* boxAnswer = nullptr;
+
+    static void answerBox(dx::UObject* self, dx::Frame& stack, void*)
+    {
+        const int32_t button = dx::vm::get<int32_t>(stack);
+        dx::vm::finish(stack);
+        if (self == restartBox) {
+            restartBox = nullptr;
+            dx::vm::Call(dx::extension::rootWindow(), dx::Name("PopWindow")).run();
+            *restartChosen = button == 0;
+            return;
+        }
+        const uint32_t flags = boxAnswer->functionFlags;
+        boxAnswer->functionFlags &= ~dx::FUNC_Native;
+        dx::vm::Call(self, boxAnswer).i(button).run();
+        boxAnswer->functionFlags = flags;
+    }
+
+    void VrPlay::askRestart()
+    {
+        const dx::UClass* box = dx::objects::findClass("DeusEx.MenuUIMessageBoxWindow");
+        dx::UObject* root = dx::extension::rootWindow();
+        dx::vm::Call ask(root, dx::Name("MessageBox"));
+        dx::UFunction* answer = box ? box->findFunction(dx::Name("PostResult")) : nullptr;
+        if (!answer || !ask.valid()) {
+            say("Restart the game to change the mods");
+            return;
+        }
+        if (!boxAnswer) {
+            boxAnswer = answer;
+            answer->functionFlags |= dx::FUNC_Native;
+            answer->native = answerBox;
+        }
+        restartChosen = &vrRestarts;
+        constexpr int32_t yesOrNo = 0;
+        ask.s("Restart needed").s("The game must restart to change the mods. Progress that is not saved will be lost. Restart now?").i(yesOrNo).b(false).obj(root).run();
+        const uint8_t* made = ask.returnValue();
+        restartBox = made ? *reinterpret_cast<dx::UObject* const*>(made) : nullptr;
+        SDL_Log("DeusExXR_VR: asks for a restart");
     }
 
     void VrPlay::localizeMenus(bool portuguese)
@@ -320,6 +406,10 @@ namespace game {
         };
         setValue(0, 0, portuguese ? "Mostrar" : "Show");
         setValue(0, 1, portuguese ? "Mostrar" : "Show");
+        for (const size_t text : { SticksText, AutosaveText }) {
+            setValue(text, 0, portuguese ? "Mostrar" : "Show");
+            setValue(text, 1, portuguese ? "Mostrar" : "Show");
+        }
 #ifdef __ANDROID__
         setValue(7, 0, portuguese ? "Desl." : "Off");
         setValue(7, 1, portuguese ? "Baixa" : "Low");
@@ -328,13 +418,6 @@ namespace game {
 #endif
         setValue(ShownText, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
         setValue(ShownText, 1, portuguese ? "Controle de Jogo" : "Game Controller");
-        if (vrModsScreen) {
-            dx::UObject* mods = dx::objects::findClass(std::string("DeusEx.") + ModsChoice)->defaultObject;
-            for (int i = 0; i < 2; i++) {
-                setText(mods, "enumText", portuguese ? "Mostrar" : "Show", i);
-            }
-            setText(mods, "helpText", portuguese ? "Liga e desliga os mods da pasta mods do jogo." : "Turns the mods in the game's mods folder on and off.");
-        }
         for (const Text& text : Texts) {
             dx::UClass* choice = dx::objects::findClass(std::string("DeusEx.") + text.choice);
             if (!choice) {

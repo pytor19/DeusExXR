@@ -106,6 +106,12 @@ The entries under OpenDE are in OpenDE-Android too, except the first one, which 
 - **Why:** `src/deusex/menus.cc` replaces `InitWindow` of `MenuSettings` for every class built on it.
 - **Here:** a mod's class runs its own. Commit `d0ed298`.
 
+### The settings menu of some mods has labels that do not fit its buttons
+
+- **What happens:** with GMDX, **Previous Menu** opens the sound page, **Keyboard/Mouse** opens another page, and the page with the mod's own options cannot be reached. Seen here with GMDX 9.0.3, from the code in the original.
+- **Why:** `configureControllerSettingsMenu` in `src/deusex/menus.cc` gives all buttons new pages, but writes the labels only to `ButtonNames`. Mods with HDTP take them from an array of their own, `NewButtonNames`.
+- **Here:** both arrays are written, and a page that the mod added keeps its place. Look for "Previous Menu" with `git log --grep`.
+
 ---
 
 ## DXController

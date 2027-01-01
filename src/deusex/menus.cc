@@ -128,13 +128,17 @@ namespace dx::deusex {
     namespace {
         constexpr int32_t kMenuButtonStartY = 13;
         constexpr int32_t kMenuButtonStride = 36;
-        // Bottom "Previous Menu" slot after inserting 4 upper rows (144 px) before Y=193
-        // preserves the divider notch at Y=367..409 and bottom panel at Y=410..451.
-        constexpr int32_t kControllerMenuExtraHeight = 144;
-        constexpr int32_t kControllerMenuPrevButtonY = 266 + kControllerMenuExtraHeight;
-        constexpr int32_t kControllerMenuClientHeight = 308 + kControllerMenuExtraHeight;
+        // More upper rows go in before Y=193, which keeps the divider notch and the bottom panel with "Previous Menu" below them.
+        // In the headset, the gamepad and autosave pages are in the VR options, so there are two rows fewer.
+        constexpr size_t kVrUpperRows = 8;
+        constexpr int32_t kOriginalUpperRows = 6;
+        constexpr int32_t kOriginalPrevButtonY = 266;
+        constexpr int32_t kOriginalClientHeight = 308;
         constexpr uint8_t kMenuActionScreen = 1;
         constexpr uint8_t kMenuActionPrevious = 2;
+        // There are ten buttons and the one that goes back. A page of a mod comes after the game options.
+        constexpr int ModPageSlot = 3;
+        constexpr size_t MostButtons = 10;
 
         // Temporarily unsets FUNC_Native on a hooked UnrealScript function so we can
         // invoke its original bytecode cleanly for classes/screens we do not override.
@@ -188,6 +192,14 @@ namespace dx::deusex {
             std::function<void(UObject* choice)> onOpenTouchEditor;
             bool refreshingLanguage = false;
             std::string previousLabel = "Previous Menu";
+            int upperRows = kOriginalUpperRows;
+            // A page that a mod added to the game's own settings menu, and its place among the mod's labels.
+            UClass* modPage = nullptr;
+            std::string modPageLabel;
+            int modPagePlace = 100;
+            // The page that turns mods on and off.
+            UClass* modsPage = nullptr;
+            std::vector<UClass*> pages;
         };
 
         ControllerMenuState& controllerMenuState()
@@ -272,7 +284,7 @@ namespace dx::deusex {
             }
             vm::Call(prevButton, Name("SetButtonText")).s(state.previousLabel).run();
             prevButton->x() = static_cast<float>(*reinterpret_cast<int32_t*>(xAddr));
-            prevButton->y() = static_cast<float>(kControllerMenuPrevButtonY);
+            prevButton->y() = static_cast<float>(kOriginalPrevButtonY + (state.upperRows - kOriginalUpperRows) * kMenuButtonStride);
             prevButton->setWidth(static_cast<float>(*reinterpret_cast<int32_t*>(wAddr)));
         }
 
@@ -618,7 +630,7 @@ namespace dx::deusex {
             if (!findFn || !regFn) {
                 return;
             }
-            for (UClass* extraCls : { state.extraGameplayClass, state.extraGraphicsClass, state.vrPageClass }) {
+            for (UClass* extraCls : { state.extraGameplayClass, state.extraGraphicsClass, state.vrPageClass, state.modsPage }) {
                 if (!extraCls) {
                     continue;
                 }
@@ -944,27 +956,64 @@ namespace dx::deusex {
             return value;
         }
 
+        // Takes out what the VR options have, and puts in the pages of mods.
+        template <typename T>
+        void arrangeSettings(std::vector<T>& items, const T& modPage, const T& modsPage)
+        {
+            const ControllerMenuState& state = controllerMenuState();
+            if (state.vrPageClass) {
+                items.resize(kVrUpperRows);
+            }
+            if (state.modPage) {
+                items.insert(items.begin() + ModPageSlot, modPage);
+            }
+            if (state.modsPage) {
+                items.push_back(modsPage);
+            }
+            items.resize(std::min(items.size(), MostButtons));
+        }
+
+        void setSettingsRows(UObject* menu, int rows)
+        {
+            ControllerMenuState& state = controllerMenuState();
+            constexpr int cut = 193;
+            spliceMenuBackground(menu, cut, cut - (rows - state.upperRows) * kMenuButtonStride);
+            state.upperRows = rows;
+            if (uint8_t* height = menu->propertyAddress(Name("ClientHeight"))) {
+                *reinterpret_cast<int32_t*>(height) = kOriginalClientHeight + (rows - kOriginalUpperRows) * kMenuButtonStride;
+            }
+        }
+
         void applyControllerSettingsLabels(UObject* menu, UClass* extraGameplay, UClass* extraGraphics)
         {
             ControllerMenuState& state = controllerMenuState();
             const bool pt = iequals(config::language(), "ptb");
-            state.previousLabel = localizeOrFallback("MenuSettings", "ButtonNames[6]", "DeusEx", pt ? "Menu anterior" : "Previous Menu");
+            // The labels of a mod's own menu are further back from its added page on.
+            const auto label = [&](int place, const char* fallback) {
+                return localizeOrFallback("MenuSettings", ("ButtonNames[" + std::to_string(place + (place >= state.modPagePlace ? 1 : 0)) + "]").c_str(), "DeusEx", fallback);
+            };
+            state.previousLabel = label(6, pt ? "Menu anterior" : "Previous Menu");
 
-            const std::array<std::string, 10> labels {{
-                state.vrPageClass ? "VR" : localizeOrFallback("MenuSettings", "ButtonNames[0]", "DeusEx", pt ? "Teclado/Mouse" : "Keyboard/Mouse"),
-                localizeOrFallback("MenuSettings", "ButtonNames[1]", "DeusEx", pt ? "Controles" : "Controls"),
-                localizeOrFallback("MenuSettings", "ButtonNames[2]", "DeusEx", pt ? "Op\xe7\xf5" "es de jogo" : "Game Options"),
+            std::vector<std::string> labels {
+                state.vrPageClass ? "VR" : label(0, pt ? "Teclado/Mouse" : "Keyboard/Mouse"),
+                label(1, pt ? "Controles" : "Controls"),
+                label(2, pt ? "Op\xe7\xf5" "es de jogo" : "Game Options"),
                 pt ? utf8ToCp1252("Jogabilidade Extra") : "Extra Gameplay",
-                localizeOrFallback("MenuSettings", "ButtonNames[3]", "DeusEx", pt ? "V\xed" "deo" : "Display"),
+                label(3, pt ? "V\xed" "deo" : "Display"),
                 pt ? utf8ToCp1252("Gráficos Extras") : "Extra Graphics",
-                localizeOrFallback("MenuSettings", "ButtonNames[4]", "DeusEx", pt ? "Cores" : "Colors"),
-                localizeOrFallback("MenuSettings", "ButtonNames[5]", "DeusEx", pt ? "Som" : "Sound"),
+                label(4, pt ? "Cores" : "Colors"),
+                label(5, pt ? "Som" : "Sound"),
                 localizeOrFallback("MenuScreenController", "Title", "DXController", pt ? "Controle" : "Controller"),
                 pt ? "Salv. Autom\xe1" "tico" : localizeOrFallback("MenuScreenAutoSave", "Title", "DXController", "Autosave"),
-            }};
+            };
+            arrangeSettings(labels, state.modPageLabel, std::string("Mods"));
             for (int i = 0; i < 10; ++i) {
                 if (uint8_t* addr = menu->propertyAddress(Name("ButtonNames"), i)) {
-                    *reinterpret_cast<std::string*>(addr) = labels[static_cast<size_t>(i)];
+                    *reinterpret_cast<std::string*>(addr) = static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : std::string();
+                }
+                // Some mods take their labels from here instead.
+                if (uint8_t* addr = menu->propertyAddress(Name("NewButtonNames"), i)) {
+                    *reinterpret_cast<std::string*>(addr) = static_cast<size_t>(i) < labels.size() ? labels[static_cast<size_t>(i)] : std::string();
                 }
             }
             (void)extraGameplay;
@@ -1153,6 +1202,25 @@ namespace dx::deusex {
         ControllerMenuState& state = controllerMenuState();
         state.touchEditorChoiceClass = choiceClass;
         state.onOpenTouchEditor = onOpen;
+    }
+
+    void addModsToSettings(UClass* page)
+    {
+        ControllerMenuState& state = controllerMenuState();
+        UObject* menu = state.settingsClass ? state.settingsClass->defaultObject : nullptr;
+        if (!menu) {
+            return;
+        }
+        state.modsPage = page;
+        std::vector<UClass*> pages = state.pages;
+        arrangeSettings(pages, state.modPage, state.modsPage);
+        const int invoke = state.settingsClass->findProperty(Name("buttonDefaults"))->structType->findProperty(Name("invoke"))->offset;
+        for (size_t i = 0; i < pages.size(); i++) {
+            *reinterpret_cast<UObject**>(menu->propertyAddress(Name("buttonDefaults"), static_cast<int>(i)) + invoke) = pages[i];
+        }
+        applyControllerSettingsLabels(menu, state.extraGameplayClass, state.extraGraphicsClass);
+        setSettingsRows(menu, static_cast<int>(pages.size()));
+        registerExtraScreenNav(cast<UObject>(extension::rootWindow()));
     }
 
     void refreshControllerSettingsMenu(UObject* menu, UClass* extraGameplay, UClass* extraGraphics)
@@ -1347,7 +1415,7 @@ namespace dx::deusex {
         state.optionsNavClass = optionsNavClass;
         objects::flushLoads();
 
-        const std::array<UClass*, 10> invokes {{
+        std::vector<UClass*> invokes {
             vrPage ? vrPage : customizeKeys,
             controls,
             gameOptions,
@@ -1358,23 +1426,31 @@ namespace dx::deusex {
             sound,
             controller,
             autosave,
-        }};
+        };
+        for (int i = 0; i < 10 && !state.modPage; ++i) {
+            uint8_t* entry = menu->propertyAddress(Name("buttonDefaults"), i);
+            auto* page = cast<UClass>(*reinterpret_cast<UObject**>(entry + invokeProp->offset));
+            if (*(entry + actionProp->offset) == kMenuActionScreen && page && page != customizeKeys && std::find(invokes.begin(), invokes.end(), page) == invokes.end()) {
+                const uint8_t* label = menu->propertyAddress(Name("NewButtonNames"), i);
+                state.modPage = page;
+                state.modPagePlace = i;
+                state.modPageLabel = *reinterpret_cast<const std::string*>(label ? label : menu->propertyAddress(Name("ButtonNames"), i));
+            }
+        }
+        state.pages = invokes;
+        arrangeSettings(invokes, state.modPage, state.modsPage);
 
         for (int i = 0; i < 10; ++i) {
+            const bool used = static_cast<size_t>(i) < invokes.size();
             uint8_t* entry = menu->propertyAddress(Name("buttonDefaults"), i);
             *reinterpret_cast<int32_t*>(entry + yProp->offset) = kMenuButtonStartY + i * kMenuButtonStride;
             *(entry + actionProp->offset) = kMenuActionScreen;
-            *reinterpret_cast<UObject**>(entry + invokeProp->offset) = invokes[static_cast<size_t>(i)];
+            *reinterpret_cast<UObject**>(entry + invokeProp->offset) = used ? invokes[static_cast<size_t>(i)] : nullptr;
             *reinterpret_cast<std::string*>(entry + keyProp->offset) = "";
         }
         applyControllerSettingsLabels(menu, extraGameplay, extraGraphics);
 
-        // MenuOptionsBackground starts with 6 upper slots (0..5); insert 4 slots (144 px)
-        // before Y=193 so the divider and Previous Menu slot shift down cleanly to Y=410.
-        spliceMenuBackground(menu, 193, 49);
-        if (uint8_t* heightAddr = menu->propertyAddress(Name("ClientHeight"))) {
-            *reinterpret_cast<int32_t*>(heightAddr) = kControllerMenuClientHeight;
-        }
+        setSettingsRows(menu, static_cast<int>(invokes.size()));
 
         UFunction* settingsInit = state.settingsClass->findFunction(Name("InitWindow"));
         state.superInitWindow = menuUiMenuClass ? menuUiMenuClass->findFunction(Name("InitWindow")) : nullptr;
