@@ -4,6 +4,7 @@
 #include "core/object.h"
 #include "engine/collision_hash.h"
 #include "engine/decal.h"
+#include "engine/spent_effects.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -126,6 +127,7 @@ namespace dx {
         bool paused = false;
         bool pendingCleanup = false;
         std::vector<UObject*> destroyedActors;
+        SpentEffects spentEffects;
         uint32_t tickParity = 0;
         size_t firstDynamicActor = 0;
         bool inTick = false;

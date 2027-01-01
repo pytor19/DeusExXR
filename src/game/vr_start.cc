@@ -117,6 +117,11 @@ namespace game {
     std::unique_ptr<VrGame> VrGame::create(VrDisplay& display, const VrHost& host)
     {
         dx::ladderHooks().handAims = true;
+        // Rain in mods destroys hundreds of objects a second. Neither changes what the game does.
+        dx::objects::cacheClassExports = true;
+#ifdef __ANDROID__
+        dx::World::liveRuntimeScrub = true;
+#endif
         return std::make_unique<VrPlay>(static_cast<Display&>(display).session.get(), host);
     }
 
