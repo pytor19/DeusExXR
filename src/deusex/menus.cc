@@ -19,8 +19,12 @@ namespace dx::deusex {
         for (int i = 0; i < cols * rows; i++) {
             UObject* tile = *reinterpret_cast<UObject**>(menu->propertyAddress(Name("clientTextures"), i));
             objects::ensureLoaded(tile);
-            tiles.push_back(cast<UTexture>(tile));
-            height = std::max(height, (i / cols) * 256 + static_cast<int>(tiles.back()->height()));
+            UTexture* utex = cast<UTexture>(tile);
+            if (!utex) {
+                return;
+            }
+            tiles.push_back(utex);
+            height = std::max(height, (i / cols) * 256 + static_cast<int>(utex->height()));
         }
         int width = cols * 256;
         std::vector<uint8_t> pixels(static_cast<size_t>(width * height) * 4);
@@ -51,10 +55,12 @@ namespace dx::deusex {
         for (int y = resume; y < height; y++) {
             sourceRows.push_back(y);
         }
-        int newHeight = static_cast<int>(sourceRows.size());
-        int newRows = (newHeight + 255) / 256;
+        int maxTiles = menu->cls->findProperty(Name("clientTextures"))->arrayDim;
+        int maxRows = std::max(1, maxTiles / cols);
+        int newHeight = std::min(static_cast<int>(sourceRows.size()), maxRows * 256);
+        int newRows = std::min((newHeight + 255) / 256, maxRows);
         UClass* textureClass = objects::findClass("Engine.Texture");
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < maxTiles; i++) {
             *reinterpret_cast<UObject**>(menu->propertyAddress(Name("clientTextures"), i)) = nullptr;
         }
         for (int row = 0; row < newRows; row++) {
@@ -71,7 +77,9 @@ namespace dx::deusex {
                     mip.data.insert(mip.data.end(), pixels.begin() + static_cast<std::ptrdiff_t>(from), pixels.begin() + static_cast<std::ptrdiff_t>(from + mip.width * 4));
                 }
                 texture->mips.push_back(std::move(mip));
-                *reinterpret_cast<UObject**>(menu->propertyAddress(Name("clientTextures"), row * cols + col)) = texture;
+                if (UObject** slot = reinterpret_cast<UObject**>(menu->propertyAddress(Name("clientTextures"), row * cols + col))) {
+                    *slot = texture;
+                }
             }
         }
         *reinterpret_cast<int32_t*>(menu->propertyAddress(Name("textureRows"))) = newRows;
