@@ -2791,6 +2791,7 @@ namespace dx {
         std::vector<uint8_t>& litDone = scratchLitDone;
         lit.resize(meshWorld.size());
         litDone.assign(meshWorld.size(), 0);
+        const bool keptLight = useKeptLight(cache.kept, lightActor, ambient, scaleGlow, unlitActor, lit, litDone);
         std::vector<Vector>& fogAt = scratchFogLit;
         if (fogged) {
             int32_t leaf = *reinterpret_cast<int32_t*>(actor::Region(lightActor) + sizeof(UObject*));
@@ -2870,6 +2871,9 @@ namespace dx {
                 }
                 out.push_back(vertex);
             }
+        }
+        if (!keptLight) {
+            keepLight(cache.kept, lightActor, ambient, scaleGlow, unlitActor, lit, litDone);
         }
         cache.cacheable = cacheable;
         appendGroups(cache.groups, meshBatches);
