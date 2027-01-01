@@ -66,6 +66,10 @@ namespace vr::platform {
         return { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME };
     }
 
+    void markGameThread(XrInstance, XrSession)
+    {
+    }
+
     std::vector<const char*> optionalExtensions()
     {
         return { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };

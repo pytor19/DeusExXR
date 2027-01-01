@@ -988,6 +988,7 @@ void main()
                     s.active = check(xrBeginSession(s.session, &begin), "xrBeginSession");
                     s.previousDisplayTime = 0;
                     s.applyRefreshRate();
+                    platform::markGameThread(s.instance, s.session);
                     if (s.active && s.performanceSettings) {
                         PFN_xrPerfSettingsSetPerformanceLevelEXT setLevel = nullptr;
                         if (XR_SUCCEEDED(xrGetInstanceProcAddr(s.instance, "xrPerfSettingsSetPerformanceLevelEXT", reinterpret_cast<PFN_xrVoidFunction*>(&setLevel)))) {

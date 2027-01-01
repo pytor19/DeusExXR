@@ -40,9 +40,10 @@ namespace dx {
         void erase(uint32_t slot);
         void place(uint32_t slot, const Vector& min, const Vector& max, bool bounded);
 
+        bool knows(const UObject* actor) const;
+
         std::vector<Entry> entries;
         std::vector<uint32_t> freeSlots;
-        std::unordered_map<UObject*, uint32_t> slots;
         std::unordered_map<int64_t, std::vector<uint32_t>> cells;
         std::vector<uint32_t> alwaysSlots;
         std::vector<uint32_t> found;

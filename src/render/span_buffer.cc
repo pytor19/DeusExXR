@@ -142,43 +142,7 @@ namespace dx {
         return found;
     }
 
-    void SpanBuffer::occlude(const ScreenPoint* points, int32_t count)
-    {
-        float top = points[0].y;
-        float bottom = points[0].y;
-        for (int32_t i = 1; i < count; i++) {
-            top = std::min(top, points[i].y);
-            bottom = std::max(bottom, points[i].y);
-        }
-        int32_t first = std::max(static_cast<int32_t>(std::ceil(top - 0.5f)), 0);
-        int32_t last = std::min(static_cast<int32_t>(std::ceil(bottom - 0.5f)), static_cast<int32_t>(rows.size()));
-        for (int32_t y = first; y < last; y++) {
-            if (rows[static_cast<size_t>(y)].empty()) {
-                continue;
-            }
-            float center = static_cast<float>(y) + 0.5f;
-            float left = std::numeric_limits<float>::max();
-            float right = std::numeric_limits<float>::lowest();
-            for (int32_t i = 0, j = count - 1; i < count; j = i++) {
-                const ScreenPoint& lower = points[j].y <= points[i].y ? points[j] : points[i];
-                const ScreenPoint& upper = points[j].y <= points[i].y ? points[i] : points[j];
-                if (center < lower.y || center >= upper.y) {
-                    continue;
-                }
-                float x = lower.x + (center - lower.y) * (upper.x - lower.x) / (upper.y - lower.y);
-                left = std::min(left, x);
-                right = std::max(right, x);
-            }
-            if (left > right) {
-                continue;
-            }
-            int32_t x0 = std::max(static_cast<int32_t>(std::ceil(left - 0.5f)), 0);
-            int32_t x1 = std::min(static_cast<int32_t>(std::ceil(right - 0.5f)), columns);
-            if (x0 < x1) {
-                cover(y, x0, x1);
-            }
-        }
-    }
+    // occlude() is in screen_clip.cc.
 
     void SpanBuffer::cover(int32_t y, int32_t x0, int32_t x1)
     {

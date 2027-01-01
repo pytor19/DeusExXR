@@ -18,18 +18,13 @@ android {
         externalNativeBuild {
             cmake {
                 def cmakeArgs = ["-DDEUSEXXR_VERSION=" + versionName, "-DANDROID_STL=c++_shared", "-DSKIP_UT=ON", "-DSKIP_QA=ON", "-DDEUSEX_GAME_DATA:STRING=game-data", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_SHARED_LINKER_FLAGS=-flto=thin"]
-                if (project.hasProperty('opendePgoGen') && project.property('opendePgoGen').toString().toBoolean()) {
-                    cmakeArgs.add("-DOPENDE_PGO_GEN=ON")
-                }
-                if (project.hasProperty('opendePgoUse') && project.property('opendePgoUse').toString().trim()) {
-                    cmakeArgs.add("-DOPENDE_PGO_USE=" + project.property('opendePgoUse').toString().trim())
-                } else if (!project.hasProperty('opendePgoGen') && file("../pgo/deusexxr.profdata").exists()) {
-                    // A recording of play on the headset. The compiler tunes the game for what ran most often.
-                    cmakeArgs.add("-DOPENDE_PGO_USE=" + file("../pgo/deusexxr.profdata").absolutePath.replace('\\', '/'))
-                }
                 arguments(*cmakeArgs)
                 // The Quest 3 and 3S have the same chip. The headset reports no SVE, so nothing newer than this.
-                cppFlags "-O3 -DNDEBUG -ffast-math -flto=thin -march=armv8.2-a+fp16+dotprod+rcpc+crypto -mtune=cortex-a78c"
+                // A recording of the game on the headset. The compiler tunes the game for what ran most often. Parts that
+                // have changed since are built as usual.
+                def profile = file("../pgo/deusexxr.profdata")
+                def tuned = profile.exists() ? " -fprofile-use=" + profile.absolutePath.replace('\\', '/') + " -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" : ""
+                cppFlags "-O3 -DNDEBUG -ffast-math -flto=thin -march=armv8.2-a+fp16+dotprod+rcpc+crypto -mtune=cortex-a78c" + tuned
                 cFlags "-O3 -DNDEBUG -ffast-math -flto=thin -march=armv8.2-a+fp16+dotprod+rcpc+crypto -mtune=cortex-a78c"
                 abiFilters 'arm64-v8a'
             }

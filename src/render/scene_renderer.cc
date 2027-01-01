@@ -1,4 +1,5 @@
 #include "render/scene_renderer.h"
+#include "render/screen_clip.h"
 
 #include "core/objects.h"
 #include "engine/mesh.h"
@@ -572,45 +573,19 @@ namespace dx {
         for (int32_t i = 0; i < view.clipCount; i++) {
             planes[static_cast<size_t>(planeCount++)] = view.clipPlanes[static_cast<size_t>(i)];
         }
-        auto distance = [](const Plane& plane, const Vector& point) {
-            return plane.x * point.x + plane.y * point.y + plane.z * point.z + plane.w;
-        };
         auto project = [&](const Vector& point) {
             Vector delta = point - eye;
             float forward = delta.dot(axes.xAxis);
             return ScreenPoint { halfWidth + delta.dot(axes.yAxis) / forward * scaleX, halfHeight - delta.dot(axes.zAxis) / forward * scaleY };
         };
+        const GridView grid { eye, axes, halfWidth, halfHeight, scaleX, scaleY, sceneNearPlane };
         auto boxVisible = [&](const BoundingBox& box) {
-            Vector corners[8];
-            for (int32_t c = 0; c < 8; c++) {
-                corners[c] = { (c & 1) ? box.max.x : box.min.x, (c & 2) ? box.max.y : box.min.y, (c & 4) ? box.max.z : box.min.z };
+            BoxOutline outline;
+            const BoxPlace place = placeBox(box, planes.data(), planeCount, grid, outline);
+            if (place != BoxPlace::Ahead) {
+                return place == BoxPlace::AroundEye && sideSpans.rectVisible(0, 0, gridWidth, gridHeight);
             }
-            for (int32_t p = 0; p < planeCount; p++) {
-                bool outside = true;
-                for (const Vector& corner : corners) {
-                    if (distance(planes[static_cast<size_t>(p)], corner) >= 0) {
-                        outside = false;
-                        break;
-                    }
-                }
-                if (outside) {
-                    return false;
-                }
-            }
-            float left = std::numeric_limits<float>::max();
-            float right = std::numeric_limits<float>::lowest();
-            float top = std::numeric_limits<float>::max();
-            float bottom = std::numeric_limits<float>::lowest();
-            for (const Vector& corner : corners) {
-                if ((corner - eye).dot(axes.xAxis) < sceneNearPlane) {
-                    return sideSpans.rectVisible(0, 0, gridWidth, gridHeight);
-                }
-                ScreenPoint point = project(corner);
-                left = std::min(left, point.x);
-                right = std::max(right, point.x);
-                top = std::min(top, point.y);
-                bottom = std::max(bottom, point.y);
-            }
+            auto& [left, right, top, bottom] = outline;
             left = std::clamp(left, -1.0f, static_cast<float>(gridWidth) + 1.0f);
             right = std::clamp(right, -1.0f, static_cast<float>(gridWidth) + 1.0f);
             top = std::clamp(top, -1.0f, static_cast<float>(gridHeight) + 1.0f);
@@ -652,24 +627,7 @@ namespace dx {
             for (int32_t i = 0; i < count; i++) {
                 input[i] = model->points[static_cast<size_t>(model->verts[static_cast<size_t>(node.vertPool + i)].vertex)];
             }
-            for (int32_t p = 0; p < planeCount && count >= 3; p++) {
-                const Plane& plane = planes[static_cast<size_t>(p)];
-                int32_t produced = 0;
-                for (int32_t i = 0; i < count; i++) {
-                    const Vector& a = input[i];
-                    const Vector& b = input[(i + 1) % count];
-                    float da = distance(plane, a);
-                    float db = distance(plane, b);
-                    if (da >= 0) {
-                        output[produced++] = a;
-                    }
-                    if ((da >= 0) != (db >= 0) && produced < 63) {
-                        output[produced++] = a + (b - a) * (da / (da - db));
-                    }
-                }
-                std::swap(input, output);
-                count = produced;
-            }
+            count = clipPolygon(planes.data(), planeCount, input, output, count);
             if (count < 3) {
                 return;
             }
@@ -2668,7 +2626,7 @@ namespace dx {
                 targetSubset = -1;
             }
         }
-        if (cache.lodTarget != targetSubset) {
+        if (!sameDetail(cache.lodTarget, targetSubset, eyeView != nullptr)) {
             sameGeometry = false;
         }
         const std::vector<MeshTriangle>* triangleSource = &meshTriangles(mesh);
@@ -2786,7 +2744,7 @@ namespace dx {
             }
         }
 
-        bool cacheHit = sameGeometry && cache.cacheable && sameVector(cache.eye, view.location) && cache.slotInfo == slotInfo && cache.slotFlags == slotFlags && cache.actorFlags == actorFlags && cache.unlitActor == unlitActor && cache.scaleGlow == scaleGlow && cache.glowScale == clampedGlow && sameVector(cache.ambient, ambient) && sameLights(cache.lights);
+        bool cacheHit = sameGeometry && cache.cacheable && sameEye(cache.eye, view.location, actor::Location(actor), eyeView != nullptr) && cache.slotInfo == slotInfo && cache.slotFlags == slotFlags && cache.actorFlags == actorFlags && cache.unlitActor == unlitActor && cache.scaleGlow == scaleGlow && cache.glowScale == clampedGlow && sameVector(cache.ambient, ambient) && sameLights(cache.lights);
         if (cacheHit) {
             if (worldOut) {
                 *worldOut = meshWorld;

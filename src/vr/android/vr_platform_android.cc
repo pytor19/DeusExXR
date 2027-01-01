@@ -5,6 +5,8 @@
 
 #include "game/sdl.h"
 
+#include <unistd.h>
+
 namespace vr {
     namespace {
         EGLDisplay eglScreen = EGL_NO_DISPLAY;
@@ -124,10 +126,21 @@ namespace vr::platform {
         return &binding;
     }
 
+    void markGameThread(XrInstance instance, XrSession session)
+    {
+        PFN_xrSetAndroidApplicationThreadKHR mark = nullptr;
+        if (XR_FAILED(xrGetInstanceProcAddr(instance, "xrSetAndroidApplicationThreadKHR", reinterpret_cast<PFN_xrVoidFunction*>(&mark))) || !mark) {
+            return;
+        }
+        const uint32_t self = static_cast<uint32_t>(gettid());
+        check(mark(session, XR_ANDROID_THREAD_TYPE_APPLICATION_MAIN_KHR, self), "marking the game's thread");
+        check(mark(session, XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR, self), "marking the drawing thread");
+    }
+
     std::vector<const char*> optionalExtensions()
     {
         return { XR_FB_FOVEATION_EXTENSION_NAME, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME,
-            XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME };
+            XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME };
     }
 
     bool bridged()

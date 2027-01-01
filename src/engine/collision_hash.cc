@@ -58,11 +58,22 @@ namespace dx {
         return static_cast<int32_t>(std::clamp(cell, -1000000.0f, 1000000.0f));
     }
 
+    bool CollisionHash::knows(const UObject* actor) const
+    {
+        // The number can be from an earlier world.
+        const size_t slot = actor->collisionSlot;
+        return slot != 0 && slot <= entries.size() && entries[slot - 1].live && entries[slot - 1].actor == actor;
+    }
+
     void CollisionHash::clear()
     {
+        for (const Entry& entry : entries) {
+            if (entry.live && entry.actor) {
+                entry.actor->collisionSlot = 0;
+            }
+        }
         entries.clear();
         freeSlots.clear();
-        slots.clear();
         cells.clear();
         alwaysSlots.clear();
         nextOrder = 0;
@@ -149,8 +160,7 @@ namespace dx {
             return;
         }
         uint32_t slot = 0;
-        auto it = slots.find(actor);
-        if (it == slots.end()) {
+        if (!knows(actor)) {
             if (freeSlots.empty()) {
                 slot = static_cast<uint32_t>(entries.size());
                 entries.emplace_back();
@@ -163,9 +173,9 @@ namespace dx {
             entry.actor = actor;
             entry.order = nextOrder++;
             entry.live = true;
-            slots[actor] = slot;
+            actor->collisionSlot = slot + 1;
         } else {
-            slot = it->second;
+            slot = actor->collisionSlot - 1;
         }
         if (isBrush(actor)) {
             Vector min;
@@ -185,15 +195,14 @@ namespace dx {
 
     void CollisionHash::remove(UObject* actor)
     {
-        auto it = slots.find(actor);
-        if (it == slots.end()) {
+        if (!actor || !knows(actor)) {
             return;
         }
-        uint32_t slot = it->second;
+        uint32_t slot = actor->collisionSlot - 1;
         erase(slot);
         entries[slot] = Entry();
         freeSlots.push_back(slot);
-        slots.erase(it);
+        actor->collisionSlot = 0;
     }
 
     void CollisionHash::sync(const std::vector<UObject*>& actors)
@@ -205,10 +214,10 @@ namespace dx {
                 continue;
             }
             update(actor);
-            auto it = slots.find(actor);
-            if (it != slots.end()) {
-                entries[it->second].order = i;
-                entries[it->second].seen = syncStamp;
+            if (knows(actor)) {
+                Entry& entry = entries[actor->collisionSlot - 1];
+                entry.order = i;
+                entry.seen = syncStamp;
             }
         }
         std::vector<UObject*> stale;

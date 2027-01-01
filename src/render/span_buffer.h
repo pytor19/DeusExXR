@@ -34,6 +34,12 @@ namespace dx {
 
         std::vector<std::vector<Interval>> rows;
         int32_t columns = 0;
+        struct Edge {
+            float left;
+            float right;
+        };
+
+        std::vector<Edge> edges;
         int32_t openRows = 0;
     };
 }

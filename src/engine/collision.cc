@@ -1135,7 +1135,9 @@ namespace dx {
         if (actor::StandingCount(a) && !test) {
             Rotator oldRotation = actor::Rotation(a);
             int32_t deltaYaw = rotation.yaw - oldRotation.yaw;
-            for (UObject* other : std::vector<UObject*>(actors)) {
+            // By place, because a passenger that moves can bring new actors into the list.
+            for (size_t i = 0, count = actors.size(); i < count && i < actors.size(); i++) {
+                UObject* other = actors[i];
                 if (!other || other->destroyed || actor::Base(other) != a) {
                     continue;
                 }

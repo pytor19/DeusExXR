@@ -105,6 +105,7 @@ namespace dx {
         UObject* outer = nullptr;
         uint32_t flags = 0;
         uint32_t handle = 0;
+        uint32_t collisionSlot = 0; // one more than its place in the world's collision hash, 0 for none
         uint8_t* data = nullptr;
         Linker* linker = nullptr;
         int32_t exportRef = 0;
@@ -285,16 +286,6 @@ namespace dx {
         UProperty* mapValue = nullptr;
         int32_t fixedCount = 0;
     };
-
-    template <typename T>
-    T* cast(UObject* object)
-    {
-        return dynamic_cast<T*>(object);
-    }
-
-    template <typename T>
-    const T* cast(const UObject* object)
-    {
-        return dynamic_cast<const T*>(object);
-    }
 }
+
+#include "core/cast.h"
