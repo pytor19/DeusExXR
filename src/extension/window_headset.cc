@@ -129,6 +129,30 @@ namespace dx::extension {
         return forced && *reinterpret_cast<const uint32_t*>(conversation->data + forced->offset);
     }
 
+    // Revision shows the credits of its opening in the bottom left corner. Here they go below the conversation text,
+    // at a height that does not move with the length of that text.
+    static void raiseCredits(URootWindow* rootWindow, float below)
+    {
+        static const Name cardName("HUDMissionStartTextDisplay");
+        for (UWindow* card = rootWindow->firstChild(); card; card = card->nextSibling()) {
+            if (card->destroyed || !card->visible() || !card->isA(cardName)) {
+                continue;
+            }
+            for (UWindow* line = card->firstChild(); line; line = line->nextSibling()) {
+                textwindow::HAlign(line) = HALIGN_Center;
+            }
+            if (window::winVAlign(card) == VALIGN_Top && window::vMargin0(card) == below) {
+                continue;
+            }
+            window::winHAlign(card) = HALIGN_Center;
+            window::winVAlign(card) = VALIGN_Top;
+            window::hMargin0(card) = window::hMargin1(card) = 0;
+            window::vMargin0(card) = window::vMargin1(card) = below;
+            window::bNeedsReconfigure(card) = 1;
+            card->askParentForReconfigure();
+        }
+    }
+
     // The conversation window holds, in this order, the text bar, the bar along the top of the
     // picture and the list of received items.
     void raiseDialogue(URootWindow* rootWindow)
@@ -177,6 +201,9 @@ namespace dx::extension {
             placeWindow(upper, 0, 0, 0, 0);
             if (received && received->visible()) {
                 placeWindow(received, std::round((window->width() - received->width()) * 0.5f), top + h + 10.0f, received->width(), received->height());
+            }
+            if (state().cutscene) {
+                raiseCredits(rootWindow, std::round(top + std::max(h, window->height() * 0.15f) + 10.0f));
             }
             window->updateLayout();
         }
