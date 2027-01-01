@@ -119,20 +119,28 @@ namespace dx {
         return Reader(owner.data(), nativeStart);
     }
 
-    Package::Package(const std::filesystem::path& path)
+    Package::Package(const std::filesystem::path& path, bool mapLarge)
         : packageName(path.stem().string())
     {
         std::ifstream file(path, std::ios::binary);
         if (!file) {
             throw std::runtime_error("cannot open package " + path.string());
         }
-        bytes.resize(static_cast<size_t>(std::filesystem::file_size(path)));
-        file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        if (!file) {
-            throw std::runtime_error("cannot read package " + path.string());
+        constexpr size_t large = 4 * 1024 * 1024;
+        const size_t size = static_cast<size_t>(std::filesystem::file_size(path));
+        if (mapLarge && size >= large) {
+            mapped = MappedFile::open(path);
+        }
+        if (mapped.bytes.size() != size) {
+            mapped = {};
+            bytes.resize(size);
+            file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            if (!file) {
+                throw std::runtime_error("cannot read package " + path.string());
+            }
         }
 
-        Reader reader(bytes, 0);
+        Reader reader(data(), 0);
         if (reader.u32() != 0x9E2A83C1) {
             throw std::runtime_error("not an unreal package: " + path.string());
         }
@@ -224,7 +232,7 @@ namespace dx {
 
     std::span<const uint8_t> Package::data() const
     {
-        return bytes;
+        return mapped.keeper ? mapped.bytes : std::span<const uint8_t>(bytes);
     }
 
     const std::string& Package::nameAt(int32_t index) const
@@ -313,7 +321,7 @@ namespace dx {
             return Object(*this, {}, static_cast<size_t>(entry.offset));
         }
 
-        Reader reader(bytes, static_cast<size_t>(entry.offset));
+        Reader reader(data(), static_cast<size_t>(entry.offset));
         if (entry.flags & RF_HasStack) {
             int32_t node = reader.index();
             reader.index();

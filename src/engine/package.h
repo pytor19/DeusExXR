@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/mapped_file.h"
 #include "engine/reader.h"
 
 #include <array>
@@ -92,7 +93,8 @@ namespace dx {
 
     class Package {
     public:
-        explicit Package(const std::filesystem::path& path);
+        // A large file that nothing writes to can stay on the disk instead of in memory.
+        explicit Package(const std::filesystem::path& path, bool mapLarge = false);
 
         const std::string& name() const;
         uint16_t version() const;
@@ -114,6 +116,7 @@ namespace dx {
     private:
         std::string packageName;
         std::vector<uint8_t> bytes;
+        MappedFile mapped;
         uint16_t fileVersion = 0;
         uint16_t licenseeMode = 0;
         std::vector<NameEntry> nameTable;

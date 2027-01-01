@@ -107,7 +107,8 @@ namespace dx {
         uint16_t version = source.file().version();
         readMips(reader, mips, version);
         uint8_t* hasComp = propertyAddress(Name("bHasComp"));
-        if (hasComp && *reinterpret_cast<uint32_t*>(hasComp)) {
+        // The game draws the other set. In mods this one takes hundreds of megabytes.
+        if (hasComp && *reinterpret_cast<uint32_t*>(hasComp) && objects::editorMode()) {
             readMips(reader, compressedMips, version);
         }
     }

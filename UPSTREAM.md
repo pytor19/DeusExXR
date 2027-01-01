@@ -64,6 +64,8 @@ git diff f73c8ab mods -- src/engine/world.cc
 
 Seen on Windows. A mod is named only to say where a problem showed up. That does not mean that DeusExXR supports it, or that its developers have anything to do with this project.
 
+- **Mods with large textures fill the memory.** `Package` in `src/engine/package.cc` reads each file completely and keeps it. With GMDX 9.0.3 that is 3.3 GB on Liberty Island, and 182 MB in the original game. On a phone or headset the system then closes other apps, and at last the game. Here files over 4 MB are mapped instead, in `src/engine/mapped_file.cc`. Save games and the editor still read them whole, as they write to these files.
+- **Some textures have a second, compressed set that is read but not used.** `UTexture::serialize` in `src/engine/resources.cc` fills `compressedMips`, which takes another 318 MB with GMDX in the same place. Here the game skips it, and only the editor reads it.
 - **Revision stops at the start.** `props_consys.cc` reads the offset of `bLoopAnim` in `ConEventAnimation` without checking that it exists, and Revision's `ConSys.u` does not have it. Here the member is added when it is missing: `src/deusex/script_additions.cc`, commit `8e1b423`.
 - **Revision has no music.** Its native functions in the class `DXOgg` are missing, and it keeps its music manager in the level Entry, which is not loaded. Here: `src/deusex/natives_revision.cc`, commit `d0ed298`.
 - **The Nameless Mod misses native functions 3054 and 3055**, a text search with regular expressions that its in-game terminal uses. Here: `src/deusex/natives_nameless.cc`, commit `13ca0a3`.

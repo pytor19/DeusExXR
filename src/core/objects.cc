@@ -580,7 +580,7 @@ namespace dx {
             if (path == reg.paths.end()) {
                 return nullptr;
             }
-            auto linker = std::make_unique<Linker>(packageName, std::make_unique<Package>(path->second));
+            auto linker = std::make_unique<Linker>(packageName, std::make_unique<Package>(path->second, !reg.editorMode));
             Linker* result = linker.get();
             reg.linkers.emplace(packageName, std::move(linker));
             result->packageObject = packageObject(packageName);
@@ -601,7 +601,7 @@ namespace dx {
         {
             Registry& reg = registry();
             unloadPackage(packageName);
-            auto linker = std::make_unique<Linker>(packageName, std::make_unique<Package>(path));
+            auto linker = std::make_unique<Linker>(packageName, std::make_unique<Package>(path, !savedGame && !reg.editorMode));
             Linker* result = linker.get();
             result->savedGame = savedGame;
             reg.linkers.emplace(packageName, std::move(linker));
