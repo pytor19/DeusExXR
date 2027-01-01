@@ -357,6 +357,7 @@ namespace game::vrgun {
     {
         static FreeHand result;
         static dx::Name made;
+        static std::vector<bool> arm;
         const auto* whole = dx::cast<const dx::ULodMesh>(mesh);
         const auto model = std::find_if(ArmModels.begin(), ArmModels.end(), [&](const ArmModel& m) { return whole && whole->name == dx::Name(m.mesh) && whole->frameVerts == m.corners; });
         if (model == ArmModels.end()) {
@@ -364,7 +365,7 @@ namespace game::vrgun {
         }
         if (made != whole->name) {
             made = whole->name;
-            const std::vector<bool> arm = armCorners(*whole, *model);
+            arm = armCorners(*whole, *model);
             result.gun = part(*whole, arm, false, "VrGunAlone");
             result.hand = part(*whole, arm, true, "VrFreeHand");
         }
@@ -385,8 +386,22 @@ namespace game::vrgun {
         const dx::Coords old = axesOf(from);
         const dx::Coords now = axesOf(to);
         auto turn = [&](const dx::Vector& v) { return dx::untransformVector(now, dx::transformVector(old, v)); };
-        result.axes = { {}, turn({ 1, 0, 0 }), turn({ 0, 1, 0 }), turn({ 0, 0, 1 }) };
-        result.offset = to[0] - turn(from[0]);
+        // The open hand would show its palm to the face. Turned around the arm it looks inward, with the thumb up.
+        auto placed = [&](size_t corner) { return to[0] + turn(pose[corner] * size - from[0]); };
+        size_t ahead = static_cast<size_t>(model->left[0]);
+        size_t behind = ahead;
+        for (size_t i = 0; i < pose.size() && i < arm.size(); i++) {
+            if (arm[i]) {
+                ahead = placed(i).x > placed(ahead).x ? i : ahead;
+                behind = placed(i).x < placed(behind).x ? i : behind;
+            }
+        }
+        const dx::Vector fingers = placed(ahead);
+        const dx::Vector along = (fingers - placed(behind)).normal();
+        constexpr float roll = -80.0f * dx::Pi / 180.0f;
+        auto rolled = [&](const dx::Vector& v) { return v * std::cos(roll) + along.cross(v) * std::sin(roll) + along * (along.dot(v) * (1.0f - std::cos(roll))); };
+        result.axes = { {}, rolled(turn({ 1, 0, 0 })), rolled(turn({ 0, 1, 0 })), rolled(turn({ 0, 0, 1 })) };
+        result.offset = fingers + rolled(to[0] - turn(from[0]) - fingers);
         return &result;
     }
 
