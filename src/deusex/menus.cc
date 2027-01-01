@@ -1214,7 +1214,7 @@ namespace dx::deusex {
         state.modsPage = page;
         std::vector<UClass*> pages = state.pages;
         arrangeSettings(pages, state.modPage, state.modsPage);
-        const int invoke = state.settingsClass->findProperty(Name("buttonDefaults"))->structType->findProperty(Name("invoke"))->offset;
+        const size_t invoke = state.settingsClass->findProperty(Name("buttonDefaults"))->structType->findProperty(Name("invoke"))->offset;
         for (size_t i = 0; i < pages.size(); i++) {
             *reinterpret_cast<UObject**>(menu->propertyAddress(Name("buttonDefaults"), static_cast<int>(i)) + invoke) = pages[i];
         }

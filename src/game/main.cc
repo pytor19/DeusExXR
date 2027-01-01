@@ -3095,10 +3095,10 @@ namespace {
                 }
                 // Turning a mod on and off again changes nothing.
                 std::vector<std::filesystem::path> wanted = modPaths(dataRoot, {});
-                std::vector<std::filesystem::path> running = dx::config::modDirectories();
+                std::vector<std::filesystem::path> active = dx::config::modDirectories();
                 std::sort(wanted.begin(), wanted.end());
-                std::sort(running.begin(), running.end());
-                if (wanted != running) {
+                std::sort(active.begin(), active.end());
+                if (wanted != active) {
                     vrGame->askRestart();
                 }
                 return;
