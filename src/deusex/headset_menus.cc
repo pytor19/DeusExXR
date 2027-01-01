@@ -36,6 +36,15 @@ namespace dx::deusex {
         }
     }
 
+    void replaceMenuButton(UObject* menu, int index, const std::string& label, UClass* invoke)
+    {
+        uint8_t* button = menu->propertyAddress(Name("buttonDefaults"), index);
+        UStruct* type = menu->cls->findProperty(Name("buttonDefaults"))->structType;
+        uint8_t* text = menu->cls->findProperty(Name("ButtonNames")) ? menu->propertyAddress(Name("ButtonNames"), index) : button + type->findProperty(Name("Text"))->offset;
+        *reinterpret_cast<std::string*>(text) = label;
+        *reinterpret_cast<UObject**>(button + type->findProperty(Name("Invoke"))->offset) = invoke;
+    }
+
     std::string utf8ToCp1252(std::string_view text)
     {
         std::string out;

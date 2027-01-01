@@ -4,6 +4,7 @@
 #include "core/url.h"
 #include "core/vm.h"
 #include "deusex/deusex.h"
+#include "deusex/headset_menus.h"
 #include "engine/actor.h"
 #include "engine/canvas_hooks.h"
 #include "engine/console.h"
@@ -696,7 +697,7 @@ namespace {
             dx::deusex::insertMenuButton(settings, 5, "Extra Graphics", screen);
             if (vrPage) {
                 vrGame->localizeMenus(false);
-                dx::deusex::insertMenuButton(settings, 1, "VR", vrPage);
+                dx::deusex::replaceMenuButton(settings, 0, "VR", vrPage);
             }
         }
 
