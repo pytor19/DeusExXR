@@ -2637,6 +2637,9 @@ namespace dx {
         if (!sameDetail(cache.lodTarget, targetSubset, eyeView != nullptr)) {
             sameGeometry = false;
         }
+        if (sameGeometry && reuseSettled(cache, actor, lightActor, mesh, view, worldOut)) {
+            return;
+        }
         const std::vector<MeshTriangle>* triangleSource = &meshTriangles(mesh);
         std::vector<MeshTriangle>& lodTriangles = scratchLodTriangles;
         std::vector<float>& lodAlphas = scratchLodAlphas;
@@ -2754,6 +2757,7 @@ namespace dx {
 
         bool cacheHit = sameGeometry && cache.cacheable && sameEye(cache.eye, view.location, actor::Location(actor), eyeView != nullptr) && cache.slotInfo == slotInfo && cache.slotFlags == slotFlags && cache.actorFlags == actorFlags && cache.unlitActor == unlitActor && cache.scaleGlow == scaleGlow && cache.glowScale == clampedGlow && sameVector(cache.ambient, ambient) && sameLights(cache.lights);
         if (cacheHit) {
+            settle(cache, actor, lightActor, mesh);
             if (worldOut) {
                 *worldOut = meshWorld;
             }
@@ -2820,7 +2824,7 @@ namespace dx {
                 continue;
             }
             flags |= slotFlags[slot];
-            if (flags & PF_Environment) {
+            if ((flags & PF_Environment) && !shinyStays()) {
                 cacheable = false;
             }
             bool translucent = isTranslucentFlags(flags);

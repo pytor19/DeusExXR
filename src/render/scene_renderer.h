@@ -6,6 +6,7 @@
 #include "render/wall_depth.h"
 #include "render/lighting.h"
 #include "render/lightmap.h"
+#include "render/mesh_reuse.h"
 #include "render/render_device.h"
 #include "render/side_worker.h"
 #include "render/span_buffer.h"
@@ -288,6 +289,7 @@ namespace dx {
             Vector eye;
             LightState lights;
             std::vector<EmittedGroup> groups;
+            MeshReuse reuse;
         };
 
         struct BrushDrawCache {
@@ -491,6 +493,14 @@ namespace dx {
         SpanBuffer rightSpans;
         std::vector<ScreenSpan> rightScratchSpans;
         std::unique_ptr<SideWorker> sideWorker;
+        void findLightChanges();
+        void settle(MeshDrawCache& cache, UObject* actor, UObject* lightActor, UMesh* mesh);
+        bool reuseSettled(MeshDrawCache& cache, UObject* actor, UObject* lightActor, UMesh* mesh, const View& view, std::vector<Vector>* worldOut);
+        bool shinyStays() const;
+        std::unordered_map<UObject*, LightSeen> lightsSeen;
+        std::vector<LightChange> lightChanges;
+        int32_t lightChangesFrame = -16;
+        bool lightChangesKnown = false;
         std::vector<int32_t> touchedBatches;
         std::vector<int32_t> scratchNodes;
         std::vector<int32_t> scratchFirsts;
