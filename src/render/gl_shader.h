@@ -36,6 +36,8 @@ namespace dx {
         void bindTexture(uint32_t texture);
         void bindLightmap(uint32_t texture);
         void draw(const std::vector<GLVertex>& vertices, uint32_t primitive);
+        // Call before anything is drawn into a picture.
+        void nextPicture();
         void upload(const std::vector<GLVertex>& vertices);
         void drawRange(int32_t first, int32_t count);
         void bindStatic(uint32_t vao);

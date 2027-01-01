@@ -856,6 +856,12 @@ void main()
         glDrawArrays(primitive, first, static_cast<GLsizei>(vertices.size()));
     }
 
+    void UberShader::nextPicture()
+    {
+        ring.nextPicture();
+        indexRing.nextPicture();
+    }
+
     void UberShader::upload(const std::vector<GLVertex>& vertices)
     {
         uploadBase = stream(vertices);

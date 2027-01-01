@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace dx {
     namespace {
@@ -33,6 +34,10 @@ namespace dx {
                 fence = nullptr;
             }
         }
+        if (!retired.empty()) {
+            glDeleteBuffers(static_cast<GLsizei>(retired.size()), retired.data());
+            retired.clear();
+        }
         if (buffer) {
             glDeleteBuffers(1, &buffer);
             buffer = 0;
@@ -40,9 +45,39 @@ namespace dx {
         memory = nullptr;
     }
 
+    void StreamRing::nextPicture()
+    {
+        if (!retired.empty()) {
+            glDeleteBuffers(static_cast<GLsizei>(retired.size()), retired.data());
+            retired.clear();
+        }
+        // With less than half of a section used, the next picture fits behind it.
+        if (!memory || used <= sectionSize / 2) {
+            return;
+        }
+        fences[section] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        section = (section + 1) % Sections;
+        used = 0;
+        if (fences[section]) {
+            const auto fence = static_cast<GLsync>(fences[section]);
+            while (glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000) == GL_TIMEOUT_EXPIRED) {
+            }
+            glDeleteSync(fence);
+            fences[section] = nullptr;
+        }
+    }
+
     void StreamRing::create(size_t size)
     {
-        release();
+        // What was drawn from the old buffer so far still needs it.
+        if (buffer) {
+            retired.push_back(std::exchange(buffer, 0));
+        }
+        for (void*& fence : fences) {
+            if (fence) {
+                glDeleteSync(static_cast<GLsync>(std::exchange(fence, nullptr)));
+            }
+        }
         sectionSize = size;
         section = 0;
         used = 0;
@@ -57,8 +92,10 @@ namespace dx {
     size_t StreamRing::write(const void* data, size_t bytes, size_t stride, bool& created)
     {
         created = false;
-        if (!memory || bytes > sectionSize) {
-            size_t size = std::max(sectionSize, size_t { 2 } << 20);
+        // A full section must not wait for the next one here. That ends the picture being drawn halfway, and the Quest
+        // then loses all of it. A larger buffer does not, and is soon large enough.
+        if (!memory || used + bytes > sectionSize) {
+            size_t size = memory ? sectionSize * 2 : size_t { 2 } << 20;
             while (size < bytes) {
                 size *= 2;
             }
@@ -66,17 +103,6 @@ namespace dx {
             created = true;
             if (!memory) {
                 return 0;
-            }
-        } else if (used + bytes > sectionSize) {
-            fences[section] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-            section = (section + 1) % Sections;
-            used = 0;
-            if (fences[section]) {
-                const auto fence = static_cast<GLsync>(fences[section]);
-                while (glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000) == GL_TIMEOUT_EXPIRED) {
-                }
-                glDeleteSync(fence);
-                fences[section] = nullptr;
             }
         }
         const size_t at = section * sectionSize + used;
@@ -88,6 +114,7 @@ namespace dx {
 #else
 namespace dx {
     StreamRing::~StreamRing() = default;
+    void StreamRing::nextPicture() { }
     bool StreamRing::supported() { return false; }
     size_t StreamRing::write(const void*, size_t, size_t, bool&) { return 0; }
 }

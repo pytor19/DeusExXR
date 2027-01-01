@@ -406,6 +406,7 @@ namespace dx {
 
     void GLRenderDevice::beginTextureFrame(double time)
     {
+        shader->nextPicture();
         textures->beginFrame(time);
     }
 
