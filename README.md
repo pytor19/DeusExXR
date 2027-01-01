@@ -420,7 +420,7 @@ The game is then in `build-pcvr\bin\Release`, and the whole folder can be moved.
 ## Credits and licences
 
 - **[OpenDE](https://github.com/jarmitage99/OpenDE)** by jarmitage99 is the engine (MIT).
-- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port that DeusExXR started from.
+- **[OpenDE-Android](https://github.com/JMAccorsi/OpenDE-Android)** by JMAccorsi is the Android port that DeusExXR started from. OpenDE-Android was optimized for handhelds. This VR port needs precise, full control over all of its optimizations, so DeusExXR now builds on OpenDE itself.
 - **[Deus Ex VR](https://github.com/gholtorf/deus-ex-vr)**, the PC mod, inspired the VR design and gave some of the VR maths (MIT, see `src/vr/LICENSE-deus-ex-vr.txt`).
 - **[DXController](https://github.com/dsgls/DXController)** by dsgls gives the wheels and controller menus (GPLv3 or later; source in `dxcontroller-src/`).
 - [Team Beef](https://www.teambeefvr.com/)'s Quest ports inspired the controls and the way this repository is laid out. None of their code is used.
