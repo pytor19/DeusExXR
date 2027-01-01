@@ -528,34 +528,26 @@ namespace dx {
 
     void SceneRenderer::occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight)
     {
-        if (!view.sides.empty()) {
-            occludeSides(view, open, openRight);
+        if (eyeView) {
+            occludeEye(view, open, openRight);
             return;
         }
-        SpanBuffer& sideSpans = view.rightSide ? rightSpans : spans;
-        std::vector<ScreenSpan>& sideScratch = view.rightSide ? rightScratchSpans : scratchSpans;
-        std::shared_ptr<ViewVisibility> visibility = freshVisibility();
+        std::shared_ptr<ViewVisibility> visibility = std::make_shared<ViewVisibility>();
         view.visibility = visibility;
+        visibility->mirrorSpans.resize(levelData.mirrors.size());
         UModel* model = levelData.model;
         if (!model || model->nodes.empty()) {
             return;
         }
-#ifdef __ANDROID__
-        constexpr int step = 4; // headset pictures have so many lines that a coarser grid finds the same
-#else
-        constexpr int step = 1;
-#endif
-        const int gridWidth = std::max(viewportWidth / step, 1);
-        const int gridHeight = std::max(viewportHeight / step, 1);
         if (open) {
-            sideSpans.reset(gridWidth, gridHeight, *open);
+            spans.reset(viewportWidth, viewportHeight, *open);
         } else {
-            sideSpans.reset(gridWidth, gridHeight);
+            spans.reset(viewportWidth, viewportHeight);
         }
         const Vector& eye = view.location;
         const Coords& axes = view.axes;
-        float halfWidth = static_cast<float>(gridWidth) * 0.5f;
-        float halfHeight = static_cast<float>(gridHeight) * 0.5f;
+        float halfWidth = static_cast<float>(viewportWidth) * 0.5f;
+        float halfHeight = static_cast<float>(viewportHeight) * 0.5f;
         float scaleX = halfWidth / view.tanHalfWidth;
         float scaleY = halfHeight / view.tanHalfHeight;
         float guardWidth = view.tanHalfWidth * 1.02f;
@@ -573,29 +565,50 @@ namespace dx {
         for (int32_t i = 0; i < view.clipCount; i++) {
             planes[static_cast<size_t>(planeCount++)] = view.clipPlanes[static_cast<size_t>(i)];
         }
+        auto distance = [](const Plane& plane, const Vector& point) {
+            return plane.x * point.x + plane.y * point.y + plane.z * point.z + plane.w;
+        };
         auto project = [&](const Vector& point) {
             Vector delta = point - eye;
             float forward = delta.dot(axes.xAxis);
             return ScreenPoint { halfWidth + delta.dot(axes.yAxis) / forward * scaleX, halfHeight - delta.dot(axes.zAxis) / forward * scaleY };
         };
-        const GridView grid { eye, axes, halfWidth, halfHeight, scaleX, scaleY, sceneNearPlane };
-        WallDepth* depth = eyeView && view.recursion == 0 && !open ? &wallDepth[view.rightSide ? 1 : 0] : nullptr;
-        if (depth) {
-            depth->reset(grid, gridWidth, gridHeight, step);
-        }
-        std::vector<WallPlane> pendingWalls;
         auto boxVisible = [&](const BoundingBox& box) {
-            BoxOutline outline;
-            const BoxPlace place = placeBox(box, planes.data(), planeCount, grid, outline);
-            if (place != BoxPlace::Ahead) {
-                return place == BoxPlace::AroundEye && sideSpans.rectVisible(0, 0, gridWidth, gridHeight);
+            Vector corners[8];
+            for (int32_t c = 0; c < 8; c++) {
+                corners[c] = { (c & 1) ? box.max.x : box.min.x, (c & 2) ? box.max.y : box.min.y, (c & 4) ? box.max.z : box.min.z };
             }
-            auto& [left, right, top, bottom] = outline;
-            left = std::clamp(left, -1.0f, static_cast<float>(gridWidth) + 1.0f);
-            right = std::clamp(right, -1.0f, static_cast<float>(gridWidth) + 1.0f);
-            top = std::clamp(top, -1.0f, static_cast<float>(gridHeight) + 1.0f);
-            bottom = std::clamp(bottom, -1.0f, static_cast<float>(gridHeight) + 1.0f);
-            return sideSpans.rectVisible(static_cast<int32_t>(std::floor(left)) - 1, static_cast<int32_t>(std::floor(top)) - 1, static_cast<int32_t>(std::ceil(right)) + 1, static_cast<int32_t>(std::ceil(bottom)) + 1);
+            for (int32_t p = 0; p < planeCount; p++) {
+                bool outside = true;
+                for (const Vector& corner : corners) {
+                    if (distance(planes[static_cast<size_t>(p)], corner) >= 0) {
+                        outside = false;
+                        break;
+                    }
+                }
+                if (outside) {
+                    return false;
+                }
+            }
+            float left = std::numeric_limits<float>::max();
+            float right = std::numeric_limits<float>::lowest();
+            float top = std::numeric_limits<float>::max();
+            float bottom = std::numeric_limits<float>::lowest();
+            for (const Vector& corner : corners) {
+                if ((corner - eye).dot(axes.xAxis) < sceneNearPlane) {
+                    return spans.rectVisible(0, 0, viewportWidth, viewportHeight);
+                }
+                ScreenPoint point = project(corner);
+                left = std::min(left, point.x);
+                right = std::max(right, point.x);
+                top = std::min(top, point.y);
+                bottom = std::max(bottom, point.y);
+            }
+            left = std::clamp(left, -1.0f, static_cast<float>(viewportWidth) + 1.0f);
+            right = std::clamp(right, -1.0f, static_cast<float>(viewportWidth) + 1.0f);
+            top = std::clamp(top, -1.0f, static_cast<float>(viewportHeight) + 1.0f);
+            bottom = std::clamp(bottom, -1.0f, static_cast<float>(viewportHeight) + 1.0f);
+            return spans.rectVisible(static_cast<int32_t>(std::floor(left)) - 1, static_cast<int32_t>(std::floor(top)) - 1, static_cast<int32_t>(std::ceil(right)) + 1, static_cast<int32_t>(std::ceil(bottom)) + 1);
         };
         bool mirrorsActive = view.recursion < MaxFrameRecursion - 1;
         const std::vector<BspNode>& nodes = model->nodes;
@@ -632,7 +645,24 @@ namespace dx {
             for (int32_t i = 0; i < count; i++) {
                 input[i] = model->points[static_cast<size_t>(model->verts[static_cast<size_t>(node.vertPool + i)].vertex)];
             }
-            count = clipPolygon(planes.data(), planeCount, input, output, count);
+            for (int32_t p = 0; p < planeCount && count >= 3; p++) {
+                const Plane& plane = planes[static_cast<size_t>(p)];
+                int32_t produced = 0;
+                for (int32_t i = 0; i < count; i++) {
+                    const Vector& a = input[i];
+                    const Vector& b = input[(i + 1) % count];
+                    float da = distance(plane, a);
+                    float db = distance(plane, b);
+                    if (da >= 0) {
+                        output[produced++] = a;
+                    }
+                    if ((da >= 0) != (db >= 0) && produced < 63) {
+                        output[produced++] = a + (b - a) * (da / (da - db));
+                    }
+                }
+                std::swap(input, output);
+                count = produced;
+            }
             if (count < 3) {
                 return;
             }
@@ -641,22 +671,21 @@ namespace dx {
             }
             int32_t mirror = mirrorsActive && (flags & PF_Mirrored) ? levelData.nodeMirror[static_cast<size_t>(index)] : -1;
             bool backdrop = (flags & PF_FakeBackdrop) && levelData.hasBackdrop;
-            sideScratch.clear();
-            if (!sideSpans.polygonVisible(screen, count, (mirror >= 0 || backdrop) ? &sideScratch : nullptr)) {
+            scratchSpans.clear();
+            if (!spans.polygonVisible(screen, count, (mirror >= 0 || backdrop) ? &scratchSpans : nullptr)) {
                 return;
             }
             visibility->nodes.push_back(index);
             visibility->nodeSequence.push_back(sequence++);
             if (mirror >= 0) {
                 std::vector<ScreenSpan>& target = visibility->mirrorSpans[static_cast<size_t>(mirror)];
-                target.insert(target.end(), sideScratch.begin(), sideScratch.end());
+                target.insert(target.end(), scratchSpans.begin(), scratchSpans.end());
             } else if (backdrop) {
-                visibility->backdropSpans.insert(visibility->backdropSpans.end(), sideScratch.begin(), sideScratch.end());
+                visibility->backdropSpans.insert(visibility->backdropSpans.end(), scratchSpans.begin(), scratchSpans.end());
             }
             bool occluder = mirror >= 0 || backdrop || !(flags & (PF_Masked | PF_Translucent | PF_Modulated | PF_Invisible | PF_Portal));
             if (occluder && (side > 0 || twoSided)) {
                 pendingCounts.push_back(count);
-                pendingWalls.push_back(mirror >= 0 || backdrop ? WallPlane {} : wallPlane(node.plane, grid));
                 pendingPoints.insert(pendingPoints.end(), screen, screen + count);
             }
         };
@@ -668,7 +697,7 @@ namespace dx {
         };
         std::vector<std::pair<int32_t, int32_t>> stack;
         stack.emplace_back(0, 0);
-        while (!stack.empty() && !sideSpans.full()) {
+        while (!stack.empty() && !spans.full()) {
             auto [index, stage] = stack.back();
             stack.pop_back();
             const BspNode& node = nodes[static_cast<size_t>(index)];
@@ -690,7 +719,6 @@ namespace dx {
             }
             pendingPoints.clear();
             pendingCounts.clear();
-            pendingWalls.clear();
             for (int32_t plane = index; plane >= 0 && static_cast<size_t>(plane) < nodes.size();) {
                 processPolygon(plane);
                 int32_t next = nodes[static_cast<size_t>(plane)].iPlane;
@@ -700,9 +728,8 @@ namespace dx {
                 plane = next;
             }
             size_t offset = 0;
-            for (size_t wall = 0; wall < pendingCounts.size(); wall++) {
-                const int32_t count = pendingCounts[wall];
-                sideSpans.occlude(pendingPoints.data() + offset, count, depth, &pendingWalls[wall]);
+            for (int32_t count : pendingCounts) {
+                spans.occlude(pendingPoints.data() + offset, count);
                 offset += static_cast<size_t>(count);
             }
             int32_t farChild = front ? node.back : node.front;

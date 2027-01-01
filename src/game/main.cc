@@ -16,6 +16,7 @@
 #include "engine/rumble_hooks.h"
 #include "extension/extension.h"
 #include "game/gamepad.h"
+#include "game/main_headset.h"
 #include "game/rumble.h"
 #include "game/vr_game.h"
 #include "render/lighting.h"
@@ -855,24 +856,6 @@ namespace {
             }
         }
 
-        // Puts down what the player carries, or drops what is in the hand.
-        void dropHeld(bool softly)
-        {
-            dx::UObject* player = world ? world->player() : nullptr;
-            if (!player) {
-                return;
-            }
-            dx::UObject* carried = dx::pawn::carriedDecoration(player);
-            if (!carried || carried->destroyed) {
-                dx::console::execute(player, softly ? "DropItem None True" : "DropItem");
-                return;
-            }
-            dx::console::execute(player, "DropItem");
-            if (softly && !carried->destroyed && !dx::pawn::carriedDecoration(player)) {
-                dx::actor::Velocity(carried) = {};
-            }
-        }
-
         game::VrHost vrHost()
         {
             return {
@@ -881,7 +864,7 @@ namespace {
                 [this](int width, int height) { return canvas(width, height); },
                 [this]() { return scriptConsole(); },
                 [this](uint8_t key, bool pressed) { handleKey(key, pressed); },
-                [this](bool softly) { dropHeld(softly); },
+                [this](bool softly) { game::dropHeld(world.get(), softly); },
                 saveBmp,
                 [this](const char* name, const char* title) { return createExtraOptionsScreen(name, title); },
                 [this](auto&&... row) { addEnumChoice(row...); },
@@ -1005,19 +988,7 @@ namespace {
                 int height = static_cast<int>(std::lround(request.height));
                 renderer->drawSceneRect(world->level, world->actors, request.location, request.rotation, request.fov, hidden, x, y, width, height);
             });
-            dx::rumbleHooks().onPlayerLanded = [this](dx::UObject* player, float speed) {
-                dx::UObject* system = *reinterpret_cast<dx::UObject**>(player->propertyAddress(dx::Name("AugmentationSystem")));
-                dx::vm::Call level(system, dx::Name("GetClassLevel"));
-                int32_t speedLevel = -1;
-                if (system && level.valid()) {
-                    level.obj(dx::objects::findClass("DeusEx.AugSpeed")).run();
-                    speedLevel = *reinterpret_cast<const int32_t*>(level.returnValue());
-                }
-                rumble.playLanding(speed, speedLevel >= 0);
-            };
-            dx::rumbleHooks().onHearSound = [this](std::string_view sound, float distance, float radius, bool own) {
-                rumble.onHearSound(sound, distance, radius, own);
-            };
+            game::attachRumble(rumble);
             if (vrGame) {
                 vrGame->attachHooks();
             }

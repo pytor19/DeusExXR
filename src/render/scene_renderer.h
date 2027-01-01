@@ -369,6 +369,7 @@ namespace dx {
         void drawLevelGeometry(const View& view, bool translucentPass);
         void drawDetail(const Batch& batch, const View& view, int32_t onlyNode);
         void drawBatch(const Batch& batch, const View& view, const int32_t* firsts, const int32_t* counts, int32_t ranges, int32_t onlyNode, uint32_t& uploadedLights);
+        void occludeEye(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight);
         void occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight = nullptr);
         void gatherVisible(const View& view);
         void drawMirrors(const View& view, const std::vector<UObject*>& actors);

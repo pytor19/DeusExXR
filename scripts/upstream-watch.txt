@@ -7,3 +7,4 @@ src/render/scene_renderer.cc|void SceneRenderer::drawMesh(|render/mesh_ahead.cc 
 src/render/scene_renderer.cc|void SceneRenderer::drawMeshWith(|render/mesh_ahead.cc and mesh_light.cc repeat its pose, detail, ambient and glow steps
 src/render/scene_renderer.cc|void SceneRenderer::collectLights(|render/mesh_light.cc findLightChanges reads the same lists
 src/engine/world.cc|bool World::tickActor(|engine/tick_savings.cc stands in for the update call
+src/render/scene_renderer.cc|void SceneRenderer::occludeView(|render/eye_walls.cc occludeEye is the headset copy of it
