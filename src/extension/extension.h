@@ -90,6 +90,8 @@ namespace dx {
         UObject* focusedEdit();
         // Where the cursor is in a window, in the window's own units, with the window's size.
         bool cursorInWindow(UObject* window, float& x, float& y, float& width, float& height);
+        // For the log: what the cursor is on, and whether a window holds the mouse.
+        std::string cursorPlace();
         bool keypadScreenRect(float& outX, float& outY, float& outW, float& outH);
         bool closeKeypad();
 

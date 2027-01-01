@@ -708,6 +708,9 @@ namespace game {
                 }
                 dx::extension::mouseMove(x, y);
             }
+            if (vrPressed(vrPointerHand, vr::BUTTON_Trigger) || (vrFireHeld && !(vrHeld[vrPointerHand] & vr::BUTTON_Trigger))) {
+                SDL_Log("DeusExXR_VR: %s the panel, on %s%s", hit.hit ? "on" : "beside", dx::extension::cursorPlace().c_str(), vrPullDrags ? ", dragged" : "");
+            }
         }
         if (vrTyping() && !vrPadUsed) {
             vrType(delta);
