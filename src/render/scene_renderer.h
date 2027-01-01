@@ -10,6 +10,8 @@
 #include "render/view_modes.h"
 
 #include <algorithm>
+#include "render/glow_cover.h"
+
 #include <array>
 #include <condition_variable>
 #include <cstdint>
@@ -695,6 +697,7 @@ namespace dx {
 
         std::unordered_map<UObject*, std::vector<LightSender>> actorLightCache;
         CoronaLight coronas[32];
+        GlowCover glowCover;
         std::vector<VolumetricLight> volumetrics;
         std::vector<std::array<int64_t, 3>> volumetricPalettes;
         std::vector<Vector> volumetricColors;
