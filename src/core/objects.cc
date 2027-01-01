@@ -470,6 +470,16 @@ namespace dx {
                     }
                 }
             }
+            // With a mod, the user directory is the mod's own. The controller scripts that come with
+            // DeusExXR stay in the main one, unless the mod brings its own.
+            if (!config::modDirectories().empty()) {
+                std::error_code error;
+                for (const auto& item : std::filesystem::directory_iterator(config::baseUserDirectory() / "System", error)) {
+                    if (lower(item.path().extension().string()) == ".u") {
+                        reg.paths.emplace(lower(item.path().stem().string()), item.path());
+                    }
+                }
+            }
             objectClass();
         }
 
