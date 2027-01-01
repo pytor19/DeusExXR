@@ -1,5 +1,10 @@
 #include "game/vr_play.h"
 
+#include "core/config.h"
+
+#include <cstdlib>
+#include "game/vr_names.h"
+
 namespace game {
     // The sign above the player that says how to get back.
     void VrPlay::drawVrReturnSign()
@@ -9,7 +14,7 @@ namespace game {
         renderer->beginSheet(vr::Session::SheetWidth, vr::Session::SheetHeight);
         dx::Canvas2D& canvas = renderer->canvas();
         canvas.drawRect(0, 0, width, height, { 0, 0, 0, 0.8f }, dx::BlendStyle::Normal);
-        auto* font = dx::cast<dx::UFont>(dx::objects::loadObject("DeusExUI.FontMenuExtraLarge", dx::objects::findClass("Engine.Font")));
+        auto* font = dx::cast<dx::UFont>(dx::objects::loadObject("DeusExUI.FontMenuExtraLarge", game::vrnames::cls("Engine.Font")));
         const auto line = [&](const char* text, float y) {
             dx::drawText(canvas, font, text, (static_cast<float>(width) - dx::textWidth(font, text, 1)) / 2, y, { 1, 1, 1, 1 }, dx::BlendStyle::Normal, 1);
         };
@@ -104,7 +109,7 @@ namespace game {
         vrDragsList = spot.kind == game::vrtracker::Spot::Bar;
         if (vrCompletion.press(spot, body)) {
             static const dx::Name nameSound("PlaySound");
-            if (dx::UObject* click = dx::objects::loadObject("DeusExSounds.UserInterface.Menu_Press", dx::objects::findClass("Engine.Sound"))) {
+            if (dx::UObject* click = dx::objects::loadObject("DeusExSounds.UserInterface.Menu_Press", game::vrnames::cls("Engine.Sound"))) {
                 dx::vm::Call(player, nameSound).obj(click).run();
             }
         }
@@ -158,7 +163,7 @@ namespace game {
     float VrPlay::vrSpread(dx::UObject* player) const
     {
         dx::UObject* held = dx::deusexplayer::inHand(player);
-        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+        dx::UClass* gunClass = game::vrnames::cls("DeusEx.DeusExWeapon");
         if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)) {
             return std::clamp(dx::deusexweapon::currentAccuracy(held), 0.0f, 1.0f);
         }
@@ -272,7 +277,7 @@ namespace game {
             colour = { static_cast<float>(lines->r) / 255.0f, static_cast<float>(lines->g) / 255.0f, static_cast<float>(lines->b) / 255.0f, 1 };
         }
         auto marks = [&](const char* name, float x, float y, float width) {
-            auto* texture = dx::cast<dx::UTexture>(dx::objects::loadObject(std::string("DeusExUI.UserInterface.") + name, dx::objects::findClass("Engine.Texture")));
+            auto* texture = dx::cast<dx::UTexture>(dx::objects::loadObject(std::string("DeusExUI.UserInterface.") + name, game::vrnames::cls("Engine.Texture")));
             if (texture) {
                 renderer->canvas().drawTile(texture, x, y, width, width, 0, 0, 256, 256, colour, dx::BlendStyle::Masked, true);
             }
@@ -301,7 +306,7 @@ namespace game {
     std::string* VrPlay::vrNameBody(dx::UObject* player, std::string& old)
     {
         dx::UObject** target = vrTracker ? vrField<dx::UObject*>(player, "FrobTarget") : nullptr;
-        dx::UClass* carcass = dx::objects::findClass("DeusEx.DeusExCarcass");
+        dx::UClass* carcass = game::vrnames::cls("DeusEx.DeusExCarcass");
         if (!target || !*target || (*target)->destroyed || !carcass || !(*target)->isA(carcass)) {
             return nullptr;
         }
@@ -315,8 +320,37 @@ namespace game {
         return name;
     }
 
+    // The sheet with the game's own display changes slowly, so while nothing on it needs the hand's pointer it is
+    // drawn afresh a fixed number of times a second and shown as it was in between. [DeusExXR.Speed] HudRate in
+    // DeusEx.ini, 0 for every frame.
+    bool VrPlay::vrSheetStays()
+    {
+        static const double gap = [] {
+            const int rate = std::atoi(dx::config::system().get("DeusExXR.Speed", "HudRate").value_or("36").c_str());
+            return rate > 0 ? 1.0 / static_cast<double>(rate) - 0.002 : 0.0;
+        }();
+        vrSheetAge += static_cast<double>(vrSession->frameDelta());
+        const bool busy = vrGui || vrAway || vrVision.on || !pendingShot.empty();
+        if (gap <= 0 || busy || vrSheetWasBusy || vrSheetAge >= gap) {
+            vrSheetWasBusy = busy;
+            vrSheetAge = 0;
+            return false;
+        }
+        return vrSession->keepSheet();
+    }
+
     void VrPlay::drawVrSheet(dx::UObject* player, dx::UObject* canvasActor)
     {
+        if (vrSheetStays()) {
+            vr::Panel panel;
+            panel.sheetWidth = vr::Session::SheetWidth;
+            panel.sheetHeight = vr::Session::SheetHeight;
+            panel.width = VrHudWidth;
+            panel.height = VrHudHeight;
+            panel.position = { 0, -VrHudDrop, -vrHudAway };
+            vrSession->showPanel(panel);
+            return;
+        }
         if (!vrSession->beginSheet()) {
             return;
         }

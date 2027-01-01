@@ -1,4 +1,5 @@
 #include "game/vr_layout.h"
+#include "game/vr_names.h"
 #include "deusex/headset_menus.h"
 #include "game/vr_play.h"
 #include "game/vr_wheel.h"
@@ -120,7 +121,7 @@ namespace game {
         // A row that opens another page, like the one for the controllers.
         void addPageRow(dx::UClass* page, int row, const Text& text)
         {
-            dx::UClass* choice = dx::objects::createSubclass(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), dx::Name(text.choice));
+            dx::UClass* choice = dx::objects::createSubclass(game::vrnames::cls(std::string("DeusEx.") + Texts[0].choice), dx::Name(text.choice));
             setText(choice->defaultObject, "actionText", text.action);
             setText(choice->defaultObject, "helpText", text.help);
             choiceAt(page, row) = choice;
@@ -152,7 +153,7 @@ namespace game {
 
         void setDefault(const char* choice, int value)
         {
-            if (dx::UClass* found = dx::objects::findClass(std::string("DeusEx.") + choice)) {
+            if (dx::UClass* found = game::vrnames::cls(std::string("DeusEx.") + choice)) {
                 number(found->defaultObject, "defaultValue") = value;
             }
         }
@@ -182,7 +183,7 @@ namespace game {
 
         void repairSwitches()
         {
-            dx::UClass* row = dx::objects::findClass("DeusEx.MenuChoice_DetailTextures");
+            dx::UClass* row = game::vrnames::cls("DeusEx.MenuChoice_DetailTextures");
             dx::UFunction* function = row ? row->findFunction(dx::Name("LoadSetting")) : nullptr;
             if (function && !loadSwitch) {
                 loadSwitch = function;
@@ -197,7 +198,7 @@ namespace game {
     {
         repairSwitches();
         hideRows(graphics);
-        if (dx::UClass* controls = dx::objects::findClass("DeusEx.MenuScreenControls")) {
+        if (dx::UClass* controls = game::vrnames::cls("DeusEx.MenuScreenControls")) {
             hideRows(controls, 2);
             int row = 0;
             while (choiceAt(controls, row)) {
@@ -214,7 +215,7 @@ namespace game {
         setDefault("MenuChoice_Multisampling", 1);
         setDefault("MenuChoice_DetailDistance", 1);
 
-        if (dx::UClass* display = dx::objects::findClass("DeusEx.MenuScreenDisplay")) {
+        if (dx::UClass* display = game::vrnames::cls("DeusEx.MenuScreenDisplay")) {
 #ifdef __ANDROID__
             constexpr int added = 4;
 #else
@@ -248,13 +249,13 @@ namespace game {
 
         vrControlsScreen = createScreen("MenuScreenVRControls", "Controllers");
         addEnumChoice(vrControlsScreen, 0, Texts[ShownText].choice, Texts[ShownText].action, Texts[ShownText].help, vrlayout::ShownKey, { "Motion Controllers", "Game Controller" }, 0);
-        number(dx::objects::findClass(std::string("DeusEx.") + Texts[ShownText].choice)->defaultObject, "defaultInfoWidth") = 170;
+        number(game::vrnames::cls(std::string("DeusEx.") + Texts[ShownText].choice)->defaultObject, "defaultInfoWidth") = 170;
         vrlayout::prepare(vrControlsScreen);
         vrwheel::prepare();
-        dx::deusex::configurePageChoice(dx::objects::findClass(std::string("DeusEx.") + Texts[0].choice), [this](dx::UObject* choice) {
+        dx::deusex::configurePageChoice(game::vrnames::cls(std::string("DeusEx.") + Texts[0].choice), [this](dx::UObject* choice) {
             for (const auto& [row, page] : { std::pair(SticksText, "DXController.MenuScreenController"), std::pair(AutosaveText, "DXController.MenuScreenAutoSave") }) {
                 if (choice->cls->name == dx::Name(Texts[row].choice)) {
-                    vrlayout::openPage(dx::objects::findClass(page));
+                    vrlayout::openPage(game::vrnames::cls(page));
                     return;
                 }
             }
@@ -272,10 +273,10 @@ namespace game {
         setText(vrOptionsScreen->defaultObject, "Title", portuguese ? "Opções de VR" : "VR Options");
         setText(vrControlsScreen->defaultObject, "Title", portuguese ? "Controles" : "Controllers");
         // Its dead zones, curves and sensitivity do nothing for the headset's controllers.
-        if (dx::UClass* sticks = dx::objects::findClass("DXController.MenuScreenController")) {
+        if (dx::UClass* sticks = game::vrnames::cls("DXController.MenuScreenController")) {
             setText(sticks->defaultObject, "Title", portuguese ? "Controle (só gamepad)" : "Controller (Gamepads Only)");
         }
-        if (dx::UClass* window = dx::objects::findClass("DeusEx.MenuUIWindow")) {
+        if (dx::UClass* window = game::vrnames::cls("DeusEx.MenuUIWindow")) {
             for (const char* name : { "btnLabelOK", "btnLabelCancel", "btnLabelPrevious", "btnLabelResetToDefaults" }) {
                 const uint8_t* from = window->defaultObject->propertyAddress(dx::Name(name));
                 for (dx::UClass* page : { vrOptionsScreen, vrControlsScreen }) {
@@ -287,7 +288,7 @@ namespace game {
             }
         }
         auto setValue = [&](size_t text, int index, const char* words) {
-            setText(dx::objects::findClass(std::string("DeusEx.") + Texts[text].choice)->defaultObject, "enumText", words, index);
+            setText(game::vrnames::cls(std::string("DeusEx.") + Texts[text].choice)->defaultObject, "enumText", words, index);
         };
         setValue(0, 0, portuguese ? "Mostrar" : "Show");
         setValue(0, 1, portuguese ? "Mostrar" : "Show");
@@ -304,13 +305,13 @@ namespace game {
         setValue(ShownText, 0, portuguese ? "Controles do Visor" : "Motion Controllers");
         setValue(ShownText, 1, portuguese ? "Controle de Jogo" : "Game Controller");
         for (const Text& text : Texts) {
-            dx::UClass* choice = dx::objects::findClass(std::string("DeusEx.") + text.choice);
+            dx::UClass* choice = game::vrnames::cls(std::string("DeusEx.") + text.choice);
             if (!choice) {
                 continue;
             }
             setText(choice->defaultObject, "actionText", portuguese ? text.actionPt : text.action);
             setText(choice->defaultObject, "helpText", portuguese ? text.helpPt : text.help);
-            if (choice->isChildOf(dx::objects::findClass("DeusEx.MenuChoice_DetailTextures"))) {
+            if (choice->isChildOf(game::vrnames::cls("DeusEx.MenuChoice_DetailTextures"))) {
                 setText(choice->defaultObject, "enumText", portuguese ? "Desl." : "Off", 0);
                 setText(choice->defaultObject, "enumText", portuguese ? "Lig." : "On", 1);
             }

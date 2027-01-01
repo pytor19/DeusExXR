@@ -70,6 +70,10 @@ namespace vr::platform {
     {
     }
 
+    void markHelperThread(XrInstance, XrSession, int)
+    {
+    }
+
     std::vector<const char*> optionalExtensions()
     {
         return { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };

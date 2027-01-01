@@ -431,6 +431,9 @@ namespace game {
         bool vrGui = false;
         bool vrMenuPlaced = false;
         bool vrPanelFollows = false;
+        bool vrSheetStays();
+        double vrSheetAge = 0;
+        bool vrSheetWasBusy = true;
         size_t vrPointerHand = 1;
         bool vrFireHeld = false;
         // Where the pointer was when the trigger was pulled on a menu, and how far it may stray, as a share of the height.

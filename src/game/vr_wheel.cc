@@ -1,4 +1,5 @@
 #include "game/vr_wheel.h"
+#include "game/vr_names.h"
 
 #include "core/objects.h"
 #include "core/vm.h"
@@ -66,7 +67,7 @@ namespace game::vrwheel {
 
     void prepare()
     {
-        dx::UClass* wheel = dx::objects::findClass("DXController.RadialMenuWindow");
+        dx::UClass* wheel = game::vrnames::cls("DXController.RadialMenuWindow");
         dx::UFunction* function = wheel ? wheel->findFunction(dx::Name("DrawBackplate")) : nullptr;
         if (function && !drawBackplate) {
             drawBackplate = function;

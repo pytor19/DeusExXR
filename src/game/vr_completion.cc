@@ -1,4 +1,5 @@
 #include "game/vr_completion.h"
+#include "game/vr_names.h"
 
 #include "core/config.h"
 #include "core/objects.h"
@@ -75,7 +76,7 @@ namespace game::vrcompletion {
 
         dx::UObject* levelInfo(const dx::World& world)
         {
-            dx::UClass* cls = dx::objects::findClass("DeusEx.DeusExLevelInfo");
+            dx::UClass* cls = game::vrnames::cls("DeusEx.DeusExLevelInfo");
             for (dx::UObject* actor : world.actors) {
                 if (actor && !actor->destroyed && actor->data && cls && actor->cls->isChildOf(cls)) {
                     return actor;
@@ -102,8 +103,8 @@ namespace game::vrcompletion {
             addPoints->functionFlags = flags;
 
             dx::UObject* notes = flagsOf(player);
-            dx::UClass* trigger = dx::objects::findClass("DeusEx.SkillAwardTrigger");
-            dx::UClass* talk = dx::objects::findClass("DeusEx.ConPlayBase");
+            dx::UClass* trigger = game::vrnames::cls("DeusEx.SkillAwardTrigger");
+            dx::UClass* talk = game::vrnames::cls("DeusEx.ConPlayBase");
             if (!notes || !giver || !dx::World::current) {
                 return;
             }
@@ -135,7 +136,7 @@ namespace game::vrcompletion {
         bool upgrade(const dx::UClass* cls)
         {
             for (const char* name : { "DeusEx.AugmentationCannister", "DeusEx.AugmentationUpgradeCannister", "DeusEx.WeaponMod" }) {
-                const dx::UClass* parent = dx::objects::findClass(name);
+                const dx::UClass* parent = game::vrnames::cls(name);
                 if (parent && cls->isChildOf(parent)) {
                     return true;
                 }
@@ -146,12 +147,12 @@ namespace game::vrcompletion {
         // Things to use up: ammunition, armour, medkits, tools, food.
         bool supply(const dx::UClass* cls)
         {
-            const dx::UClass* pickup = dx::objects::findClass("Engine.Pickup");
+            const dx::UClass* pickup = game::vrnames::cls("Engine.Pickup");
             if (!pickup || !cls->isChildOf(pickup) || upgrade(cls)) {
                 return false;
             }
             for (const char* name : { "DeusEx.NanoKey", "DeusEx.NanoKeyRing", "DeusEx.Credits", "DeusEx.Binoculars", "DeusEx.POVCorpse" }) {
-                const dx::UClass* other = dx::objects::findClass(name);
+                const dx::UClass* other = game::vrnames::cls(name);
                 if (other && cls->isChildOf(other)) {
                     return false;
                 }
@@ -168,7 +169,7 @@ namespace game::vrcompletion {
 
     void watchAwards()
     {
-        dx::UClass* player = dx::objects::findClass("DeusEx.DeusExPlayer");
+        dx::UClass* player = game::vrnames::cls("DeusEx.DeusExPlayer");
         dx::UFunction* function = player ? player->findFunction(dx::Name("SkillPointsAdd")) : nullptr;
         if (function && !addPoints) {
             addPoints = function;
@@ -210,11 +211,11 @@ namespace game::vrcompletion {
         const std::string_view mission = level->map.substr(0, 3);
         const int missionNumber = std::atoi(map.c_str());
 
-        dx::UClass* award = dx::objects::findClass("DeusEx.SkillAwardTrigger");
-        dx::UClass* cube = dx::objects::findClass("DeusEx.DataCube");
-        dx::UClass* key = dx::objects::findClass("DeusEx.NanoKey");
-        dx::UClass* box = dx::objects::findClass("DeusEx.Containers");
-        dx::UClass* weapon = dx::objects::findClass("Engine.Weapon");
+        dx::UClass* award = game::vrnames::cls("DeusEx.SkillAwardTrigger");
+        dx::UClass* cube = game::vrnames::cls("DeusEx.DataCube");
+        dx::UClass* key = game::vrnames::cls("DeusEx.NanoKey");
+        dx::UClass* box = game::vrnames::cls("DeusEx.Containers");
+        dx::UClass* weapon = game::vrnames::cls("Engine.Weapon");
         // One of each kind of weapon that lies here, the nearest.
         const dx::Vector body = dx::actor::Location(player);
         std::set<std::string> carried;
@@ -563,8 +564,8 @@ namespace game::vrcompletion {
 
     std::string bodyContents(dx::UObject* carcass)
     {
-        dx::UClass* money = dx::objects::findClass("DeusEx.Credits");
-        dx::UClass* ammo = dx::objects::findClass("Engine.Ammo");
+        dx::UClass* money = game::vrnames::cls("DeusEx.Credits");
+        dx::UClass* ammo = game::vrnames::cls("Engine.Ammo");
         bool credits = false;
         bool items = false;
         int most = 64;

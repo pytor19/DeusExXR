@@ -99,6 +99,8 @@ namespace vr::platform {
     const void* instanceInfo();
     // Tells the headset that this thread runs the game and draws it. Call it on that thread.
     void markGameThread(XrInstance instance, XrSession session);
+    // Tells the headset that this thread helps with the drawing, so that it may run on a fast core.
+    void markHelperThread(XrInstance instance, XrSession session, int thread);
     // Asks for the graphics requirements, and returns what goes into XrSessionCreateInfo::next.
     const void* graphicsBinding(XrInstance instance, XrSystemId system);
     // Whether this session needs a bridge for each of its swapchains.

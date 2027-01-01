@@ -1,4 +1,5 @@
 #include "game/vr_play.h"
+#include "game/vr_names.h"
 
 #include <fstream>
 
@@ -88,8 +89,8 @@ namespace game {
         if (world->lineCheck(wall, eyes, head, {}, player, dx::TRACE_World)) {
             return nullptr;
         }
-        dx::UClass* item = dx::objects::findClass("Engine.Inventory");
-        dx::UClass* body = dx::objects::findClass("DeusEx.DeusExCarcass");
+        dx::UClass* item = game::vrnames::cls("Engine.Inventory");
+        dx::UClass* body = game::vrnames::cls("DeusEx.DeusExCarcass");
         auto first = [&](const dx::Vector& from, float margin) -> dx::UObject* {
             dx::UObject* best = nullptr;
             for (const dx::CheckResult& hit : world->multiLineCheck(from, shown, { margin, margin, margin }, player, dx::TRACE_Others)) {
@@ -167,7 +168,7 @@ namespace game {
     bool VrPlay::vrZooms(dx::UObject* player) const
     {
         dx::UObject* held = dx::deusexplayer::inHand(player);
-        dx::UClass* binoculars = dx::objects::findClass("DeusEx.Binoculars");
+        dx::UClass* binoculars = game::vrnames::cls("DeusEx.Binoculars");
         const uint32_t* scope = vrField<uint32_t>(held, "bHasScope");
         return (scope && *scope) || (held && !held->destroyed && held->cls && binoculars && held->cls->isChildOf(binoculars));
     }
@@ -317,7 +318,7 @@ namespace game {
     void VrPlay::vrReload(dx::UObject* player)
     {
         dx::UObject* held = dx::deusexplayer::inHand(player);
-        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+        dx::UClass* gunClass = game::vrnames::cls("DeusEx.DeusExWeapon");
         if (held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held)
             && dx::weapon::ReloadCount(held) > 0 && dx::deusexweapon::ClipCount(held) > 0) {
             vrCommand("ReloadWeapon");
@@ -498,7 +499,7 @@ namespace game {
     bool VrPlay::vrHoldsGun(dx::UObject* player)
     {
         dx::UObject* held = dx::deusexplayer::inHand(player);
-        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+        dx::UClass* gunClass = game::vrnames::cls("DeusEx.DeusExWeapon");
         return held && !held->destroyed && held->cls && gunClass && held->cls->isChildOf(gunClass) && !dx::deusexweapon::bHandToHand(held);
     }
 
@@ -890,12 +891,12 @@ namespace game {
         if (vrPressed(1, vr::BUTTON_Lower)) {
             dx::UObject** lit = vrField<dx::UObject*>(player, "FrobTarget");
             dx::UObject* item = dx::deusexplayer::inHand(player);
-            dx::UClass* body = dx::objects::findClass("DeusEx.POVCorpse");
+            dx::UClass* body = game::vrnames::cls("DeusEx.POVCorpse");
             dx::UObject* target = lit && *lit && !(*lit)->destroyed ? *lit : nullptr;
             dx::UObject* box = dx::pawn::carriedDecoration(player);
             dx::UObject* carried = box ? box : (body && item && item->isA(body) ? item : nullptr);
             // Another box cannot be used while carrying one.
-            dx::UClass* decoration = dx::objects::findClass("Engine.Decoration");
+            dx::UClass* decoration = game::vrnames::cls("Engine.Decoration");
             const uint32_t* pushable = vrField<uint32_t>(target, "bPushable");
             const bool another = target && decoration && target->isA(decoration) && pushable && *pushable;
             vrStashes = item && !target && !carried;

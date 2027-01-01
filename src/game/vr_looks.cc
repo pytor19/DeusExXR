@@ -1,4 +1,5 @@
 #include "game/vr_play.h"
+#include "game/vr_names.h"
 
 namespace game {
     // Tech goggles, the vision augmentation and drink paint patterns over the flat screen. On the panel in front of
@@ -25,9 +26,9 @@ namespace game {
 
     void VrPlay::drawVrVision(dx::UObject* player, const dx::EyeView& eye)
     {
-        dx::UClass* people = dx::objects::findClass("DeusEx.ScriptedPawn");
-        dx::UClass* bodies = dx::objects::findClass("DeusEx.DeusExCarcass");
-        dx::UClass* flesh = dx::objects::findClass("DeusEx.FleshFragment");
+        dx::UClass* people = game::vrnames::cls("DeusEx.ScriptedPawn");
+        dx::UClass* bodies = game::vrnames::cls("DeusEx.DeusExCarcass");
+        dx::UClass* flesh = game::vrnames::cls("DeusEx.FleshFragment");
         if (vrVision.on && vrVision.level >= 1) {
             bool first = true;
             for (dx::UObject* actor : world->actors) {
@@ -59,7 +60,7 @@ namespace game {
     dx::UObject* VrPlay::vrAugmentation(dx::UObject* player, const char* name)
     {
         dx::UObject* system = player ? dx::deusexplayer::AugmentationSystem(player) : nullptr;
-        dx::UClass* wanted = dx::objects::findClass(name);
+        dx::UClass* wanted = game::vrnames::cls(name);
         if (!system || system->destroyed || !wanted) {
             return nullptr;
         }

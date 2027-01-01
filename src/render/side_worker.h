@@ -1,9 +1,14 @@
 #pragma once
 
+#include "core/helper_threads.h"
+
 #include <condition_variable>
 #include <functional>
 #include <mutex>
 #include <thread>
+#ifdef __ANDROID__
+#include <unistd.h>
+#endif
 
 namespace dx {
     // A second thread that takes one job at a time, so that the work for both eyes can run side by side.
@@ -46,6 +51,9 @@ namespace dx {
     private:
         void loop()
         {
+#ifdef __ANDROID__
+            helpers::announce(static_cast<int>(gettid()));
+#endif
             std::unique_lock lock(mutex);
             for (;;) {
                 changed.wait(lock, [this] { return stopping || busy; });

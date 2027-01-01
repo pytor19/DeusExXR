@@ -1,4 +1,5 @@
 #include "game/vr_gun.h"
+#include "game/vr_names.h"
 
 #include "core/objects.h"
 
@@ -51,7 +52,7 @@ namespace game::vrgun {
             }
             constexpr uint32_t size = 64;
             constexpr std::array<std::array<int, 3>, 4> colors { { { 50, 52, 56 }, { 88, 90, 94 }, { 190, 24, 18 }, { 46, 74, 112 } } };
-            texture = dx::cast<dx::UTexture>(dx::objects::newObject(dx::objects::findClass("Engine.Texture"), dx::objects::packageObject(dx::Name("Transient")), dx::Name("VrGunPaint"), dx::RF_Public));
+            texture = dx::cast<dx::UTexture>(dx::objects::newObject(game::vrnames::cls("Engine.Texture"), dx::objects::packageObject(dx::Name("Transient")), dx::Name("VrGunPaint"), dx::RF_Public));
             // Four bytes for each dot: blue, green, red and alpha.
             *texture->propertyAddress(dx::Name("Format")) = 5;
             dx::TextureMip mip;

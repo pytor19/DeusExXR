@@ -1,4 +1,5 @@
 #include "game/vr_play.h"
+#include "game/vr_names.h"
 
 #include "audio/audio.h"
 #include "engine/ladder_hooks.h"
@@ -198,7 +199,7 @@ namespace game {
     {
         dx::UObject* player = world ? world->player() : nullptr;
         const bool usable = player && !player->destroyed && player->cls && player->data && dx::isPlayerPawn(player);
-        return usable && player->cls->isChildOf(dx::objects::findClass("DeusEx.DeusExPlayer")) ? player : nullptr;
+        return usable && player->cls->isChildOf(game::vrnames::cls("DeusEx.DeusExPlayer")) ? player : nullptr;
     }
 
     // False while the game moves the camera itself: title sequence, cutscenes and security cameras.
@@ -234,7 +235,7 @@ namespace game {
         constexpr const char* section = "DXController.AutoSaveManager";
         constexpr const char* marker = "VROffered";
         dx::Ini& ini = dx::config::system();
-        dx::UClass* autosave = dx::objects::findClass(section);
+        dx::UClass* autosave = game::vrnames::cls(section);
         if (!autosave || !autosave->defaultObject || ini.get(section, marker)) {
             return;
         }
@@ -508,8 +509,8 @@ namespace game {
         if (!measured) {
             return true;
         }
-        dx::UClass* casing = dx::objects::findClass("DeusEx.ShellCasing");
-        dx::UClass* bigCasing = dx::objects::findClass("DeusEx.ShellCasing2");
+        dx::UClass* casing = game::vrnames::cls("DeusEx.ShellCasing");
+        dx::UClass* bigCasing = game::vrnames::cls("DeusEx.ShellCasing2");
         if ((casing && cls->isChildOf(casing)) || (bigCasing && cls->isChildOf(bigCasing))) {
             // The game throws it to the right, whichever hand holds the gun.
             location = vrItem.port + vrItem.axes.yAxis * (vrMirrorsItem ? -1.5f : 1.5f);

@@ -1,4 +1,5 @@
 #include "game/vr_play.h"
+#include "game/vr_names.h"
 
 namespace game {
     // World to HUD position, on the panel that hangs in front of the head.
@@ -35,7 +36,7 @@ namespace game {
             return dx::pawn::bBehindView(player) != 0;
         }
         static const dx::Name decorationName("Engine.Decoration");
-        return dx::isPawn(actor) || (actor->cls && actor->cls->isChildOf(dx::objects::findClass(decorationName.str())));
+        return dx::isPawn(actor) || (actor->cls && actor->cls->isChildOf(game::vrnames::cls(decorationName.str())));
     }
 
     // The way to the nearest wall around a place, or less than zero inside of one.
@@ -287,7 +288,7 @@ namespace game {
                 if (lit && !scope && vrHands[1].tracked) {
                     const dx::Vector hand = vr::composeEye(vrBodyLocation(hero), yaw, vrAnchor, vrHands[1].aim).location;
                     dx::UObject* item = vrItemAt(hero, vrTarget, vrHeadCamera.location, hand, !*lit);
-                    dx::UClass* items = dx::objects::findClass("Engine.Inventory");
+                    dx::UClass* items = game::vrnames::cls("Engine.Inventory");
                     // People come first, as in the game, and so does something smaller, like a button.
                     const bool keep = *lit && (dx::isPawn(*lit) || (items && !(*lit)->isA(items) && dx::actor::CollisionRadius(*lit) < dx::actor::CollisionRadius(item ? item : *lit)));
                     if (item && !keep) {

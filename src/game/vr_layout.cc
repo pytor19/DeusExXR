@@ -1,4 +1,5 @@
 #include "game/vr_layout.h"
+#include "game/vr_names.h"
 #include "deusex/headset_menus.h"
 #include "game/vr_graphics.h"
 
@@ -311,7 +312,7 @@ namespace game::vrlayout {
 
             dx::UTexture* texture() const
             {
-                auto* made = dx::cast<dx::UTexture>(dx::objects::newObject(dx::objects::findClass("Engine.Texture"), pageClass->outer, dx::Name(), dx::RF_Public | dx::RF_Transient));
+                auto* made = dx::cast<dx::UTexture>(dx::objects::newObject(game::vrnames::cls("Engine.Texture"), pageClass->outer, dx::Name(), dx::RF_Public | dx::RF_Transient));
                 constexpr uint8_t rgba8 = 5;
                 *made->propertyAddress(dx::Name("Format")) = rgba8;
                 dx::TextureMip mip;
@@ -492,7 +493,7 @@ namespace game::vrlayout {
 
         dx::UFont* font(const char* name)
         {
-            return dx::cast<dx::UFont>(dx::objects::loadObject(std::string("DeusExUI.") + name, dx::objects::findClass("Engine.Font")));
+            return dx::cast<dx::UFont>(dx::objects::loadObject(std::string("DeusExUI.") + name, game::vrnames::cls("Engine.Font")));
         }
 
         void drawPage(dx::extension::UGC* gc, dx::UObject* player, Device device)
@@ -592,7 +593,7 @@ namespace game::vrlayout {
             if (!gc || !page || !pageClass || !page->isA(pageClass)) {
                 return;
             }
-            dx::UClass* row = dx::objects::findClass("DeusEx.MenuUIChoiceEnum");
+            dx::UClass* row = game::vrnames::cls("DeusEx.MenuUIChoiceEnum");
             for (dx::extension::UWindow* child = client->firstChild(); child; child = child->nextSibling()) {
                 if (!child->destroyed && child->isA(row)) {
                     drawPage(gc, client->playerPawn(), *reinterpret_cast<const int32_t*>(child->propertyAddress(dx::Name("currentValue"))) == Gamepad ? Gamepad : Motion);
@@ -617,7 +618,7 @@ namespace game::vrlayout {
             constexpr uint8_t ok = 1;
             *(defaults->propertyAddress(dx::Name("actionButtons"), i) + action->offset) = i == 0 ? ok : none;
         }
-        dx::UClass* client = dx::objects::findClass("DeusEx.MenuUIClientWindow");
+        dx::UClass* client = game::vrnames::cls("DeusEx.MenuUIClientWindow");
         dx::UFunction* function = client ? client->findFunction(dx::Name("DrawWindow")) : nullptr;
         if (function && !drawClient) {
             drawClient = function;
@@ -633,7 +634,7 @@ namespace game::vrlayout {
             return;
         }
         // Lets a game controller move around on the page, as on the other ones.
-        dx::UClass* moves = dx::objects::findClass("DXController.OptionsNavController");
+        dx::UClass* moves = game::vrnames::cls("DXController.OptionsNavController");
         dx::vm::Call known(root, dx::Name("FindNavIndex"));
         dx::vm::Call add(root, dx::Name("RegisterNav"));
         if (moves && known.valid() && add.valid()) {
@@ -676,7 +677,7 @@ namespace game::vrlayout {
         if (!page || page->destroyed || !page->isA(pageClass)) {
             return;
         }
-        dx::UClass* row = dx::objects::findClass("DeusEx.MenuUIChoiceEnum");
+        dx::UClass* row = game::vrnames::cls("DeusEx.MenuUIChoiceEnum");
         for (dx::extension::UWindow* client = page->firstChild(); client; client = client->nextSibling()) {
             for (dx::extension::UWindow* child = client->firstChild(); child; child = child->nextSibling()) {
                 if (!child->destroyed && child->isA(row) && *reinterpret_cast<const int32_t*>(child->propertyAddress(dx::Name("currentValue"))) != used) {

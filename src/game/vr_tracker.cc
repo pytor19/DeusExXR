@@ -1,4 +1,5 @@
 #include "game/vr_tracker.h"
+#include "game/vr_names.h"
 
 #include "core/objects.h"
 #include "engine/resources.h"
@@ -159,12 +160,12 @@ namespace game::vrtracker {
 
         dx::UTexture* art(const std::string& name)
         {
-            return dx::cast<dx::UTexture>(dx::objects::loadObject("DeusExUI.UserInterface." + name, dx::objects::findClass("Engine.Texture")));
+            return dx::cast<dx::UTexture>(dx::objects::loadObject("DeusExUI.UserInterface." + name, game::vrnames::cls("Engine.Texture")));
         }
 
         dx::UFont* font(const char* name)
         {
-            return dx::cast<dx::UFont>(dx::objects::loadObject(std::string("DeusExUI.") + name, dx::objects::findClass("Engine.Font")));
+            return dx::cast<dx::UFont>(dx::objects::loadObject(std::string("DeusExUI.") + name, game::vrnames::cls("Engine.Font")));
         }
 
         // Part of a picture that the game keeps in three columns and two rows of 256.

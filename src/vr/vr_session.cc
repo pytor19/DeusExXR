@@ -2,6 +2,9 @@
 
 #include "vr/vr_platform.h"
 
+#include "core/config.h"
+#include "core/helper_threads.h"
+
 #include "game/sdl.h"
 
 #include <algorithm>
@@ -90,6 +93,8 @@ namespace vr {
         Eye sheet;
         GLuint sheetDepth = 0;
         bool sheetReady = false;
+        bool sheetDrawnOnce = false;
+        int helpersMarked = 0;
         Eye side;
         GLuint sideDepth = 0;
         bool sideReady = false;
@@ -1017,9 +1022,34 @@ void main()
         return impl->state == XR_SESSION_STATE_FOCUSED;
     }
 
+    // Helper threads that started since the last look are named to the headset's software. [DeusExXR.Speed]
+    // FastHelpers=0 in DeusEx.ini leaves them where the system puts them.
+    void Session::markHelpers()
+    {
+        Impl& s = *impl;
+        static const bool wanted = dx::config::system().get("DeusExXR.Speed", "FastHelpers").value_or("1") != "0";
+        if (!wanted || !s.active || s.helpersMarked == dx::helpers::count().load()) {
+            return;
+        }
+        const std::lock_guard lock(dx::helpers::guard());
+        for (size_t i = static_cast<size_t>(s.helpersMarked); i < dx::helpers::list().size(); i++) {
+            platform::markHelperThread(s.instance, s.session, dx::helpers::list()[i]);
+            SDL_Log("DeusExXR_VR: helper thread %d named to the headset", dx::helpers::list()[i]);
+        }
+        s.helpersMarked = static_cast<int>(dx::helpers::list().size());
+    }
+
+    // Shows the sheet as it was drawn last, without drawing it again.
+    bool Session::keepSheet()
+    {
+        impl->sheetReady = impl->sheetDrawnOnce;
+        return impl->sheetReady;
+    }
+
     bool Session::beginFrame()
     {
         Impl& s = *impl;
+        markHelpers();
         s.layerReady = false;
         s.sheetReady = false;
         s.sideReady = false;
@@ -1212,6 +1242,7 @@ void main()
     void Session::endSheet()
     {
         impl->sheetReady = impl->release(impl->sheet);
+        impl->sheetDrawnOnce = impl->sheetReady;
     }
 
     bool Session::beginSide()

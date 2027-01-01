@@ -108,6 +108,8 @@ namespace vr {
         static constexpr int SheetWidth = 1280;
         static constexpr int SheetHeight = 960;
         bool beginSheet();
+        bool keepSheet();
+        void markHelpers();
         void endSheet();
         // A second, smaller sheet for a panel beside the menu. It is drawn only when needed.
         static constexpr int SideWidth = 640;

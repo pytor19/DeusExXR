@@ -137,6 +137,15 @@ namespace vr::platform {
         check(mark(session, XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR, self), "marking the drawing thread");
     }
 
+    void markHelperThread(XrInstance instance, XrSession session, int thread)
+    {
+        PFN_xrSetAndroidApplicationThreadKHR mark = nullptr;
+        if (XR_FAILED(xrGetInstanceProcAddr(instance, "xrSetAndroidApplicationThreadKHR", reinterpret_cast<PFN_xrVoidFunction*>(&mark))) || !mark) {
+            return;
+        }
+        check(mark(session, XR_ANDROID_THREAD_TYPE_RENDERER_WORKER_KHR, static_cast<uint32_t>(thread)), "marking a helper thread");
+    }
+
     std::vector<const char*> optionalExtensions()
     {
         return { XR_FB_FOVEATION_EXTENSION_NAME, XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME, XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME,

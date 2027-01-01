@@ -1,4 +1,5 @@
 #include "game/vr_layout.h"
+#include "game/vr_names.h"
 #include "engine/gamepad_input.h"
 #include "game/vr_play.h"
 #include "game/vr_wheel.h"
@@ -32,7 +33,7 @@ namespace game {
         bool takes = key == dx::IK_Joy7 || key == dx::IK_Joy8 || key == dx::IK_Joy9 || key == dx::IK_Joy10;
         if (key == dx::IK_Joy3) {
             dx::UObject* item = dx::deusexplayer::inHand(player);
-            dx::UClass* body = dx::objects::findClass("DeusEx.POVCorpse");
+            dx::UClass* body = game::vrnames::cls("DeusEx.POVCorpse");
             takes = dx::pawn::carriedDecoration(player) || (body && item && item->isA(body));
         }
         if (takes) {

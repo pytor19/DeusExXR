@@ -1,4 +1,5 @@
 #include "game/vr_play.h"
+#include "game/vr_names.h"
 
 #include "engine/actor_selection.h"
 
@@ -15,8 +16,8 @@ namespace game {
         const float size = dx::actor::DrawScale(actor);
         // Weapons and tools are drawn with a hand and follow the controller. Everything else, such as a
         // medkit or the gas mask, stays in the middle and low, in front of the chest.
-        dx::UClass* pickup = dx::objects::findClass("DeusEx.DeusExPickup");
-        dx::UClass* tool = dx::objects::findClass("DeusEx.SkilledTool");
+        dx::UClass* pickup = game::vrnames::cls("DeusEx.DeusExPickup");
+        dx::UClass* tool = game::vrnames::cls("DeusEx.SkilledTool");
         vrMirrorsItem = false;
         if (player && vrOwnsView(player) && pickup && tool && actor->cls->isChildOf(pickup) && !actor->cls->isChildOf(tool)) {
             if (vrScopeView(player)) {
@@ -123,7 +124,7 @@ namespace game {
     {
         // Never part of the level, so it is not saved with the game.
         if (!vrGunPart) {
-            vrGunPart = dx::objects::newObject(dx::objects::findClass("Engine.Effects"), dx::objects::packageObject(dx::Name("Transient")), dx::Name(), 0);
+            vrGunPart = dx::objects::newObject(game::vrnames::cls("Engine.Effects"), dx::objects::packageObject(dx::Name("Transient")), dx::Name(), 0);
         }
         constexpr uint8_t drawnAsMesh = 2;
         constexpr uint8_t solid = 1;
@@ -173,7 +174,7 @@ namespace game {
     void VrPlay::vrBreathe(dx::UObject* player)
     {
         dx::UObject* zone = reinterpret_cast<const dx::PointRegion*>(dx::pawn::HeadRegion(player))->zone;
-        dx::UClass* bubble = dx::objects::findClass("DeusEx.AirBubble");
+        dx::UClass* bubble = game::vrnames::cls("DeusEx.AirBubble");
         const double now = world->timeSeconds;
         if (!zone || !dx::zoneinfo::bWaterZone(zone) || !bubble || std::fmod(now, 2.8) > 1.0 || std::abs(now - vrBubbleAt) < 0.07 || !vrWearing(player, "DeusEx.Rebreather")) {
             return;
@@ -186,7 +187,7 @@ namespace game {
 
     bool VrPlay::vrWearing(dx::UObject* player, const char* name)
     {
-        dx::UClass* wanted = dx::objects::findClass(name);
+        dx::UClass* wanted = game::vrnames::cls(name);
         if (!wanted) {
             return false;
         }
@@ -198,7 +199,7 @@ namespace game {
     // The cloak augmentation or adaptive armour hides the player from people.
     bool VrPlay::vrCloaked(dx::UObject* player)
     {
-        dx::UClass* cloak = dx::objects::findClass("DeusEx.AugCloak");
+        dx::UClass* cloak = game::vrnames::cls("DeusEx.AugCloak");
         dx::UObject* system = dx::deusexplayer::AugmentationSystem(player);
         if (cloak && system && !system->destroyed) {
             dx::vm::Call level(system, dx::Name("GetAugLevelValue"));
@@ -218,7 +219,7 @@ namespace game {
         constexpr uint32_t translucentFlag = 4;
         constexpr uint8_t translucentStyle = 3;
         static const std::string staticName = "Effects.UserInterface.WhiteStatic";
-        dx::UObject* shimmer = dx::objects::loadObject(staticName, dx::objects::findClass("Engine.Texture"));
+        dx::UObject* shimmer = dx::objects::loadObject(staticName, game::vrnames::cls("Engine.Texture"));
         const auto* mesh = dx::cast<dx::UMesh>(dx::actor::Mesh(actor));
         if (!shimmer || !mesh) {
             renderer->drawEyeActor(actor, eye, vrMirrorsItem);
@@ -291,7 +292,7 @@ namespace game {
 
     void VrPlay::vrFindLaserMount(dx::UObject* gun)
     {
-        dx::UClass* gunClass = dx::objects::findClass("DeusEx.DeusExWeapon");
+        dx::UClass* gunClass = game::vrnames::cls("DeusEx.DeusExWeapon");
         if (vrEnhanced && gunClass && gun->cls->isChildOf(gunClass) && dx::deusexweapon::bLasing(gun) && vrFindLaserPlace(gun)) {
             vrLaserGun = gun;
         }
