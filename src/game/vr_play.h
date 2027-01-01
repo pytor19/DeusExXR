@@ -188,6 +188,8 @@ namespace game {
         float vrGapTo(dx::UObject* actor, const dx::Vector& from, const dx::Vector& forward, float& ahead, float& aside) const;
         bool vrSolid(dx::UObject* actor, dx::UObject* player) const;
         void vrFollowShot(dx::UObject* player);
+        float vrRoomAt(const dx::Vector& place, dx::UObject* player) const;
+        bool vrFindRoom(dx::UObject* player, const dx::Vector& camera, int32_t yaw, const dx::Vector& place, dx::Vector& shift, int32_t& turn) const;
         void renderVr();
 
         // What the hand holds
@@ -266,6 +268,8 @@ namespace game {
         static constexpr float VrMetre = vr::UnitsPerMetre;
         static constexpr float VrPersonalSpace = 0.91f * VrMetre;
         static constexpr float VrStepBack = 0.91f * VrMetre;
+        // So that leaning a little does not put the head into a wall.
+        static constexpr float VrShotRoom = 0.7f * VrMetre;
         struct VrShot {
             bool active = false;
             dx::Vector camera;
@@ -273,6 +277,10 @@ namespace game {
             vr::Anchor anchor;
             float back = 0;
             float moved = 0;
+            // Away from walls, and how far to turn to see the same thing from there.
+            bool settled = false;
+            dx::Vector shift;
+            int32_t turn = 0;
         };
         VrShot vrShot;
         std::vector<dx::UObject*> vrShotHidden;
