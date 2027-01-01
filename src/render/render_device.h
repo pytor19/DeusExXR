@@ -123,6 +123,11 @@ namespace dx {
 
         virtual void useShader() = 0;
         virtual void setViewProj(const Mat4& matrix) = 0;
+        // For VR: from now on everything goes into the pictures of both eyes at once. False if that is not possible.
+        virtual bool setBothEyes(bool on) { return !on; }
+        virtual void setViewProj(const Mat4& left, const Mat4&) { setViewProj(left); }
+        // Flat drawing lands this many pixels further right and down in the right eye's picture.
+        virtual void shiftRightEye(float, float) {}
         virtual void setFlags(int32_t flags) = 0;
         virtual void setQuality(bool smoothLightmap, float detailDistance) = 0;
         virtual void setPan(float u, float v) = 0;

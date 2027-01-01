@@ -11,14 +11,21 @@
 
 namespace dx {
     namespace {
-        const char* vertexSource = R"(#version 330 core
+        const char* vertexSource = R"(
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec2 aUV;
 layout(location = 2) in vec2 aLightUV;
 layout(location = 3) in vec4 aColor;
 layout(location = 4) in vec3 aNormal;
 layout(location = 5) in vec3 aFog;
+#ifdef BOTH_EYES
+layout(num_views = 2) in;
+uniform mat4 uViewProj[2];
+#define VIEW_PROJ uViewProj[gl_ViewID_OVR]
+#else
 uniform mat4 uViewProj;
+#define VIEW_PROJ uViewProj
+#endif
 uniform vec2 uPan;
 uniform vec2 uScale;
 uniform int uFlags;
@@ -65,7 +72,7 @@ void main()
     vClip0 = vec4(clip[0], clip[1], clip[2], clip[3]);
     vClip1 = vec4(clip[4], clip[5], clip[6], clip[7]);
 #endif
-    gl_Position = uViewProj * vec4(aPosition, 1.0);
+    gl_Position = VIEW_PROJ * vec4(aPosition, 1.0);
 }
 )";
 
@@ -395,7 +402,10 @@ void main()
             std::string esHeader = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
             std::string esPrefix = prefix;
             std::string esSource = source;
-            if (esPrefix.starts_with(header)) {
+            const std::string stereo = "#extension GL_OVR_multiview2 : require\n";
+            if (esPrefix.starts_with(header + stereo)) {
+                esPrefix.replace(0, header.size() + stereo.size(), "#version 300 es\n" + stereo + "precision highp float;\nprecision highp int;\n");
+            } else if (esPrefix.starts_with(header)) {
                 esPrefix.replace(0, header.size(), esHeader);
             }
             if (esSource.starts_with(header)) {
@@ -438,10 +448,10 @@ void main()
         }
     }
 
-    UberShader::UberShader()
+    void UberShader::buildPrograms()
     {
         for (int32_t index = 0; index < 2; index++) {
-            GLuint vertex = compile(GL_VERTEX_SHADER, vertexSource);
+            GLuint vertex = compile(GL_VERTEX_SHADER, vertexSource, bothEyes ? "#version 330 core\n#extension GL_OVR_multiview2 : require\n#define BOTH_EYES\n" : "#version 330 core\n");
             GLuint fragment = compile(GL_FRAGMENT_SHADER, fragmentSource, index ? "#version 330 core\n#define ALPHA_TEST\n" : "#version 330 core\n");
             GLuint program = glCreateProgram();
             glAttachShader(program, vertex);
@@ -480,7 +490,47 @@ void main()
             sendState();
         }
         glUseProgram(programs[current]);
+    }
 
+    void UberShader::swapPrograms()
+    {
+        std::swap(programs, restingPrograms);
+        std::swap(locations, restingLocations);
+        bothEyes = !bothEyes;
+    }
+
+    bool UberShader::setBothEyes(bool on)
+    {
+        if (on == bothEyes) {
+            return true;
+        }
+        swapPrograms();
+        if (!programs[0]) {
+            const int32_t before = current;
+            try {
+                buildPrograms();
+            } catch (const std::exception&) {
+                for (uint32_t& program : programs) {
+                    glDeleteProgram(program);
+                    program = 0;
+                }
+                swapPrograms();
+                current = before;
+                glUseProgram(programs[current]);
+                return false;
+            }
+            current = before;
+        }
+        // Everything may have changed while the other programs were in use.
+        setQuality(smoothLightmaps, detailReach);
+        sendState();
+        stale[1 - current] = true;
+        return true;
+    }
+
+    UberShader::UberShader()
+    {
+        buildPrograms();
         glGenVertexArrays(1, &streamVao);
         glGenBuffers(1, &streamVbo);
         glBindVertexArray(streamVao);
@@ -494,6 +544,8 @@ void main()
         glDeleteVertexArrays(1, &streamVao);
         glDeleteProgram(programs[0]);
         glDeleteProgram(programs[1]);
+        glDeleteProgram(restingPrograms[0]);
+        glDeleteProgram(restingPrograms[1]);
     }
 
     void UberShader::setupAttributes()
@@ -533,7 +585,7 @@ void main()
     void UberShader::sendState()
     {
         const Locations& location = locations[current];
-        glUniformMatrix4fv(location.viewProj, 1, GL_FALSE, state.viewProj.data());
+        sendViewProj();
         glUniform1i(location.flags, state.flags);
         glUniform2fv(location.pan, 1, state.pan);
         glUniform2fv(location.scale, 1, state.scale);
@@ -549,15 +601,24 @@ void main()
         glUniform1f(location.occlusion, state.occlusion);
     }
 
-    void UberShader::setViewProj(const Mat4& matrix)
+    void UberShader::sendViewProj() const
     {
-        state.viewProj = matrix;
+        static_assert(sizeof(state.viewProj) == 32 * sizeof(float));
+        glUniformMatrix4fv(locations[current].viewProj, bothEyes ? 2 : 1, GL_FALSE, state.viewProj[0].data());
+    }
+
+    void UberShader::setViewProj(const Mat4& left, const Mat4& right)
+    {
+        state.viewProj[0] = left;
+        state.viewProj[1] = right;
         stale[1 - current] = true;
-        glUniformMatrix4fv(locations[current].viewProj, 1, GL_FALSE, matrix.data());
+        sendViewProj();
     }
 
     void UberShader::setQuality(bool smoothLightmap, float detailDistance)
     {
+        smoothLightmaps = smoothLightmap;
+        detailReach = detailDistance;
         for (GLuint program : programs) {
             glUseProgram(program);
             glUniform1i(glGetUniformLocation(program, "uSmoothLightmap"), smoothLightmap ? 1 : 0);

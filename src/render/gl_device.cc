@@ -228,6 +228,23 @@ namespace dx {
         shader->setViewProj(matrix);
     }
 
+    void GLRenderDevice::setViewProj(const Mat4& left, const Mat4& right)
+    {
+        shader->setViewProj(left, right);
+    }
+
+    bool GLRenderDevice::setBothEyes(bool on)
+    {
+        canvasImpl->flush();
+        return shader->setBothEyes(on);
+    }
+
+    void GLRenderDevice::shiftRightEye(float x, float y)
+    {
+        canvasImpl->flush();
+        canvasImpl->shiftRightEye(x, y);
+    }
+
     void GLRenderDevice::setFlags(int32_t flags)
     {
         shader->setFlags(flags);

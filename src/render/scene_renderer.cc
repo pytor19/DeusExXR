@@ -388,7 +388,7 @@ namespace dx {
         return view;
     }
 
-    SceneRenderer::View SceneRenderer::makeView(const Vector& location, const Coords& axes, float fov, float nearPlane)
+    SceneRenderer::View SceneRenderer::makeView(const Vector& location, const Coords& axes, float fov, float nearPlane, bool distant)
     {
         View view;
         view.location = location;
@@ -397,6 +397,17 @@ namespace dx {
         float aspect = viewAspect;
         view.tanHalfWidth = std::tan(fov * Pi / 360.0f);
         view.tanHalfHeight = view.tanHalfWidth / aspect;
+        if (eyeView && eyeView->eyes) {
+            addSides(view, nearPlane, sceneFarPlane, distant);
+            return view;
+        }
+        if (eyeView) {
+            // Visibility tests use a symmetrical view that contains the whole eye.
+            view.tanHalfWidth = std::max(-eyeView->tanLeft, eyeView->tanRight);
+            view.tanHalfHeight = std::max(-eyeView->tanDown, eyeView->tanUp);
+            view.viewProj = mat4Multiply(projectionMatrix(eyeView->tanLeft, eyeView->tanRight, eyeView->tanDown, eyeView->tanUp, nearPlane, sceneFarPlane), viewMatrix(location, axes));
+            return view;
+        }
         view.viewProj = mat4Multiply(projectionMatrix(fov, aspect, nearPlane, sceneFarPlane), viewMatrix(location, axes));
         return view;
     }
@@ -490,6 +501,9 @@ namespace dx {
 
     bool SceneRenderer::inFrustum(const View& view, const Vector& center, float radius) const
     {
+        if (!view.sides.empty()) {
+            return inFrustum(view.sides[0], center, radius) || inFrustum(view.sides[1], center, radius);
+        }
         Vector delta = center - view.location;
         float forward = delta.dot(view.axes.xAxis);
         if (forward < -radius) {
@@ -506,11 +520,14 @@ namespace dx {
         return !sphereOutsideView(view, center, radius);
     }
 
-    void SceneRenderer::occludeView(View& view, const std::vector<ScreenSpan>* open)
+    void SceneRenderer::occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight)
     {
-        std::shared_ptr<ViewVisibility> visibility = std::make_shared<ViewVisibility>();
+        if (!view.sides.empty()) {
+            occludeSides(view, open, openRight);
+            return;
+        }
+        std::shared_ptr<ViewVisibility> visibility = freshVisibility();
         view.visibility = visibility;
-        visibility->mirrorSpans.resize(levelData.mirrors.size());
         UModel* model = levelData.model;
         if (!model || model->nodes.empty()) {
             return;
@@ -1252,7 +1269,7 @@ namespace dx {
             return;
         }
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setTint(1, 1, 1, 1);
         uint32_t uploadedLights = ~0u;
         device->setDepthTest(true);
@@ -1451,12 +1468,12 @@ namespace dx {
         axes.xAxis = untransformVector(skyAxes, frame.axes.xAxis);
         axes.yAxis = untransformVector(skyAxes, frame.axes.yAxis);
         axes.zAxis = untransformVector(skyAxes, frame.axes.zAxis);
-        View sky = makeView(actor::Location(skyZone), axes, frame.fov, sceneNearPlane);
+        View sky = makeView(actor::Location(skyZone), axes, frame.fov, sceneNearPlane, true);
         uint8_t skyIndex = pointZone(actor::Location(skyZone));
         sky.zoneMask = skyIndex != 0 ? (1ull << (skyIndex & 63)) : ~0ull;
         sky.mirrored = frame.mirrored;
         sky.recursion = frame.recursion + 1;
-        occludeView(sky, &frame.visibility->backdropSpans);
+        occludeView(sky, &sideOf(frame, 0).visibility->backdropSpans, &sideOf(frame, 1).visibility->backdropSpans);
         device->useShader();
         View plain;
         applyClip(plain);
@@ -1469,7 +1486,7 @@ namespace dx {
     void SceneRenderer::markMirror(const View& view, const MirrorSurface& mirror)
     {
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         applyClip(view);
         device->setBlend(BlendMode::Opaque);
         device->setFlags(0);
@@ -1529,6 +1546,9 @@ namespace dx {
             child.clipPlanes[0] = { normal.x, normal.y, normal.z, -distance };
             child.clipCount = 1;
             auto pyramid = [&](const std::vector<Vector>& polygon) {
+                if (!child.sides.empty()) {
+                    return sidePlanes(child, polygon);
+                }
                 std::vector<Plane> planes;
                 if (polygon.size() < 3) {
                     return planes;
@@ -1564,7 +1584,7 @@ namespace dx {
             child.cullPlanes = pyramid(mirror.hull);
             child.cullPlanes.push_back(child.clipPlanes[0]);
             child.portal = mirror.hull;
-            occludeView(child, open);
+            occludeView(child, moving ? nullptr : &sideOf(view, 0).visibility->mirrorSpans[mirrorIndex], moving ? nullptr : &sideOf(view, 1).visibility->mirrorSpans[mirrorIndex]);
             drawMirrors(child, actors);
             if (levelData.hasBackdrop) {
                 markMirror(view, mirror);
@@ -1641,7 +1661,7 @@ namespace dx {
         if (moverMirrors.empty() || view.recursion >= MaxFrameRecursion - 1) {
             return;
         }
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setBlend(BlendMode::Opaque);
         device->setFlags(0);
         device->setDepthTest(true);
@@ -2145,6 +2165,9 @@ namespace dx {
 
     bool SceneRenderer::sphereOutsideView(const View& view, const Vector& location, float radius) const
     {
+        if (!view.sides.empty()) {
+            return sphereOutsideView(view.sides[0], location, radius) && sphereOutsideView(view.sides[1], location, radius);
+        }
         Vector delta = location - view.location;
         float forward = delta.dot(view.axes.xAxis);
         float right = delta.dot(view.axes.yAxis);
@@ -2285,6 +2308,18 @@ namespace dx {
             float scale = static_cast<float>(width) * actor::DrawScale(light) * 0.2f;
             float screenX = delta3.dot(view.axes.yAxis) * projection / depth + halfWidth + static_cast<float>(x);
             float screenY = -delta3.dot(view.axes.zAxis) * projection / depth + halfHeight + static_cast<float>(y);
+            if (eyeView && eyeView->eyes) {
+                float rightX = 0;
+                float rightY = 0;
+                if (!pixelPlace(eyeView->eyes[0], actor::Location(light), static_cast<float>(width), static_cast<float>(height), screenX, screenY)
+                    || !pixelPlace(eyeView->eyes[1], actor::Location(light), static_cast<float>(width), static_cast<float>(height), rightX, rightY)) {
+                    continue;
+                }
+                device->shiftRightEye(rightX - screenX, rightY - screenY);
+            } else if (eyeView) {
+                screenX = (delta3.dot(view.axes.yAxis) / depth - eyeView->tanLeft) / (eyeView->tanRight - eyeView->tanLeft) * static_cast<float>(width);
+                screenY = (eyeView->tanUp - delta3.dot(view.axes.zAxis) / depth) / (eyeView->tanUp - eyeView->tanDown) * static_cast<float>(height);
+            }
             if (UTexture* spriteTexture = asTexture(sprite)) {
                 UTexture* frame = device->animated(spriteTexture);
                 actor::Skin(light) = frame ? frame : spriteTexture;
@@ -2295,6 +2330,7 @@ namespace dx {
             }
             device->canvas().drawTile(skin, screenX - scale * 0.5f, screenY - scale * 0.5f, scale, scale, 0, 0, static_cast<float>(skin->width()), static_cast<float>(skin->height()), { color.x, color.y, color.z, 1 }, BlendStyle::Translucent, true);
         }
+        device->shiftRightEye(0, 0);
     }
 
     Vector SceneRenderer::actorLight(UObject* actor, const Vector& point, const Vector& normal, const Vector& ambient, float scaleGlow, bool unlit, const Vector* eye)
@@ -3366,7 +3402,7 @@ namespace dx {
     void SceneRenderer::applyView(const View& view)
     {
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setTint(1, 1, 1, 1);
         device->setDepthTest(true);
@@ -3496,7 +3532,7 @@ namespace dx {
     void SceneRenderer::drawActors(const std::vector<UObject*>& actors, const View& view, UObject* viewActor, bool occlude)
     {
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setTint(1, 1, 1, 1);
         device->setDepthTest(true);
@@ -3605,7 +3641,7 @@ namespace dx {
         bool fullFrame = x == 0 && y == 0 && width == frameWidth && height == frameHeight;
         sceneFrame++;
         collectLights(actors);
-        collectDynamicLights(location);
+        collectDynamicLights(eyeView ? eyeView->headLocation : location);
         int bottom = frameHeight - y - height;
         device->setViewport(x, bottom, width, height);
         viewAspect = static_cast<float>(width) / static_cast<float>(height);
@@ -3617,7 +3653,7 @@ namespace dx {
 
         viewportWidth = width;
         viewportHeight = height;
-        View view = makeView(location, rotation, fov, sceneNearPlane);
+        View view = eyeView ? makeView(location, eyeView->axes, fov, sceneNearPlane) : makeView(location, rotation, fov, sceneNearPlane);
         bool wireframe = renderMode == RenderMode::Wireframe;
         view.zoneMask = wireframe ? ~0ull : visibleZones(pointZone(location));
         if (levelData.model && levelData.levelInfo) {
@@ -3626,6 +3662,9 @@ namespace dx {
                     levelData.model->zones[zone].lastRenderTime = levelinfo::TimeSeconds(levelData.levelInfo);
                 }
             }
+        }
+        for (const View& side : view.sides) {
+            view.zoneMask |= wireframe ? 0 : visibleZones(pointZone(side.location));
         }
         view.fog = true;
         collectMoverMirrors(actors);
@@ -3675,7 +3714,7 @@ namespace dx {
         }
         View view = makeView(viewLocation, viewRotation, fov, clearZ ? overlayNearPlane : sceneNearPlane);
         device->useShader();
-        device->setViewProj(view.viewProj);
+        device->setViewProj(view.viewProj, view.viewProj2);
         device->setPan(0, 0);
         device->setTint(1, 1, 1, 1);
         device->setDepthTest(true);

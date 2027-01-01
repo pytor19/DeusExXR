@@ -43,6 +43,21 @@ namespace dx {
         OcclusionQuality ambientOcclusion = OcclusionQuality::Off;
     };
 
+    // One headset eye: an exact camera and the four edges of its picture, which need
+    // not be symmetrical. The edges are tangents; left and down are normally negative.
+    struct EyeView {
+        Vector location;
+        Coords axes;
+        // Shared by both eyes, so that they pick the same nearby lights.
+        Vector headLocation;
+        float tanLeft = -1;
+        float tanRight = 1;
+        float tanUp = 1;
+        float tanDown = -1;
+        // Two of these, when both eyes are drawn at once. The place and the axes above are then those of the head.
+        const EyeView* eyes = nullptr;
+    };
+
     class SceneRenderer {
     public:
         SceneRenderer();
@@ -63,6 +78,13 @@ namespace dx {
         void setTime(double seconds);
         void setViewportTime(double seconds);
         void setRenderMode(RenderMode mode);
+        // While on, one frame goes into the pictures of both eyes at once. False if the graphics card cannot do that.
+        bool setBothEyes(bool on);
+        // Flat drawing lands this many pixels further right and down in the right eye's picture. Zero ends that.
+        void shiftRightEye(float x, float y);
+        // Where a place in the world is in an eye's picture. False if it is behind.
+        static bool pixelPlace(const EyeView& eye, const Vector& place, float width, float height, float& x, float& y);
+        void drawEye(ULevel* level, const std::vector<UObject*>& actors, const EyeView& eye, UObject* viewActor);
 
         std::function<bool(UObject* actor, const std::function<void(UObject* item)>& emit)> iteratorHook;
 
@@ -271,6 +293,7 @@ namespace dx {
             Vector location;
             Rotator rotation;
             Mat4 viewProj {};
+            Mat4 viewProj2 {};
             Coords axes;
             float fov = 90;
             float tanHalfWidth = 1;
@@ -284,13 +307,25 @@ namespace dx {
             std::vector<Vector> portal;
             bool fog = false;
             std::shared_ptr<ViewVisibility> visibility;
+            // Left and right, when both eyes are drawn at once.
+            std::vector<View> sides;
         };
+
+        static const View& sideOf(const View& view, size_t side) { return view.sides.empty() ? view : view.sides[side]; }
+        void addSides(View& view, float nearPlane, float farPlane, bool distant) const;
+        static std::vector<Plane> sidePlanes(const View& view, const std::vector<Vector>& polygon);
+        void occludeSides(View& view, const std::vector<ScreenSpan>* left, const std::vector<ScreenSpan>* right);
+        std::shared_ptr<ViewVisibility> mergeSides(View& view);
+        std::shared_ptr<ViewVisibility> freshVisibility() const;
+        const EyeView* eyeView = nullptr;
+        const UModel* parentModel = nullptr;
+        std::vector<int32_t> nodeParent;
 
         void buildLevel(ULevel* level, const std::vector<UObject*>& actors);
         void drawLevelGeometry(const View& view, bool translucentPass);
         void drawDetail(const Batch& batch, const View& view, int32_t onlyNode);
         void drawBatch(const Batch& batch, const View& view, const int32_t* firsts, const int32_t* counts, int32_t ranges, int32_t onlyNode, uint32_t& uploadedLights);
-        void occludeView(View& view, const std::vector<ScreenSpan>* open);
+        void occludeView(View& view, const std::vector<ScreenSpan>* open, const std::vector<ScreenSpan>* openRight = nullptr);
         void gatherVisible(const View& view);
         void drawMirrors(const View& view, const std::vector<UObject*>& actors);
         void drawFrameContent(const View& view, const std::vector<UObject*>& actors, UObject* viewActor, bool occlude);
@@ -320,7 +355,7 @@ namespace dx {
         void queueTranslucent(uint32_t flags, uint32_t texture, const GroupExtra& extra, const std::vector<GLVertex>& vertices);
         void flushBatches(std::unordered_map<uint64_t, std::vector<GLVertex>>& batches);
         View makeView(const Vector& location, const Rotator& rotation, float fov, float nearPlane);
-        View makeView(const Vector& location, const Coords& axes, float fov, float nearPlane);
+        View makeView(const Vector& location, const Coords& axes, float fov, float nearPlane, bool distant = false);
         UObject* zoneActor(uint8_t zone) const;
         UObject* zoneForActor(UObject* actor);
         uint8_t pointZone(const Vector& location) const;

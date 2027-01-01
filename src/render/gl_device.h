@@ -45,6 +45,9 @@ namespace dx {
 
         void useShader() override;
         void setViewProj(const Mat4& matrix) override;
+        void setViewProj(const Mat4& left, const Mat4& right) override;
+        bool setBothEyes(bool on) override;
+        void shiftRightEye(float x, float y) override;
         void setFlags(int32_t flags) override;
         void setQuality(bool smoothLightmap, float detailDistance) override;
         void setPan(float u, float v) override;

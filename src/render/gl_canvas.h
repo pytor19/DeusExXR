@@ -14,6 +14,11 @@ namespace dx {
 
         void begin(int width, int height);
         void flush();
+        void shiftRightEye(float x, float y)
+        {
+            rightShift[0] = x;
+            rightShift[1] = y;
+        }
 
         float width() const override;
         float height() const override;
@@ -28,6 +33,7 @@ namespace dx {
 
         UberShader& shader;
         TextureCache& textures;
+        float rightShift[2] = {};
         int viewWidth = 1;
         int viewHeight = 1;
         bool clipping = false;

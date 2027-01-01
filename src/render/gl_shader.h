@@ -16,7 +16,10 @@ namespace dx {
         UberShader& operator=(const UberShader&) = delete;
 
         void use();
-        void setViewProj(const Mat4& matrix);
+        void setViewProj(const Mat4& matrix) { setViewProj(matrix, matrix); }
+        // The second one only matters while both eyes are drawn at once.
+        void setViewProj(const Mat4& left, const Mat4& right);
+        bool setBothEyes(bool on);
         void setFlags(int32_t flags);
         void setQuality(bool smoothLightmap, float detailDistance);
         void setPan(float u, float v);
@@ -56,7 +59,7 @@ namespace dx {
         };
 
         struct State {
-            Mat4 viewProj {};
+            Mat4 viewProj[2] {};
             int32_t flags = 0;
             float pan[2] = {};
             float scale[2] = { 1, 1 };
@@ -76,10 +79,19 @@ namespace dx {
         int32_t stream(const std::vector<GLVertex>& vertices);
         void select(int32_t index);
         void sendState();
+        void buildPrograms();
+        void sendViewProj() const;
+        void swapPrograms();
 
         uint32_t programs[2] = {};
         Locations locations[2];
         bool stale[2] = {};
+        // The programs for one eye at a time while those for both eyes are in use, and the other way round.
+        uint32_t restingPrograms[2] = {};
+        Locations restingLocations[2];
+        bool bothEyes = false;
+        bool smoothLightmaps = false;
+        float detailReach = 380.0f;
         int32_t current = 0;
         State state;
         uint32_t streamVao = 0;
